@@ -59,6 +59,10 @@ async function request(url: string, signal: AbortSignal): Promise<Response> {
   const isIcon = url.endsWith('.png')
   // Cross-origin Date is often invisible. Stamp our own reduced catalog on this device.
   const fetched = Number(hit?.headers.get('x-vrfview-cached-at'))
+  if (globalThis.navigator?.onLine === false) {
+    if (hit) return hit
+    throw new Error('No offline imagery available')
+  }
   if (hit && (isIcon || Date.now() - fetched < 86400000)) return hit
   try {
     let result = await fetch(url, {

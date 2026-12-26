@@ -141,7 +141,7 @@ function panel(which?: string) {
   }
   refresh()
 }
-function loadAssets() {
+function loadAssets(defer = false) {
   board.art.dispose()
   const art = board.art = new Art()
   input('assets').checked = assetsEnabled
@@ -152,11 +152,11 @@ function loadAssets() {
     board.invalidate()
     refresh()
   }
-  if (assetsEnabled) void art.load(board.replay.data, changed)
+  if (assetsEnabled && !defer) void art.load(board.replay.data, changed)
   changed()
 }
 
-function install(data: Bundle, synthetic = false) {
+function install(data: Bundle, synthetic = false, deferImagery = false) {
   const next = new Board(canvas, new Replay(data))
   maps?.dispose()
   board?.art.dispose()
@@ -176,7 +176,7 @@ function install(data: Bundle, synthetic = false) {
   panel()
   syncLayers()
   setTool('pan')
-  loadAssets()
+  loadAssets(deferImagery)
   document.title = data.map.name + ' · vrfview'
   if (!synthetic) {
     const partial = ['valplay', 'jsonl'].includes(data.provenance.source)
@@ -392,7 +392,11 @@ window.onkeydown = e => {
   e.preventDefault()
 }
 
-install(demo(), true)
+// A URL-selected match should not trigger any requests for the demo's portraits.
+install(demo(), true, !!query.get('bundle'))
+window.addEventListener('online', () => {
+  if (assetsEnabled && board.art.status === 'Vector fallback') loadAssets()
+})
 new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(el('stage'))
 window.addEventListener('resize', () => { board.resize(); maps.resize(); refresh() })
 if (query.get('bundle')) {
