@@ -1,6 +1,6 @@
 /** Runtime imagery. No replay-derived string ever enters an asset URL. */
-import { calibration, neutral } from './geometry.js'
-import type { Matrix, Orientation } from './geometry.js'
+import { calibration } from './geometry.js'
+import type { Matrix } from './geometry.js'
 import { language, locales, ViewerError } from './i18n.js'
 import type { Language } from './i18n.js'
 import type { Bundle, ReplayEvent } from './model.js'
@@ -77,7 +77,10 @@ export async function catalog(kind: keyof Catalog, signal: AbortSignal, lang: La
 export async function decodeImage(blob: Blob) {
   const image = new Image()
   image.src = URL.createObjectURL(blob)
-  try { await image.decode() } catch {
+  try {
+    await image.decode()
+    if (image.naturalWidth === 0 || image.naturalHeight === 0) throw new Error('Empty image')
+  } catch {
     URL.revokeObjectURL(image.src)
     throw new ViewerError('imageError')
   }
@@ -301,38 +304,4 @@ export class Art {
       this.failed || results.some(r => r.status === 'rejected') ? 'partial' : 'ready'
     update()
   }
-}
-
-export type LocalMap = ImageLayer & {
-  blob: Blob
-  orientation: Orientation
-}
-export type SavedMap = Omit<LocalMap, 'image'>
-function mapStore<T>(key: string, mode: 'save' | 'load' | 'remove', value?: SavedMap) {
-  return new Promise<T>((resolve, reject) => {
-    const open = indexedDB.open('vrfview-local-maps', 1)
-    open.onupgradeneeded = () => open.result.createObjectStore('maps')
-    open.onerror = () => reject(open.error)
-    open.onsuccess = () => {
-      const db = open.result
-      const transaction = db.transaction('maps', mode === 'load' ? 'readonly' : 'readwrite')
-      const store = transaction.objectStore('maps')
-      const result = mode === 'load' ? store.get(key) : mode === 'save' ? store.put(value, key) : store.delete(key)
-      transaction.oncomplete = () => { resolve(result.result as T); db.close() }
-      transaction.onabort = () => { reject(transaction.error); db.close() }
-    }
-  })
-}
-
-export function saveMap(key: string, layer?: LocalMap) {
-  if (!layer) return mapStore<void>(key, 'remove')
-  const { blob, transform, opacity, orientation } = layer
-  return mapStore<void>(key, 'save', { blob, transform, opacity, orientation })
-}
-
-export async function restoreMap(key: string): Promise<LocalMap | undefined> {
-  const saved = await mapStore<SavedMap | undefined>(key, 'load')
-  if (!saved) return
-  return { ...saved, transform: calibration({ affine: saved.transform }), orientation: saved.orientation ?? neutral(),
-    image: await decodeImage(saved.blob) }
 }

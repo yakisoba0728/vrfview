@@ -27,9 +27,10 @@ export class Sketch {
     else if (distance(points.at(-1)!, point) >= 5) points.push(point)
   }
   finish() {
-    if (this.draft && this.draft.points.length > 1) {
+    const stroke = this.draft
+    if (stroke && stroke.points.length > 1 && (stroke.tool === 'pen' || distance(stroke.points[0], stroke.points[1]) > 0)) {
       if (!this.rounds.has(this.round)) this.rounds.set(this.round, [])
-      this.rounds.get(this.round)!.push(this.draft)
+      this.rounds.get(this.round)!.push(stroke)
     }
     this.cancel()
   }

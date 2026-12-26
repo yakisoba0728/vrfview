@@ -1,5 +1,6 @@
-import { decodeImage, release, restoreMap, saveMap } from './assets.js'
-import type { LocalMap } from './assets.js'
+import { decodeImage, release } from './assets.js'
+import { restoreMap, saveMap } from './local-map.js'
+import type { LocalMap } from './local-map.js'
 import type { Board } from './board.js'
 import { download } from './download.js'
 import { boundTransform, calibration, determinant, neutral, orientImage, twoPoint } from './geometry.js'
@@ -46,18 +47,21 @@ export class MapControls {
         this.refresh()
       }
       button('image-' + axis).onclick = () => {
-        const o = this.layer!.orientation
+        if (!this.layer) return
+        const o = this.layer.orientation
         o[k] = !o[k]
         this.sync(true)
       }
     }
     button('image-rotate').onclick = () => {
-      const o = this.layer!.orientation
+      if (!this.layer) return
+      const o = this.layer.orientation
       o.rotation = (o.rotation + 90) % 360
       this.sync(true)
     }
     input('opacity').oninput = () => {
-      this.layer!.opacity = Number(input('opacity').value) / 100
+      if (!this.layer) return
+      this.layer.opacity = Number(input('opacity').value) / 100
       this.sync()
     }
     input('opacity').onchange = () => this.sync(true)
@@ -137,7 +141,10 @@ export class MapControls {
     } else this.board.custom = undefined
     if (persist) {
       if (this.key !== 'Unknown map') {
-        void saveMap(this.key, layer).catch(() => this.callbacks.message('storageError'))
+        const generation = this.generation
+        void saveMap(this.key, layer).catch(() => {
+          if (!this.disposed && this.generation === generation) this.callbacks.message('storageError')
+        })
       } else this.callbacks.message('mapUnknown')
     }
     this.refresh()
@@ -147,7 +154,12 @@ export class MapControls {
     if (!/\.(png|webp|svg)$/i.test(file.name)) throw new ViewerError('imageError')
     this.cancel()
     const generation = ++this.generation
-    const image = await decodeImage(file)
+    let image
+    try { image = await decodeImage(file) }
+    catch (reason) {
+      if (generation === this.generation && !this.disposed) throw reason
+      return
+    }
     if (generation !== this.generation || this.disposed) { release(image); return }
     release(this.layer?.image)
     this.layer = { image, blob: file, opacity: 0.82, orientation: neutral(),
@@ -159,10 +171,13 @@ export class MapControls {
 
   async import(file: File) {
     if (!this.layer) throw new ViewerError('noImage')
-    const layer = this.layer, generation = this.generation
+    const layer = this.layer, generation = ++this.generation
     let transform
     try { transform = calibration(JSON.parse(await file.text())) }
-    catch { throw new ViewerError('alignmentError') }
+    catch {
+      if (!this.disposed && this.generation === generation) throw new ViewerError('alignmentError')
+      return
+    }
     if (this.disposed || generation !== this.generation || layer !== this.layer) return
     this.cancel()
     layer.transform = transform
@@ -174,6 +189,7 @@ export class MapControls {
   get calibrating() { return !!this.active }
   private begin(image?: HTMLImageElement) {
     if (this.active || !image) return
+    this.generation++
     this.active = image
     this.callbacks.begin()
     this.board.follow = undefined
@@ -196,7 +212,9 @@ export class MapControls {
     this.board.layers.image = this.priorImage
     this.board.layers.markers = this.priorMarkers
     el('calibration').hidden = true
-    el('cal-image').hidden = true
+    const canvas = el<HTMLCanvasElement>('cal-image')
+    canvas.hidden = true
+    canvas.width = canvas.height = 0
     if (reopen) { this.callbacks.done(); this.refresh() }
   }
 
@@ -230,10 +248,12 @@ export class MapControls {
     if (!this.active || this.anchors.length < 2) return
     const canvas = el<HTMLCanvasElement>('cal-image')
     const { x, y, w, h, width, height, s } = this.fit()
-    canvas.width = w * devicePixelRatio
-    canvas.height = h * devicePixelRatio
+    if (!w || !h) return
+    const ratio = Math.min(devicePixelRatio || 1, 3)
+    canvas.width = Math.round(w * ratio)
+    canvas.height = Math.round(h * ratio)
     const ctx = canvas.getContext('2d')!
-    ctx.scale(devicePixelRatio, devicePixelRatio)
+    ctx.scale(canvas.width / w, canvas.height / h)
     ctx.fillStyle = '#0b1118'; ctx.fillRect(0, 0, w, h)
     ctx.drawImage(this.active, x, y, width, height)
     ctx.strokeStyle = '#46576a'
