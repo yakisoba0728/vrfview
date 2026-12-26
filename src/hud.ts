@@ -187,7 +187,7 @@ export class Hud {
         <span class="hp${(hp ?? 100) < 40 ? ' low' : ''}" title="${t('hp')}"><i style="width:${dead ? 0 : clamp(hp ?? 0, 0, 100)}%"></i></span>
         <b title="${t('hp')}">${dead ? t('eliminated') : hp === undefined ? '–' : Math.ceil(hp)}</b>
         <span class="armor" title="${esc(join(shield, armor == null && t('noArmorBalance')))}">
-          ${armorType ? image(art.gear.get(armorType), 'gear', shield) || esc(shield) : ''}
+          ${(armorType && image(art.gear.get(armorType), 'gear', shield)) || esc(shield)}
           ${dead || armor == null ? '–' : Math.ceil(armor)}
         </span>
         <span class="kda" title="${t('kda')}"><small>K/D/A</small> ${player.kills}/${player.deaths}/${player.assists ?? '–'}</span>
@@ -290,7 +290,11 @@ export class Hud {
     setText('defend-score', r.attack ? String(score[r.attack === 'Red' ? 'Blue' : 'Red']).padStart(2, '0') : '–')
     setText('phase', phaseName(phase))
     setText('clock', timeText(frame.clock))
-    el('clock').parentElement!.classList.toggle('post', phase === 'POST-PLANT')
+    const clock = el('clock')
+    const clockHint = phase === 'POST-PLANT' ? t(frame.spike?.seconds === undefined ? 'afterPlant' : 'spikeCountdown') :
+      phase === 'BUY' ? t('buyCountdown') : phase === 'POST-ROUND' ? t('roundEndCountdown') : t('roundElapsed')
+    if (clock.title !== clockHint) clock.title = clockHint
+    clock.parentElement!.classList.toggle('post', phase === 'POST-PLANT')
     setText('elapsed', timeText(frame.t - r.start))
     input('seek').value = String(frame.t)
     input('seek').setAttribute('aria-valuetext', join(t('round', r.number), timeText(frame.t - r.start)))

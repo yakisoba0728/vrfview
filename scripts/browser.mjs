@@ -105,6 +105,7 @@ try {
   await tick()
   assert.equal(await js('document.querySelectorAll(".round").length'), 26)
   assert.equal(await js('document.getElementById("phase").textContent'), 'Spike planted')
+  assert.equal(await js('document.getElementById("clock").title'), 'Time until the Spike detonates')
   assert.equal(assetURLs.length, 0)
   const initial = await pixels()
   assert.ok(initial.variance > 180)
@@ -390,6 +391,8 @@ try {
   await click('#assets')
   await check('!document.getElementById("game-alignment").hidden && document.getElementById("asset-state").dataset.state==="ready"')
   assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
+  assert.ok(await js('[...document.querySelectorAll(".armor")].some(el=>el.textContent.includes("Armor"))'))
+  assert.equal(await js('document.getElementById("clock").title'), 'Time since the round started')
   await click('#align-game')
   for (const selector of ['#board', '#cal-image']) {
     const q = await rect(selector)
