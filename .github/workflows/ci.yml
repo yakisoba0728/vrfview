@@ -46,5 +46,11 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install "numpy==${{ matrix.numpy }}" "pyarrow==${{ matrix.pyarrow }}"
       - run: python -m pip install --no-deps .
+      - name: Lint and format Python
+        if: matrix.python == '3.13'
+        run: |
+          python -m pip install ruff==0.17.8
+          ruff check python scripts
+          ruff format --check python scripts
       - run: vrfview-pack --help
       - run: python -B -W error -m unittest discover -s python/tests -v

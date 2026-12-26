@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -17,6 +16,7 @@ MOVEMENT = ("time_ms", "pos_x", "pos_y", "pos_z", "yaw", "pitch", "character_net
 COLUMNS = (
     "time_ms",
     "packet_id",
+    "handle",
     "actor_net_guid",
     "object_net_guid",
     "group_path",
@@ -32,13 +32,13 @@ COLUMNS = (
 # Filter dictionary *values*, before Arrow expands millions of rows to Python.
 FIELDS = (
     r"^(241|Money|NumUltimatePoints|AggregateAssists|CurrentEquippable|NewCurrentEquippable|"
-    r"SpawnedCharacter|bUltimateActive|MulticastSetPhase\.NewPhase|RoundResults\[\d+\]\."
+    r"ItemSlots|Contents|bUltimateActive|MulticastSetPhase\.NewPhase|RoundResults\[\d+\]\."
     r"(WinningTeam|WinningTeamRole|RoundResult|RoundNumber)|"
     r"Owner|Instigator|CurrentDefuser|TimeRemainingToExplode|DefuseProgress|PlantedAtSite|"
     r"Bomb(PlantedRPC(\.(BombPlanter|PlantSite|PlantLocation))?|PlantStartRPC\.Planter|"
-    r"PlantStopRPC.*|DefuseStartRPC\.Defuser|DefusedRPC.DefusingCharacter)|"
+    r"PlantStopRPC.*|DefuseStartRPC\.Defuser|DefusedRPC\.DefusingCharacter)|"
     r"MulticastReceivePlayerResurrectEvent\.ResurrectedPlayer|"
-    r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageDealt|"
+    r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageCauser|DamageDealt|"
     r"DamageImpactLocation|DamageOrigin|bDamageKilledTarget|bIsWallPenetration|DamagedBone)|"
     r"Multicast(NotifyDamage_(Point|Base)|SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
@@ -77,27 +77,39 @@ PUBLIC_NUMBERS = (
 )
 
 
+MAX_SAFE = 2**53 - 1
+
+
 def finite(value) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    # Also bounds coordinates, integer conversions and JSON shared with JS.
+    return type(value) in (int, float) and -MAX_SAFE <= value <= MAX_SAFE
 
 
-def counters(data: dict) -> dict:
+def timestamp(value) -> bool:
+    return type(value) is int and 0 <= value <= MAX_SAFE
+
+
+def version_text(value):
+    return value if isinstance(value, str) and re.fullmatch(r"\d{1,6}(?:\.\d{1,6}){1,3}", value) else None
+
+
+def counters(data: dict, depth=0) -> dict:
     """Keep only numeric leaves of metric trees, including real zeroes."""
     result = {}
+    if depth > 48 or not isinstance(data, dict):
+        return result
     for key, value in data.items():
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_ ]{0,95}", key):
             continue
         # A future manifest can add numeric identifiers next to counters.
         # Apply the same exclusion inside nested quality and receipt sections.
         normalized = key.replace("_", "").replace(" ", "").lower()
-        if re.fullmatch(
-            r"(?:subject|puuid|guid|(?:account|player|match|user|replay|subject)(?:id|guid)?)", normalized
-        ):
+        if re.search(r"(?:puuid|uuid|guid|(?:account|player|match|user|replay|subject)(?:id)?)$", normalized):
             continue
         if re.search(r"[0-9a-fA-F]{32}", key):
             continue
         if isinstance(value, dict):
-            result[key] = counters(value)
+            result[key] = counters(value, depth + 1)
         elif finite(value) or isinstance(value, bool):
             result[key] = value
     return result
@@ -110,14 +122,15 @@ def public(data: dict) -> tuple[dict, dict]:
             safe[key] = counters(data[key])
     for key in ("replay_version", "vrfkit_version"):
         value = data.get(key)
-        if isinstance(value, str) and re.fullmatch(r"\d{1,6}(?:\.\d{1,6}){1,3}", value):
+        if version_text(value):
             safe[key] = value
     build = data.get("replay_build")
     if isinstance(build, str) and re.fullmatch(
         r"(?:\+\+Ares-Core\+release-(?:china-)?)?\d{1,3}\.\d{1,3}", build
     ):
         safe["replay_build"] = build
-    for item in data.get("level_names_and_times") or ():
+    levels = data.get("level_names_and_times")
+    for item in levels if isinstance(levels, list) else ():
         url = item.get("name") if isinstance(item, dict) else None
         if isinstance(url, str) and re.fullmatch(
             r"/Game/Maps/(?:[A-Za-z0-9_]{1,48}/){0,4}[A-Za-z0-9_]{1,48}", url
@@ -159,9 +172,12 @@ class Export:
         if not self.tables.get("movement"):
             raise ValueError("Export requires non-empty movement.parquet")
         self.actors = list(
-            rows(
-                root / "actors.parquet",
-                ("time_ms", "actor_net_guid", "event", "class_path", "spawn_x", "spawn_y", "spawn_z"),
+            self._clocked(
+                rows(
+                    root / "actors.parquet",
+                    ("time_ms", "actor_net_guid", "event", "class_path", "spawn_x", "spawn_y", "spawn_z"),
+                ),
+                "time_ms",
             )
         )
         self.registry = {
@@ -174,12 +190,27 @@ class Export:
             if r.get("class_path") and r.get("event") == "open"
         }
         self.timeline = sorted(
-            rows(root / "events.parquet", ("group", "time1", "word0", "word1", "payload_name")),
+            self._clocked(
+                rows(root / "events.parquet", ("group", "time1", "word0", "word1", "payload_name")), "time1"
+            ),
             key=lambda r: r["time1"],
         )
 
+    def _clocked(self, records, key):
+        for row in records:
+            if timestamp(row.get(key)):
+                yield row
+            else:
+                self.diag["invalidTime"] += 1
+
+    def spawns(self):
+        selected = ("time_ms", "actor_net_guid", "field_name", "value_i64")
+        records = rows(self.root / "fields.parquet", selected, pattern=r"^SpawnedCharacter$")
+        for row in self._clocked(records, "time_ms"):
+            yield row["actor_net_guid"], row.get("value_i64")
+
     def fields(self):
-        for row in rows(self.root / "fields.parquet", COLUMNS, pattern=FIELDS):
+        for row in self._clocked(rows(self.root / "fields.parquet", COLUMNS, pattern=FIELDS), "time_ms"):
             value = next(
                 (
                     row.get(k)
@@ -188,7 +219,7 @@ class Export:
                 ),
                 None,
             )
-            if isinstance(value, float) and not math.isfinite(value):
+            if type(value) in (float, int) and not finite(value):
                 self.diag["nonFinite"] += 1
                 continue
             yield row, value
@@ -207,18 +238,22 @@ class Export:
                     invalid = ~np.isfinite(column)
                     self.diag["nonFinite"] += int(invalid.sum())
                     bad |= invalid
+                    bad |= (column < -MAX_SAFE) | (column > MAX_SAFE)
+                # Only integral replay clocks and body references are meaningful.
+                bad |= (t < 0) | (t != np.floor(t)) | (guid != np.floor(guid))
                 # vrfkit's park slot. A low Z alone can also indicate a real fall.
                 parked = (np.abs(x + 50000) <= 2000) & (np.abs(z + 49900) <= 2000)
                 self.diag["parked"] += int(parked.sum())
-                valid = ~(bad | parked) & (t >= 0)
-                for body in np.unique(guid[valid]):
-                    mask = valid & (guid == body)
-                    player = pawns.get(int(body))
-                    if not player:
-                        self.diag["unknownPawn"] += int(mask.sum())
-                        continue
-                    data = np.column_stack([c[mask] for c in cols[:-1]])
-                    pieces[player].append(data)
+                valid = ~(bad | parked)
+                # Group by *player* so same-time corrections on different bodies
+                # keep Parquet order even across Arrow batch boundaries.
+                bodies, inverse = np.unique(guid[valid], return_inverse=True)
+                owners = np.array([pawns.get(int(body), 0) for body in bodies], dtype=np.int64)[inverse]
+                self.diag["unknownPawn"] += int((owners == 0).sum())
+                data = np.column_stack([c[valid] for c in cols[:-1]])
+                for player in np.unique(owners):
+                    if player:
+                        pieces[int(player)].append(data[owners == player])
         tracks = []
         for player, segments in sorted(pieces.items()):
             frames = np.concatenate(segments)

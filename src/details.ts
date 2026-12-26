@@ -5,7 +5,7 @@ import type { Provenance, Status } from './model.js'
 import { escapeHTML as esc } from './ui.js'
 
 const layerKeys = new Set<MessageKey>([...KINDS, 'movement', 'teams', 'players', 'rounds', 'credits', 'weapon',
-  'armor', 'armorType', 'hp', 'ult', 'assists', 'actorMotion'])
+  'armor', 'armorType', 'hp', 'ult', 'assists', 'actorMotion', 'loadouts'])
 const availability: Record<Status, MessageKey> = {
   present: 'present', unavailable: 'unavailable', partial: 'limited', empty: 'empty',
 }
@@ -46,6 +46,7 @@ export function details(p: Provenance) {
 }
 
 const diagnostics: Record<string, MessageKey> = {
+  invalidTime: 'invalidTime', invalidPhaseOrder: 'invalidPhaseOrder', duplicateBoundaries: 'duplicateBoundaries',
   nonFinite: 'invalidNumbers', duplicateTimes: 'duplicateTimes', parked: 'parking', unknownPawn: 'unattributed',
   ambiguousPawns: 'ambiguous', conflictingTeam: 'teamConflict', unmatchedKillDamage: 'unmatched',
   omittedPlantSite: 'defaultSite', conflictingPlantSite: 'siteConflict', unknownPlantSite: 'unknownSite',

@@ -42,7 +42,7 @@ CHECKS = {
     ),
 }
 ORIGINS = {"https://valorant-api.com", "https://media.valorant-api.com", "https://www.riotgames.com"}
-LINK = re.compile(r"https?://[a-z0-9.-]+(?::\d+)?", re.I)
+LINK = re.compile(r"https?://[a-z0-9.-]+(?::\d+)?", re.IGNORECASE)
 
 
 def inspect(path: Path, data: bytes) -> list[str]:
