@@ -233,3 +233,86 @@ test('warm caches retain only the required catalog fields and still work offline
   assert.deepEqual(await get(), first)
   assert.equal(fetch.mock.callCount(), 2)
 })
+
+test('JSONL selection order never changes weapon or round evidence', async () => {
+  const table = (name, rows) => file(name + '.jsonl', [
+    { type: 'schema', format: 'vrfkit.parquet-jsonl', version: 1, table: name, rows: rows.length },
+    ...rows.map(values => ({ type: 'row', values })),
+  ])
+  const actors = table('actors', [
+    { actor_net_guid: 8, event: 'open', time_ms: 0, class_path: '/Game/Equippables/Guns/Rifles/AK/Mesh' },
+  ])
+  const movement = table('movement', [{ character_net_guid: 4, time_ms: 12, pos_x: 1, pos_y: 2, pos_z: 3, yaw: 0, pitch: 0 }])
+  const events = table('events', [{ time1: 0, group: 'roundStarted', word0: 0 }])
+  const fields = table('fields', [
+    { actor_net_guid: 1, time_ms: 0, field_name: 'SpawnedCharacter', value_i64: 4 },
+    { actor_net_guid: 4, time_ms: 1, field_name: 'NewCurrentEquippable', value_i64: 8 },
+    { actor_net_guid: 2, time_ms: 90, field_name: 'RoundResults[0].RoundNumber', value_i64: 0 },
+    { actor_net_guid: 2, time_ms: 90, field_name: 'RoundResults[0].WinningTeam', value_str: 'Red' },
+    { actor_net_guid: 2, time_ms: 90, field_name: 'RoundResults[0].WinningTeamRole', value_str: 'defender' },
+    { actor_net_guid: 2, time_ms: 90, field_name: 'RoundResults[0].RoundResult', value_str: 'elimination' },
+  ])
+  for (const files of [[actors, movement, events, fields], [fields, events, movement, actors]]) {
+    const b = await loadFiles(files)
+    assert.equal(b.states[0].weapon, 'Vandal')
+    assert.equal(b.rounds[0].winner, 'Red')
+    assert.equal(b.rounds[0].attack, 'Blue')
+  }
+})
+
+test('redacted projections filter unknown paths, identifiers, malformed locations and clocks', async () => {
+  const manifest = file('manifest.json', [{ duration_ms: 42.5, replay_build: 'private-directory',
+    level_names_and_times: [{ name: 'private-location' }, { name: '/Game/Maps/Triad/Triad' }],
+    quality: { match_uuid: 1, user_puuid: 2, skipped: 5 } }])
+  const movement = file('movement.ndjson', [{ time_ms: 1, shooter_character_net_guid: 2,
+    position: { x: 3, y: 5, z: 0 }, yaw: 0, pitch: 0 }])
+  const events = file('events.ndjson', [
+    { type: 'rpc_received', time_ms: 7, function_name: 'BombPlantedRPC', payload: { PlantLocation: '(1,,3)' } },
+    { type: 'server_timeline_event', time_ms: 8, event_group: 'spikePlanted' },
+    { type: 'valorant_shot_received', time_ms: 9, shot: { firing_player_state: 3, equippable: { name: 'private-name' } } },
+  ])
+  const doc = await loadFiles([manifest, events, movement])
+  assert.equal(doc.map.name, 'Triad')
+  assert.equal(doc.events[0].at, undefined)
+  assert.equal(doc.events[0].site, undefined)
+  assert.doesNotMatch(JSON.stringify(doc), /private-|uuid/)
+  assert.deepEqual(doc.provenance.manifest.quality, { skipped: 5 })
+})
+
+test('interleaved pawn lifetimes retain distinct observed timestamps', async () => {
+  const manifest = file('manifest.json', [{ players: [{ actor_net_guid: 7, character_net_guids: [1, 2] }] }])
+  const movement = file('movement.ndjson', [1, 2, 1, 2].map((guid, i) => ({ time_ms: 100 * i, shooter_character_net_guid: guid,
+    position: { x: i, y: 0, z: 1 }, yaw: 0, pitch: 0 })))
+  const doc = await loadFiles([movement, manifest])
+  assert.deepEqual(doc.tracks[0].samples.filter((_, i) => i % 6 === 0), [0, 100, 200, 300])
+})
+
+test('a player with observed ultimate states does not suppress other players’ server markers', async () => {
+  const manifest = file('manifest.json', [{ players: [
+    { actor_net_guid: 7, character_net_guid: 1 }, { actor_net_guid: 8, character_net_guid: 2 },
+  ] }])
+  const movement = file('movement.ndjson', [1, 2].map(guid => ({ time_ms: 0, shooter_character_net_guid: guid,
+    position: { x: 1, y: 0, z: 1 }, yaw: 0, pitch: 0 })))
+  const events = file('events.ndjson', [
+    { type: 'export_group_received', time_ms: 0, actor_net_guid: 7, payload: { UltimateActive: true } },
+    { type: 'server_timeline_event', time_ms: 50, event_group: 'characterUltimateUsed', word0: 2 },
+  ])
+  assert.deepEqual((await loadFiles([events, movement, manifest])).events.map(e => e.p), [1, 2])
+})
+
+test('partial projections keep lethal hit and plant evidence within played segments', async () => {
+  const events = file('events.ndjson', [
+    { type: 'server_timeline_event', time_ms: 0, event_group: 'roundStarted', word0: 0 },
+    { type: 'rpc_received', time_ms: 50, function_name: 'BombPlantedRPC', payload: { PlantLocation: '(1,2,3)' } },
+    { type: 'rpc_received', actor_net_guid: 2, time_ms: 75, function_name: 'MulticastNotifyDamage_Point',
+      payload: { DamageDealt: 90, DamagedBone: 'Head', DamageKilledTarget: true } },
+    { type: 'server_timeline_event', time_ms: 80, event_group: 'roundStarted', word0: 1 },
+    { type: 'server_timeline_event', time_ms: 90, event_group: 'characterDeath', word1: 2 },
+    { type: 'server_timeline_event', time_ms: 95, event_group: 'spikePlanted' },
+  ])
+  const movement = file('movement.ndjson', [{ time_ms: 1, shooter_character_net_guid: 2,
+    position: { x: 3, y: 5, z: 0 }, yaw: 0, pitch: 0 }])
+  const doc = await loadFiles([movement, events])
+  assert.equal(doc.events.find(e => e.kind === 'plant').site, undefined)
+  assert.equal(doc.events.find(e => e.kind === 'kill').head, undefined)
+})
