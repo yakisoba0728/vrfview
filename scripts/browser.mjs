@@ -58,9 +58,12 @@ try {
             displayIcon: media + '/maps/practice/displayicon.png',
             xMultiplier: 0, yMultiplier: 0, xScalarToAdd: 0, yScalarToAdd: 0 }],
         '/v1/agents': [{ displayName: ko ? '제트' : 'Jett', developerName: 'Wushu', displayIcon: media + '/agents/test/displayicon.png',
+          minimapPortrait: media + '/agents/test/minimapportrait.png',
           role: { displayName: ko ? '타격대' : 'Duelist', displayIcon: media + '/agents/roles/test/displayicon.png' },
           abilities: [{ slot: 'Ultimate', displayName: ko ? '칼날 폭풍' : 'Blade Storm',
-            displayIcon: media + '/agents/test/abilities/ultimate/displayicon.png' }] }],
+            displayIcon: media + '/agents/test/abilities/ultimate/displayicon.png' }] },
+          ...sample.players.slice(1).map(p => ({ displayName: p.agent,
+            minimapPortrait: media + '/agents/other/minimapportrait.png' }))],
         '/v1/weapons': [{ displayName: ko ? '밴달' : 'Vandal', killStreamIcon: media + '/weapons/test/killstreamicon.png' }],
         '/v1/gear': [{ displayName: ko ? '중형 방어구' : 'Heavy Armor', displayIcon: media + '/gear/test/displayicon.png' }],
         '/v1/currencies': [{ displayName: ko ? '크레드' : 'Creds', displayIcon: media + '/currencies/test/displayicon.png' }],
@@ -349,6 +352,12 @@ try {
   assert.ok(assetURLs.some(url => url.includes('/gamemodeequippables/test/killstreamicon.png')))
   assert.ok(!assetURLs.some(url => url.includes('/gamemodes/test/displayicon.png')))
   assert.ok(assetURLs.some(url => url.includes('/currencies/test/displayicon.png')))
+  assert.ok(assetURLs.some(url => url.endsWith('/agents/test/minimapportrait.png')))
+  const large = () => assetURLs.filter(url => url.endsWith('/agents/test/displayicon.png')).length
+  assert.equal(large(), 0)
+  await click('.player')
+  await until(() => large() === 1, 'selected portrait')
+  await click('#following')
   const originalTime = await position()
   const mediaCount = () => assetURLs.filter(u => u.includes('media.valorant-api.com')).length
   const cacheCount = `(async()=>{const c=await caches.open("${cacheName}");return (await c.keys()).length})()`

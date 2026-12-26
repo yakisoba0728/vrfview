@@ -350,3 +350,74 @@ test('ambiguous range names need a unique map path, and only A/B/C site names re
   assert.ok(isSite({ superRegionName: 'C', regionName: 'Site' }))
   assert.equal(isSite({ superRegionName: 'Mid', regionName: 'Site' }), false)
 })
+
+test('minimap portraits are prepared before secondary skills and sharp portraits load only on selection', async t => {
+  const mini = 'https://media.valorant-api.com/agents/example/minimapportrait.png'
+  const person = { ...agent, minimapPortrait: mini }
+  const reduced = trimCatalog({ data: [person] })
+  assert.equal(reduced[0].minimapPortrait, mini)
+  assert.deepEqual(trimCatalog({ data: JSON.parse(JSON.stringify(reduced)) }), reduced)
+  for (const path of [mini + '?query', mini + '#anchor', mini.replace('agents/', 'gear/'), mini.replace('mini', 'xx')]) {
+    assert.equal(mediaURL(path), undefined)
+  }
+  const records = { maps: [map], agents: [person], gear, weapons: [rifle], gamemodes: [mode],
+    'gamemodes/equippables': [], currencies: [] }
+  const requested = []
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'Image')
+  t.after(() => before ? Object.defineProperty(globalThis, 'Image', before) : delete globalThis.Image)
+  Object.defineProperty(globalThis, 'Image', { configurable: true, value: class { async decode() {} } })
+  const began = Promise.withResolvers(), finish = Promise.withResolvers()
+  let broken
+  t.mock.method(globalThis, 'fetch', async address => {
+    if (!address.endsWith('.png')) return Response.json({ data: records[new URL(address).pathname.slice(4)] })
+    requested.push(address)
+    if (address === broken) return new Response(null, { status: 404 })
+    if (address === mini) { began.resolve(); await finish.promise }
+    return new Response(new Blob(['swatch'], { type: 'image/png' }))
+  })
+  const data = { map: { name: 'Bind' }, players: [{ agent: 'Jett' }, { agent: 'Wushu' }], states: [], events: [] }
+  const art = new Art()
+  let updates = 0
+  const upgraded = Promise.withResolvers()
+  let selected = false
+  const loading = art.load(data, () => {
+    updates++
+    if (selected) upgraded.resolve()
+  })
+  await began.promise
+  assert.ok(!requested.includes(person.abilities[0].displayIcon))
+  finish.resolve()
+  await loading
+  assert.ok(requested.includes(person.abilities[0].displayIcon))
+  assert.equal(requested.filter(a => a === mini).length, 1)
+  const marker = art.portraits.get('Jett')
+  assert.ok(marker)
+  assert.equal(art.cardPortrait('Jett', false), marker)
+  assert.ok(!requested.includes(agent.displayIcon))
+  const settled = updates
+  selected = true
+  for (let i = 0; i < 10; i++) assert.equal(art.cardPortrait('Jett', true), marker)
+  await upgraded.promise
+  assert.equal(updates, settled + 1)
+  assert.notEqual(art.cardPortrait('Jett', true), marker)
+  assert.equal(art.portraits.get('Jett'), marker)
+  assert.equal(requested.filter(a => a === agent.displayIcon).length, 1)
+  art.dispose()
+  const missing = new Art()
+  await missing.load({ ...data, map: { name: 'Unknown map' }, players: [{ agent: 'Unlisted' }] }, () => {})
+  assert.equal(missing.status, 'partial')
+  missing.dispose()
+  for (broken of [mini, agent.displayIcon]) {
+    requested.length = 0
+    const fallback = new Art()
+    await fallback.load(data, () => {})
+    const usable = fallback.portraits.get('Jett')
+    assert.ok(usable)
+    assert.equal(fallback.cardPortrait('Jett', true), usable)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fallback.cardPortrait('Jett', true), usable)
+    assert.equal(requested.filter(a => a === agent.displayIcon).length, 1)
+    assert.equal(fallback.status, 'ready')
+    fallback.dispose()
+  }
+})

@@ -18,7 +18,8 @@ import { indexArtwork, inspectPaint, layoutIssues, observePaint } from './paint-
 
 const shots = process.env.VRFVIEW_SCREENSHOTS
 const packed = process.env.VRFVIEW_REPLAY ? readFileSync(process.env.VRFVIEW_REPLAY) : undefined
-const scenarios = [{ name: 'demo', replay: new Replay(demo('Bind')) }]
+const scenarios = packed && process.env.VRFVIEW_REPLAY_ONLY === '1' ? [] :
+  [{ name: 'demo', replay: new Replay(demo('Bind')) }]
 if (packed) {
   const bytes = packed[0] === 31 && packed[1] === 139 ? gunzipSync(packed) : packed
   scenarios.push({ name: 'replay', replay: new Replay(validate(JSON.parse(bytes.toString()))) })
@@ -90,7 +91,7 @@ function network(client, lang) {
     } else {
       if (r.mimeType !== 'image/png') errors.push('expected PNG')
       const p = u.pathname
-      const kind = p.includes('/abilities/ultimate/') ? 'ultimate' : p.includes('/abilities/') ? 'ability' :
+      const kind = p.endsWith('/minimapportrait.png') ? 'miniature' : p.includes('/abilities/ultimate/') ? 'ultimate' : p.includes('/abilities/') ? 'ability' :
         p.includes('/roles/') ? 'role' : p.startsWith('/weapons/') && p.endsWith('/killstreamicon.png') ? 'killStreamIcon' : p.split('/')[1]
       pngs[kind] = (pngs[kind] ?? 0) + 1
     }
@@ -162,14 +163,20 @@ async function verify({ name, replay }, lang, base, client) {
   assert.equal(await js('document.getElementById("open").textContent'), format(lang, 'open'))
   assert.ok(await js('["inspector","tools","heat-legend","following"].every(id=>document.getElementById(id).hidden)'))
   assert.deepEqual([...catalogs].sort(), ['agents', 'currencies', 'equippables', 'gamemodes', 'gear', 'maps', 'weapons'])
-  for (const k of ['maps', 'agents', 'role', 'gear', 'ability', 'ultimate', 'killStreamIcon']) {
+  for (const k of ['maps', 'miniature', 'role', 'gear', 'ability', 'ultimate', 'killStreamIcon']) {
     assert.ok(pngs[k] > 0, 'Missing download ' + k)
   }
   assert.ok(pngs.gamemodes || pngs.gamemodeequippables, 'Missing Spike marker')
   const agents = new Set(replay.data.players.map(p => labelFor('agents', p.agent ?? '')))
-  assert.ok(pngs.gear >= 3 && pngs.agents >= agents.size && pngs.ultimate >= agents.size)
+  assert.ok(pngs.gear >= 3 && pngs.miniature >= agents.size && pngs.ultimate >= agents.size)
   await check(`(async()=> (await (await caches.open("${cacheName}")).keys()).length >= ${catalogs.size + Object.values(pngs).reduce((a, b) => a + b, 0)})()`)
   await js(invoke(indexArtwork, cacheName, locales[lang]))
+  const cold = await js('({bytes:paintQA.minimapBytes,item:paintQA.item,creds:paintQA.credits,account:paintQA.accountArt})')
+  assert.ok(cold.bytes > 0 && !cold.account, 'Unexpected portrait or currency media')
+  assert.equal(pngs.agents ?? 0, 0, 'Large portrait before player selection')
+  assert.equal(!!pngs.gamemodeequippables, cold.item, 'Unexpected Spike item fallback')
+  assert.equal(!!pngs.currencies, cold.creds, 'Unexpected credits image')
+  if (synthetic) assert.ok(cold.bytes <= 80000, 'Initial demo portraits exceeded 80 kB')
   const initial = await inspect()
   assert.ok(initial.projected > 0, 'Projected callouts must appear before playback advances')
   if (synthetic) {
@@ -183,6 +190,8 @@ async function verify({ name, replay }, lang, base, client) {
   assert.equal(team.roster.role, 10)
   assert.equal(team.roster.ultimate, 10)
   assert.equal(team.canvas.portrait, 10)
+  assert.equal(team.miniatures, 10)
+  assert.equal(!!team.roster.credits, cold.creds)
   assert.ok(team.roster.weapon && team.roster.gear, 'No weapon or armor on the roster')
   assert.ok(team.projected >= 3 && team.labels >= team.projected)
   await layout()
@@ -193,7 +202,7 @@ async function verify({ name, replay }, lang, base, client) {
   }
   assert.equal(seen.gear, armor.size)
   assert.equal((seen.weapon ?? 0) + (seen.weaponFallback ?? 0), weapons.size)
-  assert.equal(seen.portrait, pngs.agents)
+  assert.equal(seen.portrait, pngs.miniature)
   assert.equal(seen.ultimate, pngs.ultimate)
   assert.equal(seen.role, pngs.role)
   await seek(feature)
@@ -284,6 +293,9 @@ async function verify({ name, replay }, lang, base, client) {
   await seek(synthetic ? feature : roster)
   await click('.player')
   assert.ok(await js('document.querySelector(".player.selected") && !document.getElementById("following").hidden'))
+  await check('document.querySelector(".player.selected .portrait-image")?.naturalWidth >= 512')
+  assert.equal(pngs.agents, 1, 'One selected portrait should upgrade')
+  await check('paintQA.images.some(img => img.naturalWidth === 64 && paintQA.lookup(img)?.miniature)')
   await capture('-follow')
   await click('#heat')
   await resize(1024, 768)
@@ -306,7 +318,7 @@ async function verify({ name, replay }, lang, base, client) {
   const after = await inspect()
   assert.ok(after.projected > 0 && after.roster.portrait === 10)
   assert.deepEqual(errors, [])
-  return { name, lang, catalogs: catalogs.size, pngs, mapWidth: team.map, callouts: team.labels, projected: team.projected,
+  return { name, lang, cold, catalogs: catalogs.size, pngs, mapWidth: team.map, callouts: team.labels, projected: team.projected,
     portraitsOnBoard: team.canvas.portrait, roster: team.roster, feedWeapons: highlight.feed.weapon,
     distinctCardArt: seen, effects: drawn, checkedImages: checked, broken: 0, errors: 0, checks: 'ok' }
 }

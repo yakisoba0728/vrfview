@@ -26,6 +26,7 @@ let resumeAfterHelp: Transport | undefined
 let board!: Board, hud: Hud, maps: MapControls
 let transport: Transport
 let animation = 0, toastTimeout = 0
+let imageryDirty = false
 let pointer: BoardInput
 const assetKey = 'vrfview:runtime-imagery'
 let assetsEnabled = query.get('assets') !== 'off'
@@ -56,6 +57,15 @@ function refresh() {
 }
 function render(now: number) {
   animation = 0
+  if (imageryDirty) {
+    imageryDirty = false
+    const { art } = board
+    el('asset-state').textContent = tr(art.status)
+    el('asset-state').dataset.state = art.status
+    maps.artworkChanged()
+    if (dialog.open) guide(art)
+    hud.invalidate()
+  }
   const frame = transport.tick(now)
   board.draw(frame, now)
   maps.annotate()
@@ -145,17 +155,13 @@ function switchLanguage() {
   loadAssets(document.body.classList.contains('pending'))
 }
 function loadAssets(defer = false) {
+  el('legend').replaceChildren()
   board.art.dispose()
   const art = board.art = new Art()
   input('assets').checked = assetsEnabled
   const changed = () => {
     if (board.art !== art) return
-    el('asset-state').textContent = tr(art.status)
-    el('asset-state').dataset.state = art.status
-    maps.artworkChanged()
-    if (dialog.open || (art.status !== 'loading' && el('legend').childElementCount)) guide(art)
-    hud.invalidate()
-    board.invalidate()
+    imageryDirty = true
     refresh()
   }
   if (assetsEnabled && !defer) void art.load(board.replay.data, changed)

@@ -14,6 +14,7 @@ export type ShopItem = {
 }
 export type AssetRecord = NamedIcon & ShopItem & {
   listViewIcon?: string
+  minimapPortrait?: string
   accent?: string
   developerName?: string
   mapUrl?: string
@@ -27,7 +28,7 @@ export type AssetRecord = NamedIcon & ShopItem & {
   xScalarToAdd?: number
   yScalarToAdd?: number
 }
-const mediaPath = /^\/(?:(?:agents|gear|gamemodes|currencies|agents\/roles)\/[a-z0-9-]+\/displayicon|maps\/[a-z0-9-]+\/(?:displayicon|listviewicon)|(?:weapons|gamemodeequippables)\/[a-z0-9-]+\/(?:displayicon|killstreamicon)|agents\/[a-z0-9-]+\/abilities\/(?:ability1|ability2|grenade|ultimate)\/displayicon)\.png$/i
+const mediaPath = /^\/(?:(?:agents|gear|gamemodes|currencies|agents\/roles)\/[a-z0-9-]+\/displayicon|maps\/[a-z0-9-]+\/(?:displayicon|listviewicon)|(?:weapons|gamemodeequippables)\/[a-z0-9-]+\/(?:displayicon|killstreamicon)|agents\/[a-z0-9-]+\/minimapportrait|agents\/[a-z0-9-]+\/abilities\/(?:ability1|ability2|grenade|ultimate)\/displayicon)\.png$/i
 
 export function mediaURL(url?: string) {
   if (!url) return
@@ -128,7 +129,7 @@ export function trimCatalog(result: unknown): AssetRecord[] {
         ? stats.magazineSize : undefined,
     } : undefined
     return [{
-      ...icon, listViewIcon: mediaURL(string(r.listViewIcon)), accent: accent(r),
+      ...icon, minimapPortrait: mediaURL(string(r.minimapPortrait)), listViewIcon: mediaURL(string(r.listViewIcon)), accent: accent(r),
       category: string(r.category), shopData, weaponStats,
       developerName: string(r.developerName), mapUrl: string(r.mapUrl),
       killStreamIcon: mediaURL(string(r.killStreamIcon)), role: named(r.role), assetPath: string(r.assetPath),

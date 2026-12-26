@@ -20,7 +20,7 @@ const BASE = 'https://valorant-api.com/v1/'
 const paths = { maps: 'maps', agents: 'agents?isPlayableCharacter=true', weapons: 'weapons', gear: 'gear',
   gamemodes: 'gamemodes', equippables: 'gamemodes/equippables', currencies: 'currencies' }
 export type Catalog = Record<keyof typeof paths, AssetRecord[]>
-export const cacheName = 'vrfview-imagery-v3'
+export const cacheName = 'vrfview-imagery-v4'
 export const maxAge = 24 * 60 * 60 * 1000
 /** Locale is in each catalogue URL. Identical, language-neutral PNGs share a cache entry. */
 async function request<T>(url: string, signal: AbortSignal, decode: (response: Response) => Promise<T>): Promise<T> {
@@ -123,6 +123,8 @@ export class Art {
   private controller = new AbortController()
   private images = new Map<string, Promise<HTMLImageElement | undefined>>()
   private decoded = new Set<HTMLImageElement>()
+  private fullSize = new Map<string, HTMLImageElement>()
+  private upgrades = new Map<string, () => Promise<void>>()
   private failed = false
 
   constructor(readonly lang: Language = language) {}
@@ -132,6 +134,18 @@ export class Art {
     for (const image of this.decoded) release(image)
     this.decoded.clear()
     this.images.clear()
+    this.upgrades.clear()
+    this.fullSize.clear()
+  }
+
+  /** Map tokens always use the small portrait. Request the larger roster image once, on demand. */
+  cardPortrait(name: string, selected: boolean) {
+    const upgrade = selected && this.upgrades.get(name)
+    if (upgrade) {
+      this.upgrades.delete(name)
+      void upgrade()
+    }
+    return this.fullSize.get(name) ?? this.portraits.get(name)
   }
 
   agent(name: string) { return this.names.get(name) ?? labelFor('agents', name, this.lang) }
@@ -190,7 +204,8 @@ export class Art {
     }
     const map = async () => {
       const entry = findMap(await catalog('maps', signal, this.lang), bundle.map)
-      if (!entry) return
+      if (!entry) { this.failed = true; return }
+      if (!entry.displayIcon) this.failed = true
       this.mapName = entry.displayName
       this.callouts = entry.callouts ?? []
       update()
@@ -221,14 +236,20 @@ export class Art {
       const skillFor = (a: Ability): Skill => ({ name: a.displayName, slot: a.slot, description: a.description })
       for (const name of agents) {
         const a = findAgent(list, name)
-        if (!a) continue
+        if (!a) { this.failed = true; continue }
         this.names.set(name, a.displayName)
         if (a.accent) this.accents.set(name, a.accent)
         if (a.role) {
           this.roles.set(name, a.role.displayName)
           primary.push(load(a.role.displayIcon, image => this.roleIcons.set(name, image)))
         }
-        primary.push(load(a.displayIcon, image => this.portraits.set(name, image)))
+        primary.push(load(a.minimapPortrait, image => this.portraits.set(name, image), a.displayIcon))
+        if (a.minimapPortrait && a.displayIcon) this.upgrades.set(name, async () => {
+          const image = await this.read(a.displayIcon)
+          if (!image || signal.aborted || this.portraits.get(name) === image) return
+          this.fullSize.set(name, image)
+          update()
+        })
         const skills = new Map<AbilitySlot, Skill>()
         this.abilities.set(name, skills)
         for (const ability of a.abilities ?? []) {
@@ -254,7 +275,8 @@ export class Art {
         }))
       }
       update()
-      await Promise.all([...primary, ...secondary.map(task => task())])
+      await Promise.all(primary)
+      if (!signal.aborted) await Promise.all(secondary.map(task => task()))
     }
     const weapons = async () => {
       const list = this.weaponCatalog = await catalog('weapons', signal, this.lang)

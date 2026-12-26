@@ -35,7 +35,7 @@ export class Roster {
     const key = player.agent ?? ''
     const role = art.roles.get(key) ?? (player.role && labelFor('roles', player.role, language))
     const agent = key ? art.agent(key) : '—'
-    const portrait = image(art.portraits.get(key), 'portrait', agent)
+    const portrait = image(art.cardPortrait(key, selected), 'portrait', agent)
     const accent = art.accents.get(key)
     const hotkey = this.hotkeys.indexOf(id)
     const gun = weapon ? art.weapon(weapon) : t('noWeapon')
