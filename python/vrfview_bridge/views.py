@@ -19,6 +19,7 @@ REPORTS = {
     "spike_carrier": None,
     "spike_interactions": None,
     "active_effects": None,
+    "armor": "ownership",
     "damage_events": None,
     "firing": "shots",
     "blinds": "entries",
@@ -51,7 +52,7 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
             status["status"] = "missing"
             continue
         if (
-            name in ("ground_volumes", "cellular_patches")
+            name in ("ground_volumes", "cellular_patches", "armor")
             and not (root / "checkpoint_fields.parquet").is_file()
         ):
             status["status"] = "requires checkpoints"
@@ -93,6 +94,8 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
                     continue
                 status["counts"] = counters(data.get("counts", {}))
                 views[name] = _attempts(data)
+            elif name == "armor":
+                views[name] = _armor(destination)
             elif report:
                 with (destination / f"{report}.ndjson").open(encoding="utf-8") as handle:
                     views[name] = [_project(name, json.loads(line)) for line in handle]
@@ -120,6 +123,45 @@ def _attempts(data):
         for row in data[kind + "_attempts"]:
             attempts.append({"kind": kind, **{key: row.get(key) for key in keys}})
     return attempts
+
+
+def _armor(folder):
+    # Join main-stream writes in physical order, independently of checkpoint evidence.
+    entries = []
+    with (folder / "ownership.ndjson").open(encoding="utf-8") as rows:
+        for line in rows:
+            row = json.loads(line)
+            entries.append(
+                {
+                    key: row[key]
+                    for key in (
+                        "physical_row_ordinal",
+                        "section_net_guid",
+                        "character_net_guid",
+                        "item_class",
+                        "time_ms",
+                    )
+                }
+            )
+    with (folder / "observations.ndjson").open(encoding="utf-8") as rows:
+        for line in rows:
+            row = json.loads(line)
+            event = row.get("event") or {}
+            if (
+                row.get("population") == "fields"
+                and row.get("status") == "decoded"
+                and event.get("kind") == "set_life"
+                and row.get("parameters")
+            ):
+                entries.append(
+                    {
+                        "physical_row_ordinal": row["physical_row_ordinal"],
+                        "time_ms": row["parameters"][0]["time_ms"],
+                        "section_net_guid": event["section_net_guid"],
+                        "life": event.get("value"),
+                    }
+                )
+    return sorted(entries, key=lambda r: r["physical_row_ordinal"])
 
 
 def _project(name, row):

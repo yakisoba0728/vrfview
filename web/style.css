@@ -12,7 +12,7 @@
   --defend: #50dfdb;
   --gold: #ffd36b;
   --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --card: clamp(63px, 8.55vh, 93px);
+  --card: clamp(63px, 9.4vh, 110px);
   --rail: clamp(195px, 16.3vw, 270px);
   font: 14px Lato, "Segoe UI", system-ui, sans-serif;
   background: var(--base);
@@ -171,7 +171,7 @@ h1 span span { color: var(--accent) }
 .vitals b { color: #cdd9e5 }
 .vitals .armor { color: #9bbcdd; display: inline-flex; align-items: center; gap: 2px }
 .vitals .ult { font-size: 9.5px; color: #b6adc9; margin-left: 3px }
-.team-bottom { padding: 10px 15px 12px; flex: 1 1 auto; min-height: 79px; max-height: 220px; overflow: hidden }
+.team-bottom { padding: 12px 15px; flex: 1 1 auto; min-height: 79px; overflow-y: auto }
 .team-bottom .section-label {
   padding: 0; width: 100%; justify-content: space-between; color: var(--muted); font-size: 10px; line-height: 22px;
   height: 22px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase;
@@ -179,10 +179,14 @@ h1 span span { color: var(--accent) }
 #objective { margin-top: 6px }
 #objective strong { font-size: 13px; color: var(--gold); display: flex; align-items: center; gap: 6px }
 #objective span { color: var(--muted); display: block; font-size: 11px; margin-top: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.fuse { height: 4px; margin: 11px 0; background-color: #38362f; border-radius: 3px; overflow: hidden }
+.fuse i { display: block; height: 100%; background: var(--gold) }
+#objective .operator { font-size: 11px; color: #b9c9d6 }
 #feed { display: grid; margin-top: 3px; gap: 2px }
 .feed-item { display: flex; padding: 0; gap: 6px; height: 25px; justify-content: space-between; width: 100%; min-width: 0; font-size: 11.5px }
 .feed-item span { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; text-align: left; color: var(--team) }
 .feed-item span:last-child { text-align: right }
+.feed-item time { font: 10px var(--mono); color: #8d9bab }
 .feed-item img { width: 32px; height: 12px; object-fit: contain }
 .empty { color: var(--muted); font-size: 12px; margin: 8px 0 }
 #stage { position: relative; min-width: 0; min-height: 0; isolation: isolate; overflow: hidden }
@@ -199,7 +203,7 @@ h1 span span { color: var(--accent) }
   padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; color: #a2b3c1;
   background: #0e161eed; font: 10px var(--mono);
 }
-#heat-legend b { display: block; color: var(--text); text-align: right; margin-bottom: 6px; font-weight: 500 }
+#heat-legend b { display: block; max-width: 218px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-align: right; margin-bottom: 6px; font-weight: 500 }
 #heat-legend div { display: flex; align-items: center; gap: 6px }
 #heat-legend i { flex: 1; min-width: 86px; border-radius: 2px; height: 5px; background: linear-gradient(90deg, #3261e7, #1ebee0, #43e6a3, #fdd64d, #ff842c, #ff364c) }
 .floating {
@@ -302,6 +306,8 @@ kbd { padding: 3px 7px; background: var(--raised); border: 1px solid #374453; bo
   footer { grid-template-rows: 42px 1fr }
   .team-title { height: 39px }
   .team-bottom { min-height: 72px; padding-block: 6px }
+  #objective .operator { display: none }
+  .fuse { margin-top: 7px }
   .deck { padding-bottom: 3px }
   .player-body { gap: 3px }
   #toast { bottom: 110px }
@@ -345,6 +351,7 @@ kbd { padding: 3px 7px; background: var(--raised); border: 1px solid #374453; bo
   #transport #play { margin: 0 3px }
   .dock button { flex-direction: column; font-size: 10px; height: 40px; gap: 1px }
   .vitals { gap: 3px }
+  .feed-item time { display: none }
 }
 @media (max-width: 930px) {
   :root { --rail: 143px }

@@ -17,6 +17,7 @@ import pyarrow.parquet as pq
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge import pack  # noqa: E402
 from vrfview_bridge.cli import main, write_bundle  # noqa: E402
+from vrfview_bridge.observations import armor_changes  # noqa: E402
 
 
 def fixture(folder):
@@ -306,6 +307,29 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
         self.assertEqual(doc["provenance"]["extractors"]["active_effects"]["status"], "rejected")
         self.assertEqual(doc["provenance"]["counts"]["smoke"], 2)
         self.assertEqual(doc["provenance"]["counts"]["plant"], 1)
+
+    def test_armor_transfer_and_life_are_independent(self):
+        entries = [
+            {"time_ms": 20, "section_net_guid": 5, "character_net_guid": 33, "item_class": "LightArmorItem"},
+            {"time_ms": 25, "section_net_guid": 5, "life": 11},
+            {"time_ms": 40, "section_net_guid": 8, "character_net_guid": 33, "item_class": "PlasmaArmorItem"},
+            {"time_ms": 41, "section_net_guid": 5, "life": 2},
+            {"time_ms": 42, "section_net_guid": 5, "character_net_guid": 0, "item_class": "LightArmorItem"},
+            {"time_ms": 80, "section_net_guid": 8, "life": 6.5},
+            {"time_ms": 82, "section_net_guid": 8, "character_net_guid": 0, "item_class": "PlasmaArmorItem"},
+        ]
+        diag = {"unplacedArmorLife": 0}
+        self.assertEqual(
+            list(armor_changes(entries, {33: 1}, diag)),
+            [
+                {"t": 20, "p": 1, "armorType": "Light", "armor": None},
+                {"t": 25, "p": 1, "armor": 11},
+                {"t": 40, "p": 1, "armorType": "Plasma", "armor": None},
+                {"t": 80, "p": 1, "armor": 6.5},
+                {"t": 82, "p": 1, "armorType": None, "armor": None},
+            ],
+        )
+        self.assertEqual(diag["unplacedArmorLife"], 1)
 
     def test_unavailable_layers_remain_visible(self):
         for table in ("actors", "fields", "events", "net_guids"):

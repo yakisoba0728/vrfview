@@ -62,6 +62,7 @@ export class Hud {
   private events: ReplayEvent[] = []
   private timeline = el<HTMLCanvasElement>('timeline')
   private markerEvents: ReplayEvent[] = []
+  private scale = 0
   hotkeys: number[] = []
 
   constructor(private board: Board) {
@@ -149,7 +150,7 @@ export class Hud {
 
   private playerCard(player: PlayerFrame) {
     const { art, follow } = this.board
-    const { label, id, hp, weapon, armor, ult, credits } = player
+    const { label, id, hp, weapon, armor, armorType, ult, credits } = player
     const dead = player.deadAt !== undefined
     const role = player.role || (player.agent && art.roles.get(player.agent)) || undefined
     const image = player.agent && art.portraits.get(player.agent)
@@ -170,7 +171,8 @@ export class Hud {
           <span class="credits">¤ ${credits?.toLocaleString('en-US') ?? '–'}</span></span>
         <span class="vitals"><span class="hp"><i style="width:${dead ? 0 : clamp(hp ?? 0, 0, 100)}%"></i></span>
           <b>${dead ? '×' : hp === undefined ? '–' : Math.ceil(hp)}</b>
-          <span class="armor">${svg('shield', 11)}${dead ? '–' : armor === undefined ? '–' : Math.ceil(armor)}</span>
+          <span class="armor" title="${armorType ?? 'Unknown'} armor">${svg('shield', 11)}${dead ? '–' : armor == null ?
+            armorType?.[0] ?? '–' : Math.ceil(armor)}</span>
           <span class="ult">◆ ${ult ?? '–'}</span></span>
       </span>
     </button>`
@@ -179,7 +181,7 @@ export class Hud {
   invalidate() { this.rosterKey = '' }
   private rosters(frame: Frame) {
     const key = [this.board.follow, frame.index, ...frame.players.flatMap(p =>
-      [p.hp, p.armor, p.credits, p.ult, p.weapon, p.kills, p.deaths, p.assists, p.deadAt, p.carrier, p.blind])].join(',')
+      [p.hp, p.armor, p.armorType, p.credits, p.ult, p.weapon, p.kills, p.deaths, p.assists, p.deadAt, p.carrier, p.blind])].join(',')
     if (key === this.rosterKey) return
     this.rosterKey = key
     const sets: PlayerFrame[][] = [[], []]
@@ -199,7 +201,8 @@ export class Hud {
     const name = (id?: number) => `<span class="${side(this.players.get(id ?? 0)?.team, frame.round)}">${esc(this.name(id))}</span>`
     el('feed').innerHTML = frame.feed.map(e => {
       const icon = e.weapon && this.board.art.weapons.get(e.weapon)
-      return `<button class="feed-item" data-time="${e.t}" title="${esc(this.description(e))}">${name(e.p)}
+      return `<button class="feed-item" data-time="${e.t}" title="${esc(this.description(e))}">
+        <time>${timeText(e.t - frame.round.start)}</time>${name(e.p)}
         ${icon ? `<img src="${esc(icon.src)}" alt="${esc(e.weapon)}">` : svg('gun', 19)}${name(e.target)}</button>`
     }).join('') || '<div class="empty">No eliminations yet</div>'
     const follow = frame.players.find(p => p.id === this.board.follow)
@@ -210,14 +213,19 @@ export class Hud {
   private objectiveKey = ''
   private objective(frame: Frame) {
     const s = frame.spike
-    const heading = !s ? 'Spike' : 'Spike ' + s.status
+    const heading = !s ? 'Spike' : s.status === 'planting' ? 'Plant in progress' :
+      s.status === 'defusing' ? 'Defuse in progress' : 'Spike ' + s.status
     const detail = s?.carrier ? this.name(s.carrier) : s?.site ? 'Site ' + s.site : ''
-    const note = !s ? 'No location reported' : frame.phase === 'POST-PLANT' && s.seconds !== undefined ?
+    const counting = frame.phase === 'POST-PLANT' && (s?.status === 'planted' || s?.status === 'defusing')
+    const note = !s ? 'No ownership reported' : counting && s.seconds !== undefined ?
       [detail, (frame.clock / 1000).toFixed(1) + 's remaining'].filter(Boolean).join(' · ') : detail
-    const key = [heading, note].join()
+    const actor = s?.defuser ? 'Defuser · ' + this.name(s.defuser) : s?.planter ? 'Planter · ' + this.name(s.planter) : ''
+    const key = [heading, note, actor].join()
     if (key === this.objectiveKey) return
     this.objectiveKey = key
-    el('objective').innerHTML = `<strong>${svg('spike', 17)}${esc(heading)}</strong><span>${esc(note)}</span>`
+    const meter = counting && s.duration ? `<div class="fuse"><i style="width:${clamp(frame.clock / (s.duration * 10), 0, 100)}%"></i></div>` : ''
+    el('objective').innerHTML = `<strong>${svg('spike', 17)}${esc(heading)}</strong><span>${esc(note)}</span>
+      ${meter}${actor ? '<span class="operator">' + esc(actor) + '</span>' : ''}`
   }
 
   update(frame: Frame) {
@@ -257,12 +265,16 @@ export class Hud {
       const { heat, heatCount } = this.board
       const unit = heat.mode === 'positions' ? 'samples' : heat.mode
       const scope = heat.all ? 'Match' : 'R' + r.number
-      setText('heat-count', scope + ' · ' + heatCount.toLocaleString('en-US') + ' ' + unit)
+      const who = typeof heat.who === 'number' ? this.name(heat.who) : heat.who === 'all' ? '' : label(heat.who)
+      setText('heat-count', [who, scope, heatCount.toLocaleString('en-US') + ' ' + unit].filter(Boolean).join(' · '))
     }
-    const length = [100, 200, 500, 1000, 2000, 5000, 10000].find(n => camera.scale * n >= 38) ?? 10000
-    const bar = el('scale')
-    bar.querySelector('span')!.style.width = (length * camera.scale).toFixed(1) + 'px'
-    bar.querySelector('b')!.textContent = length / 100 + ' m'
+    if (this.scale !== camera.scale) {
+      this.scale = camera.scale
+      const length = [100, 200, 500, 1000, 2000, 5000, 10000].find(n => camera.scale * n >= 38) ?? 10000
+      const bar = el('scale')
+      bar.querySelector('span')!.style.width = (length * camera.scale).toFixed(1) + 'px'
+      bar.querySelector('b')!.textContent = length / 100 + ' m'
+    }
     this.rosters(frame)
     this.objective(frame)
     this.log(frame)

@@ -9,6 +9,7 @@ from pathlib import Path
 from .effects import Effects
 from .observations import (
     agent,
+    armor_changes,
     coords,
     coverage,
     event_groups,
@@ -179,6 +180,7 @@ class Projection:
         )
 
     def enrich(self):
+        self.changes.extend(armor_changes(self.views.get("armor", ()), self.pawns, self.diag))
         for row in self.views.get("spike_interactions", ()):
             start, end = row["start_time_ms"], row["end_time_ms"]
             if start is None or (end is not None and end < start):

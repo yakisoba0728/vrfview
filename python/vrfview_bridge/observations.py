@@ -162,6 +162,36 @@ def snapshot_fields(export, player, t, payload):
             yield {"t": t, "p": player, "armor": result}
 
 
+def armor_changes(entries, pawns, diag):
+    """An item identifies armor type. Only an observed balance identifies its current HP."""
+    owners, inventory = {}, {}
+    for row in entries:
+        section, t = row["section_net_guid"], row["time_ms"]
+        if not section:
+            diag["missingArmorSection"] += 1
+            continue
+        previous = owners.get(section)
+        if "life" in row:
+            life = row["life"]
+            if previous and finite(life) and inventory.get(previous) == section:
+                yield {"p": previous, "t": t, "armor": life}
+            else:
+                diag["unplacedArmorLife"] += 1
+            continue
+        player = pawns.get(row["character_net_guid"])
+        if player == previous:
+            continue
+        if previous and inventory.get(previous) == section:
+            inventory.pop(previous)
+            yield {"p": previous, "t": t, "armorType": None, "armor": None}
+        owners[section] = player
+        if player:
+            inventory[player] = section
+            name = (row["item_class"] or "").rsplit("/", 1)[-1]
+            kind = next((k for k in ("Heavy", "Light", "Plasma") if name.startswith(k + "ArmorItem")), None)
+            yield {"p": player, "t": t, "armorType": kind, "armor": None}
+
+
 def tag_table(manifest):
     groups = [
         g
@@ -204,7 +234,9 @@ def shot(export, t, raw, tags, states):
 
 def coverage(bundle, export, views):
     events = Counter(e["kind"] for e in bundle["events"])
-    snapshots = Counter(k for s in bundle["states"] for k in s if k not in ("p", "t"))
+    snapshots = Counter(
+        k for s in bundle["states"] for k, v in s.items() if k not in ("p", "t") and v is not None
+    )
     totals = {
         "movement": sum(len(t["samples"]) // 6 for t in bundle["tracks"]),
         "rounds": len(bundle["rounds"]),
@@ -250,9 +282,13 @@ def coverage(bundle, export, views):
             if origin in views or origin in export.tables
             else "unavailable"
         )
-    for key in ("hp", "armor", "credits", "weapon", "ult", "assists"):
+    for key in ("hp", "armor", "armorType", "credits", "weapon", "ult", "assists"):
         totals[key] = snapshots[key]
         layers[key] = "present" if snapshots[key] else "unavailable"
+    if totals["armorType"]:
+        bundle["provenance"]["notes"].append(
+            "Armor ownership is independent of section life. A new item clears an older balance."
+        )
     if not tag_table(export.manifest) and "firing" not in views and not totals["shot"]:
         layers["shot"] = "unavailable"
     for key in ("smoke", "ground", "wall", "trap", "blind", "patch", "cells", "planting", "defusing"):

@@ -25,7 +25,8 @@ export type State = {
   t: number
   p: number
   hp?: number
-  armor?: number
+  armor?: number | null
+  armorType?: 'Heavy' | 'Light' | 'Plasma' | null
   credits?: number
   weapon?: string | null
   ult?: number
@@ -157,6 +158,8 @@ export function validate(value: unknown): Bundle {
       prev = e.t
       check((key === 'events' && e.p === undefined) || id(e.p), key + ' player')
       check(e.weapon === undefined || (key === 'states' && e.weapon === null) || label(e.weapon), 'weapon')
+      check(e.armorType === undefined || e.armorType === null || e.armorType === 'Heavy' ||
+        e.armorType === 'Light' || e.armorType === 'Plasma', 'armor type')
       if (key === 'events') {
         check(label(e.kind) && kinds.has(e.kind), 'event kind')
         check(e.target === undefined || id(e.target), 'target player')
@@ -184,7 +187,7 @@ export function validate(value: unknown): Bundle {
         check(e.radius === undefined || (finite(e.radius) && e.radius > 0), 'radius')
       }
       for (const k of ['hp', 'armor', 'credits', 'ult', 'assists', 'amount', 'ammo', 'seconds', 'burst', 'slot']) {
-        check(e[k] === undefined || finite(e[k]), 'non-finite ' + k)
+        check(e[k] === undefined || (k === 'armor' && e[k] === null) || finite(e[k]), 'non-finite ' + k)
       }
     }
   }
