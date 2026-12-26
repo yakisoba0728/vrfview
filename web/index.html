@@ -3,201 +3,204 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b1118">
+  <meta name="theme-color" content="#0e141d">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://valorant-api.com https://media.valorant-api.com; object-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./style.css">
-  <title>vrfview · Tactical replay</title>
+  <title>vrfview</title>
 </head>
 <body>
   <header class="match">
     <div class="identity">
-      <h1 aria-label="vrfview">
-        <svg class="symbol" width="35" height="32" viewBox="0 0 35 32" aria-hidden="true"><path fill="#4de3c1" d="M0 4h8l9 16L27 3h8L19 30h-5z"/><path fill="#d8fff4" d="M11 4h12l-6 10z"/></svg>
-        <span>vrf<span>view</span></span>
-      </h1>
-      <button class="match-name" data-panel="data" title="View provenance and layer coverage">
-        <strong id="map-name">Foundry</strong>
-        <span class="source"><i></i><span id="source"></span></span>
+      <h1>vrf<span>view</span></h1>
+      <div class="match-name"><strong id="map-name"></strong><span id="source"></span></div>
+    </div>
+    <div class="scoreboard" role="group" data-label="scoreboard">
+      <div class="score attack"><span data-i18n="attack"></span><b id="attack-score">–</b></div>
+      <div class="clock"><b id="round-number"></b><span id="phase"></span><strong id="clock"></strong></div>
+      <div class="score defend"><b id="defend-score">–</b><span data-i18n="defend"></span></div>
+    </div>
+    <nav class="actions">
+      <button id="open" class="primary" data-title="openHint"><i data-icon="open"></i><span data-i18n="open"></span></button>
+      <button id="demo" data-title="demoHint" data-i18n="demo"></button>
+      <button id="language" data-label="language" data-title="language">
+        <span lang="ko">한국어</span><span aria-hidden="true">/</span><span lang="en">EN</span>
       </button>
-    </div>
-    <div class="scoreboard">
-      <div class="score attack"><span>Attack</span><b id="attack-score">–</b></div>
-      <div class="clock">
-        <span><b id="round-number"></b> <span id="phase"></span></span>
-        <strong id="clock"></strong>
-      </div>
-      <div class="score defend"><b id="defend-score">–</b><span>Defense</span></div>
-    </div>
-    <div class="actions">
-      <button id="demo" title="Load the synthetic demo"><i data-icon="rotate"></i><span>Demo</span></button>
-      <button id="open" class="primary" title="Open a replay or a set of tables"><i data-icon="open"></i><span>Open replay</span></button>
-      <button data-panel="data" id="data-button" class="square" aria-label="Data coverage and provenance" title="Data coverage"><i data-icon="data"></i></button>
-      <button id="help" class="square" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><i data-icon="help"></i></button>
-    </div>
+      <button id="help" data-title="helpHint"><i data-icon="help"></i><span data-i18n="help"></span></button>
+    </nav>
   </header>
-  <nav class="rounds" aria-label="Rounds">
-    <div class="round-caption"><strong>ROUNDS</strong><span id="half"></span></div>
+  <nav class="rounds" data-label="rounds">
+    <strong data-i18n="rounds"></strong>
+    <button id="previous" data-title="previous"><i data-icon="left"></i></button>
     <div id="strip"></div>
+    <button id="next" data-title="next"><i data-icon="right"></i></button>
   </nav>
   <main id="workspace">
-    <section class="team attack" aria-label="Attacking team">
-      <div class="team-title"><i data-icon="attack"></i><h2 id="attack-title">Attackers</h2><span id="attack-alive"></span></div>
+    <section class="team attack" aria-labelledby="attack-title">
+      <div class="team-title"><h2 id="attack-title"></h2><span id="attack-alive"></span></div>
       <div class="players" id="attack-players"></div>
-      <div class="team-bottom">
-        <div class="section-label">Objective</div>
+      <div class="team-bottom spike-card">
+        <h3 class="section-label" data-i18n="objective"></h3>
         <div id="objective"></div>
       </div>
     </section>
-    <section id="stage" aria-label="Tactical map">
-      <canvas id="board" tabindex="0" aria-label="Tactical replay. Drag to pan, scroll to zoom, double-click to reset."></canvas>
-      <div class="mode-label" id="map-mode"></div>
+    <section id="stage" data-label="tactical">
+      <canvas id="board" tabindex="0" data-label="board"></canvas>
       <div id="heat-legend" hidden>
         <b id="heat-count"></b>
-        <div>Low <i></i> High</div>
+        <div><span data-i18n="low"></span><i></i><span data-i18n="high"></span></div>
       </div>
-      <div id="tools" class="floating" role="toolbar" aria-label="Drawing tools"></div>
-      <div id="zoom" class="floating" role="toolbar" aria-label="Map camera">
-        <button id="zoom-in" title="Zoom in" aria-label="Zoom in"><i data-icon="plus"></i></button>
-        <button id="zoom-out" title="Zoom out" aria-label="Zoom out"><i data-icon="minus"></i></button>
-        <button id="reset" title="Reset view (R)" aria-label="Reset view"><i data-icon="reset"></i></button>
+      <div id="tools" class="floating" role="group" data-label="draw" hidden></div>
+      <div id="zoom" class="floating" role="group" data-label="camera">
+        <button id="zoom-out" data-title="zoomOut"><i data-icon="minus"></i></button>
+        <button id="reset" data-title="reset"><i data-icon="reset"></i></button>
+        <button id="zoom-in" data-title="zoomIn"><i data-icon="plus"></i></button>
       </div>
-      <button id="following" hidden></button>
+      <button id="following" data-title="unfollow" hidden></button>
       <div id="scale"><span></span><b></b></div>
-      <output id="coordinates"></output>
+      <output id="coordinates" hidden></output>
       <div id="calibration" hidden>
         <div id="cal-caption"></div>
         <canvas id="cal-image" hidden></canvas>
-        <button id="cancel-cal">Cancel</button>
+        <button id="cancel-cal" data-i18n="cancel"></button>
       </div>
     </section>
-    <section class="team defend" aria-label="Defending team">
-      <div class="team-title"><i data-icon="defend"></i><h2 id="defend-title">Defenders</h2><span id="defend-alive"></span></div>
+    <section class="team defend" aria-labelledby="defend-title">
+      <div class="team-title"><h2 id="defend-title"></h2><span id="defend-alive"></span></div>
       <div class="players" id="defend-players"></div>
       <div class="team-bottom">
-        <button class="section-label" data-panel="events">Kill feed <i data-icon="right"></i></button>
+        <button id="all-kills" class="section-label" data-title="feedHint">
+          <span data-i18n="feed"></span><small><span data-i18n="allKills"></span><i data-icon="right"></i></small>
+        </button>
         <div id="feed"></div>
       </div>
     </section>
-    <aside id="inspector" aria-label="Replay inspector" hidden>
-      <div class="tabs">
-        <button data-tab="events"><i data-icon="list"></i>Events</button>
-        <button data-tab="layers"><i data-icon="layers"></i>Layers</button>
-        <button data-tab="map"><i data-icon="map"></i>Map</button>
-        <button data-tab="data"><i data-icon="data"></i>Data</button>
-        <button id="close" aria-label="Close inspector"><i data-icon="close"></i></button>
-      </div>
-      <section class="panel" id="events-panel" hidden>
-        <div class="line"><h2>Event log</h2><select id="event-round" aria-label="Event round"></select></div>
-        <div class="filters" id="filters">
-          <button data-filter="all" class="active">Key</button><button data-filter="kill">Kills</button><button data-filter="combat">Combat</button>
-          <button data-filter="spike">Spike</button><button data-filter="utility">Utility</button><button data-filter="rounds">Rounds</button>
-        </div>
-        <div id="log"></div>
-      </section>
-      <section class="panel" id="layers-panel" hidden>
-        <div class="line"><h2>Layers</h2><button id="defaults">Reset defaults</button></div>
-        <label class="line">Movement trails<select id="trail"><option value="0">Off</option><option value="3" selected>3 seconds</option><option value="8">8 seconds</option><option value="99999">Full round</option></select></label>
-        <div class="group">
-          <label class="line">Heatmap<input id="heat-on" type="checkbox" data-layer="heat"></label>
-          <label class="line">Measure<select id="measure"><option value="positions">Positions</option><option value="kills">Kills</option><option value="deaths">Deaths</option></select></label>
-          <label class="line">Show<select id="heat-who"></select></label>
-          <label class="line">All rounds<input type="checkbox" id="heat-all"></label>
-        </div>
-        <div id="layer-options"></div>
-      </section>
-      <section class="panel" id="map-panel" hidden>
-        <h2>Map settings</h2>
-        <div class="group">
-          <label class="line"><span>valorant-api.com assets</span><input id="assets" type="checkbox"></label>
-          <p id="asset-state"></p>
-          <p>Map, agent and weapon imagery is cached in this browser. Replay data stays local.</p>
-        </div>
-        <h3>Board orientation</h3>
-        <div class="line">
-          <select id="rotation" aria-label="Rotation"><option>0°</option><option>90°</option><option>180°</option><option>270°</option></select>
-          <button id="flip-x">Flip X</button><button id="flip-y">Flip Y</button>
-        </div>
-        <h3>Local map</h3>
-        <button id="map-open"><i data-icon="image"></i>Open PNG, SVG or WebP</button>
-        <p>Drop an image onto the board to override the current map. It is saved locally for this map name.</p>
-        <div id="local-tools" hidden>
-          <label class="line">Opacity<input id="opacity" type="range" min="0" max="100" value="82"></label>
-          <div class="line">
-            <button id="image-rotate"><i data-icon="rotate"></i><span>0°</span></button>
-            <button id="image-x">Flip X</button><button id="image-y">Flip Y</button>
-          </div>
-          <h3>Two-point calibration</h3>
-          <label class="line">Anchors<select id="anchors"><option value="manual">Pick on board</option></select></label>
-          <button class="primary wide" id="start-cal">Calibrate image</button>
-          <p>Choose two world anchors, then click their matching locations on the image in the same order.</p>
-          <div class="line">
-            <button id="cal-open">Import JSON</button><button id="cal-save"><i data-icon="download"></i>Export JSON</button>
-          </div>
-          <button id="map-remove" class="danger wide">Remove local map</button>
-        </div>
-      </section>
-      <section class="panel" id="data-panel" hidden>
-        <h2>Data coverage</h2>
-        <button id="save-demo" class="wide" hidden><i data-icon="download"></i>Download Foundry demo</button>
-        <div id="provenance"></div>
-        <h3>About vrfview</h3>
-        <p>Viewer code © 2026 vrfview contributors, Apache-2.0. Runtime imagery from valorant-api.com belongs to Riot Games and is separate from the code license.</p>
-        <p>vrfview is a fan project, not endorsed or sponsored by Riot Games. See Riot’s <a href="https://www.riotgames.com/en/legal" target="_blank" rel="noreferrer">Legal Jibber Jabber</a> policy for restrictions on use in apps.</p>
-      </section>
-    </aside>
   </main>
   <footer>
+    <div id="transport" role="group" data-label="transport">
+      <button id="play" class="primary" data-title="playHint"></button>
+      <button id="back" data-title="back" data-label="back"><span data-i18n="back5"></span></button>
+      <button id="forward" data-title="forward" data-label="forward"><span data-i18n="forward5"></span></button>
+      <select id="speeds" data-title="speed" data-label="speed"></select>
+      <button id="loop" data-title="loop" aria-pressed="false"><i data-icon="repeat"></i></button>
+    </div>
     <div class="track-wrap">
       <time id="elapsed"></time>
       <div id="scrubber">
-        <canvas id="timeline"></canvas>
-        <input type="range" id="seek" step="1" aria-label="Seek current round">
+        <canvas id="timeline" aria-hidden="true"></canvas>
+        <input type="range" id="seek" step="1" data-label="seek">
         <output id="tip" hidden></output>
       </div>
       <time id="total"></time>
     </div>
-    <div class="deck">
-      <div id="speeds" class="segmented" aria-label="Playback speed"></div>
-      <div id="transport" aria-label="Playback controls">
-        <button id="previous" aria-label="Previous round" title="Previous round"><i data-icon="left"></i></button>
-        <button id="step-back" aria-label="Previous frame" title="Previous frame ([)"><i data-icon="prev"></i></button>
-        <button id="back" aria-label="Back five seconds" title="Back 5 seconds (J)"><i data-icon="back"></i><b>5</b></button>
-        <button id="play" aria-label="Play" title="Play or pause (Space)"><i data-icon="play"></i></button>
-        <button id="forward" aria-label="Forward five seconds" title="Forward 5 seconds (L)"><i data-icon="forward"></i><b>5</b></button>
-        <button id="step-forward" aria-label="Next frame" title="Next frame (])"><i data-icon="next"></i></button>
-        <button id="next" aria-label="Next round" title="Next round"><i data-icon="right"></i></button>
-        <button id="loop" aria-label="Loop round" title="Loop round"><i data-icon="repeat"></i></button>
+    <nav class="dock" data-label="panel">
+      <button id="draw" data-title="drawHint" aria-expanded="false" aria-controls="tools"><i data-icon="pen"></i><span data-i18n="draw"></span></button>
+      <div class="heat-toggle">
+        <button id="heat" data-title="heatHint"><i data-icon="heat"></i><span data-i18n="heat"></span></button>
+        <button id="heat-settings" data-panel="heat" aria-controls="heat-panel" data-title="heatSettings"><i data-icon="down"></i></button>
       </div>
-      <div class="dock">
-        <button id="heat" title="Toggle heatmap (H)"><i data-icon="heat"></i><span>Heat</span></button>
-        <button data-panel="events"><i data-icon="list"></i><span>Events</span></button>
-        <button data-panel="layers"><i data-icon="layers"></i><span>Layers</span></button>
-        <button data-panel="map"><i data-icon="map"></i><span>Map</span></button>
-      </div>
-    </div>
+      <button data-panel="events" aria-controls="events-panel" data-title="eventsHint"><i data-icon="list"></i><span data-i18n="events"></span></button>
+      <button data-panel="layers" aria-controls="layers-panel" data-title="displayHint"><i data-icon="layers"></i><span data-i18n="display"></span></button>
+      <button data-panel="map" aria-controls="map-panel" data-title="moreHint"><i data-icon="settings"></i><span data-i18n="more"></span></button>
+    </nav>
   </footer>
+  <aside id="inspector" aria-labelledby="panel-title" hidden>
+    <div class="panel-head"><h2 id="panel-title"></h2><button id="close" data-title="close"><i data-icon="close"></i></button></div>
+    <section class="panel" id="events-panel" hidden>
+      <div class="line"><label for="event-round" data-i18n="eventRound"></label><select id="event-round"></select></div>
+      <div class="filters" id="filters">
+        <button data-filter="all" data-i18n="key"></button>
+        <button data-filter="kill" data-i18n="kills"></button>
+        <button data-filter="combat" data-i18n="combat"></button>
+        <button data-filter="spike" data-i18n="objective"></button>
+        <button data-filter="utility" data-i18n="utility"></button>
+        <button data-filter="rounds" data-i18n="rounds"></button>
+      </div>
+      <p data-i18n="logHelp"></p>
+      <div id="log"></div>
+    </section>
+    <section class="panel" id="heat-panel" hidden>
+      <label class="line"><span data-i18n="heat"></span><input id="heat-on" type="checkbox" data-layer="heat"></label>
+      <label class="line"><span data-i18n="measure"></span>
+        <select id="measure">
+          <option value="positions" data-i18n="positions"></option>
+          <option value="kills" data-i18n="kills"></option>
+          <option value="deaths" data-i18n="deaths"></option>
+        </select>
+      </label>
+      <label class="line"><span data-i18n="heatWho"></span><select id="heat-who"></select></label>
+      <label class="line"><span data-i18n="allRounds"></span><input type="checkbox" id="heat-all"></label>
+      <p data-i18n="heatGuide"></p>
+    </section>
+    <section class="panel" id="layers-panel" hidden>
+      <div class="line"><span data-i18n="displayHint"></span><button id="defaults" data-title="defaultHint" data-i18n="defaults"></button></div>
+      <label class="line"><span><span data-i18n="trail"></span><small data-i18n="trailHint"></small></span>
+        <select id="trail"><option value="0" data-i18n="none"></option><option value="3"></option><option value="8"></option><option value="99999" data-i18n="fullRound"></option></select>
+      </label>
+      <div id="layer-options"></div>
+    </section>
+    <section class="panel" id="map-panel" hidden>
+      <h3 data-i18n="assetTitle"></h3>
+      <label class="line"><span data-i18n="assetToggle"></span><input id="assets" type="checkbox"></label>
+      <p id="asset-state" role="status"></p>
+      <p data-i18n="assetHelp"></p>
+      <div class="line"><span data-i18n="mapSource"></span><strong id="map-mode"></strong></div>
+      <div id="game-alignment" hidden>
+        <p data-i18n="gameAlignmentHint"></p>
+        <button class="primary wide" id="align-game" data-i18n="alignGame"></button>
+        <button class="wide" id="reset-game" data-i18n="resetGame"></button>
+      </div>
+      <details id="map-options">
+        <summary data-i18n="orientation"></summary>
+        <div class="line">
+          <select id="rotation" data-title="rotation" data-label="rotation"><option>0°</option><option>90°</option><option>180°</option><option>270°</option></select>
+          <button id="flip-x" data-i18n="flipX"></button><button id="flip-y" data-i18n="flipY"></button>
+        </div>
+      </details>
+      <details id="custom-map">
+        <summary data-i18n="imageTitle"></summary>
+        <p data-i18n="imageGuide"></p>
+        <button class="wide" id="map-open"><i data-icon="image"></i><span data-i18n="imageOpen"></span></button>
+        <div id="local-tools" hidden>
+          <label class="line"><span data-i18n="opacity"></span><input id="opacity" type="range" min="0" max="100" value="82"></label>
+          <div class="line">
+            <button id="image-rotate" data-title="imageRotate"><i data-icon="rotate"></i><span>0°</span></button>
+            <button id="image-x" data-i18n="flipX"></button><button id="image-y" data-i18n="flipY"></button>
+          </div>
+          <h3 data-i18n="align"></h3>
+          <label class="line"><span data-i18n="anchors"></span><select id="anchors"></select></label>
+          <p data-i18n="alignHint"></p>
+          <button class="primary wide" id="start-cal" data-i18n="alignStart"></button>
+          <div class="line">
+            <button id="cal-open" data-i18n="importCal"></button>
+            <button id="cal-save"><i data-icon="download"></i><span data-i18n="saveCal"></span></button>
+          </div>
+          <button id="map-remove" class="danger wide" data-i18n="removeMap"></button>
+        </div>
+      </details>
+      <details id="data-panel"><summary data-i18n="data"></summary><div id="provenance"></div></details>
+      <button id="save-demo" class="wide" hidden><i data-icon="download"></i><span data-i18n="saveDemo"></span></button>
+      <button id="foundry" class="wide" data-i18n="foundry"></button>
+      <h3 data-i18n="about"></h3>
+      <p data-i18n="license"></p>
+      <p data-i18n="notice"></p>
+      <a href="https://www.riotgames.com/en/legal" target="_blank" rel="noreferrer" data-i18n="legal"></a>
+    </section>
+  </aside>
   <input id="file" type="file" multiple accept=".json,.json.gz,.gz,.jsonl,.ndjson" hidden>
   <input id="image-file" type="file" accept="image/png,image/webp,image/svg+xml" hidden>
   <input id="cal-file" type="file" accept=".json" hidden>
-  <div id="drop" hidden><div>Drop replay files or a local minimap</div></div>
+  <div id="drop" hidden><div data-i18n="dropFiles"></div></div>
   <div role="status" id="toast" hidden></div>
-  <dialog id="shortcuts">
-    <div class="line"><h2>Keyboard shortcuts</h2><button id="dismiss" aria-label="Close shortcuts"><i data-icon="close"></i></button></div>
-    <dl>
-      <dt>Play or pause</dt><dd><kbd>Space</kbd></dd>
-      <dt>Previous or next frame</dt><dd><kbd>[</kbd> <kbd>]</kbd></dd>
-      <dt>Jump five seconds</dt><dd><kbd>J</kbd> <kbd>L</kbd></dd>
-      <dt>Previous or next round</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd>
-      <dt>Follow a player</dt><dd><kbd>1</kbd> – <kbd>0</kbd></dd>
-      <dt>Reset camera</dt><dd><kbd>R</kbd></dd>
-      <dt>Show heatmap</dt><dd><kbd>H</kbd></dd>
-      <dt>Undo drawing</dt><dd><kbd>Ctrl</kbd> + <kbd>Z</kbd></dd>
-      <dt>Close or cancel</dt><dd><kbd>Esc</kbd></dd>
-      <dt>Show shortcuts</dt><dd><kbd>?</kbd></dd>
-    </dl>
-    <p>Drag to pan. Scroll to zoom around the pointer. Double-click to reset the camera. Drop a bundle, tables or a local map into the window.</p>
+  <dialog id="shortcuts" aria-labelledby="guide-title">
+    <div class="panel-head"><h2 id="guide-title" data-i18n="guide"></h2><button id="dismiss" data-title="close"><i data-icon="close"></i></button></div>
+    <p class="intro" data-i18n="gettingStarted"></p>
+    <div class="guide-content">
+      <section id="legend"></section>
+      <section><h3 data-i18n="shortcuts"></h3><dl id="keys"></dl></section>
+    </div>
+    <p class="camera-guide" data-i18n="cameraGuide"></p>
   </dialog>
   <script type="module" src="./main.js"></script>
 </body>

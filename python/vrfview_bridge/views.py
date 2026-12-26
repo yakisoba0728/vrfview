@@ -172,4 +172,10 @@ def _project(name, row):
         "ground_volumes": ("population", "hull", "fields", "item_id", "object_net_guid"),
         "cellular_patches": ("status", "population", "event"),
     }
-    return {k: row.get(k) for k in ("time_ms", "actor_net_guid", *keys[name])}
+    result = {k: row.get(k) for k in ("time_ms", "actor_net_guid", *keys[name])}
+    if name == "blinds":
+        source = row.get("source") or {}
+        result["instigator"] = source.get("instigator_net_guid")
+        slot = (source.get("inventory") or {}).get("slot")
+        result["slot"] = slot if slot in (3, 4, 5, 9) else None
+    return result

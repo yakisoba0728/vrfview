@@ -1,3 +1,4 @@
+import { errorNotice } from './i18n.js'
 import { loadFiles } from './importers.js'
 
 self.onmessage = async ({ data }: MessageEvent<File[]>) => {
@@ -5,6 +6,6 @@ self.onmessage = async ({ data }: MessageEvent<File[]>) => {
     const bundle = await loadFiles(data, progress => self.postMessage({ progress }))
     self.postMessage({ bundle })
   } catch (error) {
-    self.postMessage({ error: error instanceof Error ? error.message : 'Unable to read replay' })
+    self.postMessage({ error: errorNotice(error) })
   }
 }

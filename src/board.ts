@@ -1,11 +1,12 @@
-import { Art } from './assets.js'
+import { Art, calloutName } from './assets.js'
 import type { ImageLayer } from './assets.js'
 import { Sketch } from './drawing.js'
-import { apply, boundsOf, Camera, clamp, distance, radians } from './geometry.js'
+import { apply, boundsOf, Camera, clamp, distance, imageBounds, radians } from './geometry.js'
 import type { Matrix } from './geometry.js'
 import { heatRaster } from './heat.js'
-import { glyphs, roleIcon } from './glyphs.js'
-import type { Icon } from './glyphs.js'
+import { displayOptions, playerLabel, t } from './i18n.js'
+import { Labels } from './labels.js'
+import { slotKeys } from './names.js'
 import { side, STRIDE } from './model.js'
 import type { Point, ReplayEvent, Side, Vec } from './model.js'
 import { heatmap, positionAt, Replay, sampleAfter } from './playback.js'
@@ -13,32 +14,14 @@ import type { Frame, Heat, PlayerFrame } from './playback.js'
 import { Terrain, polyline } from './terrain.js'
 
 export const palette = { attack: '#ff786e', defend: '#50dfdb', unknown: '#c1cfdf' }
-export const layerNames = {
-  grid: 'Coordinate grid', corridors: 'Inferred corridors', markers: 'Sites and spawns', image: 'Minimap image',
-  players: 'Players', labels: 'Agent labels', cones: 'View cones', health: 'Health and armor',
-  guns: 'Weapon labels', height: 'Elevation arrows', dead: 'Death markers', blind: 'Blind halos',
-  smoke: 'Smoke domes', ground: 'Ground volumes', cells: 'Patch cells', wall: 'Walls', trap: 'Traps',
-  shots: 'Firing tracers', damage: 'Hit indicators', kills: 'Kill arcs', spike: 'Spike and fuse',
-  heat: 'Heatmap', drawings: 'Round drawings',
-}
-export type Layer = keyof typeof layerNames
-export const defaultLayers = () => Object.fromEntries(Object.keys(layerNames).map(k =>
-  [k, k !== 'guns' && k !== 'heat'])) as Record<Layer, boolean>
+export type Layer = keyof typeof displayOptions | 'heat'
+const optional = new Set<Layer>(['grid', 'guns', 'heat', 'health', 'height'])
+export const defaultLayers = () => Object.fromEntries([...Object.keys(displayOptions), 'heat'].map(k =>
+  [k, !optional.has(k as Layer)])) as Record<Layer, boolean>
 const TAU = Math.PI * 2
 const top = -Math.PI / 2
-const paths = new Map<Icon, Path2D>()
 const color = (who: Side) => palette[who]
 type Ctx = CanvasRenderingContext2D
-function icon(ctx: Ctx, name: Icon, [x, y]: Point, width: number, tint: string) {
-  if (!paths.has(name)) paths.set(name, new Path2D(glyphs[name]))
-  ctx.save()
-  ctx.translate(x - width / 2, y - width / 2)
-  ctx.scale(width / 24, width / 24)
-  ctx.strokeStyle = tint
-  ctx.lineWidth = 2.3
-  ctx.stroke(paths.get(name)!)
-  ctx.restore()
-}
 function disc(ctx: Ctx, point: Point, radius: number, fill: string | CanvasGradient, stroke?: string, line = 1) {
   ctx.beginPath()
   ctx.arc(...point, radius, 0, TAU)
@@ -56,7 +39,7 @@ function ring(ctx: Ctx, point: Point, radius: number, progress: number, stroke: 
 function text(ctx: Ctx, value: string, x: number, y: number, size = 11, tint = '#fff') {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = `800 ${size}px Lato, system-ui, sans-serif`
+  ctx.font = `700 ${size}px system-ui, "Noto Sans CJK KR", sans-serif`
   ctx.lineJoin = 'round'
   ctx.lineWidth = 3
   ctx.strokeStyle = '#091018ef'
@@ -91,7 +74,7 @@ export class Board {
   readonly sketch = new Sketch()
   layers = defaultLayers()
   heat: Heat = { mode: 'positions', who: 'all', all: false }
-  trail = 3
+  trail = 0
   follow?: number
   art = new Art()
   custom?: ImageLayer
@@ -105,7 +88,10 @@ export class Board {
   private lastMatrix = ''
   private pixelRatio = 1
   private ctx: Ctx
-  private hitTargets: { p: number, q: Point }[] = []
+  private hitTargets: { p: number, q: Point, title: string }[] = []
+  private hotspots: { q: Point, title: string }[] = []
+  private labels!: Labels
+  private fitted?: ImageLayer
 
   constructor(readonly canvas: HTMLCanvasElement, readonly replay: Replay) {
     const bounds = boundsOf(replay.data.tracks)
@@ -128,8 +114,18 @@ export class Board {
   }
   invalidate() { this.redraw = true }
   pick(screen: Point) { return this.hitTargets.find(({ q }) => distance(q, screen) < 20)?.p }
+  tooltip(screen: Point) {
+    return this.hitTargets.find(({ q }) => distance(q, screen) < 18)?.title ??
+      this.hotspots.find(({ q }) => distance(q, screen) < 18)?.title ?? ''
+  }
+
   draw(frame: Frame) {
     const { camera, ctx, layers } = this
+    const official = layers.image && !this.custom ? this.art.map : undefined
+    if (this.fitted !== official) {
+      this.fitted = official
+      camera.fit(official && imageBounds(official.transform))
+    }
     const selected = frame.players.find(p => p.id === this.follow)
     if (selected?.pose) camera.center = [selected.pose.x, selected.pose.y]
     const matrix = camera.matrix, key = matrix.join(',')
@@ -139,7 +135,7 @@ export class Board {
       const image = layers.image ? this.custom ?? this.art.map : undefined
       this.terrain.draw(bg, camera, image, layers.grid, layers.corridors)
       if (layers.heat) this.paintHeat(bg, frame, matrix)
-      if (layers.markers) this.terrain.annotations(bg, matrix, camera.scale)
+      if (layers.markers && !official) this.terrain.annotations(bg, matrix, camera.scale)
       this.redraw = false
       this.lastMatrix = key
       this.previousIndex = frame.index
@@ -149,8 +145,22 @@ export class Board {
     ctx.scale(this.pixelRatio, this.pixelRatio)
     ctx.lineJoin = ctx.lineCap = 'round'
     this.hitTargets = []
+    this.hotspots = []
+    this.labels = new Labels(camera.width, camera.height)
+    this.labels.block(camera.width - 70, camera.height - 30, 130, 52)
+    this.labels.block(52, camera.height - 26, 104, 48)
+    if (this.follow) this.labels.block(camera.width / 2, 33, 255, 48)
+    if (layers.heat) {
+      const height = this.follow && camera.width <= 740 ? 130 : 88
+      this.labels.block(125, height / 2, 250, height)
+    }
+    if (this.sketch.tool !== 'pan') this.labels.block(80, camera.height / 2, 160, 305)
     const players = frame.players.filter(p => !!p.pose && (p.deadAt === undefined || layers.dead))
     const position = (p: PlayerFrame) => apply(matrix, p.pose!.x, p.pose!.y)
+    if (layers.players) for (const p of players) {
+      const [x, y] = position(p)
+      this.labels.block(x, y, p.deadAt === undefined ? 42 : 22)
+    }
     if (this.trail > 0 && layers.players) {
       for (const p of players) this.trace(frame, p, matrix)
     }
@@ -168,10 +178,54 @@ export class Board {
       for (const p of ordered) {
         const q = position(p)
         this.player(p, frame, q, heading(matrix, p.pose!.yaw))
-        this.hitTargets.unshift({ p: p.id, q })
+        const title = playerLabel(p.label, this.replay.data.provenance.redacted)
+        const hint = this.follow === p.id ? t('unfollow') : t('followHint', title)
+        this.hitTargets.unshift({ p: p.id, q, title: [p.agent && this.art.agent(p.agent), hint].filter(Boolean).join(' · ') })
       }
     }
+    if (official && layers.callouts) this.callouts(matrix)
     if (layers.drawings) this.sketch.draw(ctx, matrix, frame.index)
+  }
+
+  private callouts(m: Matrix) {
+    const { ctx, camera } = this
+    ctx.save()
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    // Give sites first choice, then fit other labels without covering players or effects.
+    const site = (name: string) => name === 'Site' || name === '지점'
+    const calls = this.art.callouts.slice().sort((a, b) => Number(site(b.regionName)) - Number(site(a.regionName)))
+    const size = clamp(Math.min(camera.height, camera.width) / 58, 10, 13)
+    for (const c of calls) {
+      const point = apply(m, c.location.x, c.location.y), [x, y] = point
+      if (x < 0 || x > camera.width || y < 0 || y > camera.height) continue
+      const title = calloutName(c), main = site(c.regionName)
+      ctx.font = (main ? '700 ' : '500 ') + (size + Number(main)) + 'px system-ui, "Noto Sans CJK KR", sans-serif'
+      const w = Math.ceil(ctx.measureText(title).width) + 12, h = size + 8
+      this.hotspots.push({ q: point, title })
+      const label = this.labels.reserve(point, w, h) ? point : main && this.labels.site(point, w, h)
+      if (!label) continue
+      const [u, v] = label
+      if (label !== point) {
+        this.hotspots.push({ q: label, title })
+        const leader = ctx.createLinearGradient(x, y, u, v)
+        leader.addColorStop(0, '#ffe7a800')
+        leader.addColorStop(0.8, '#ffe7a8bd')
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(u, v)
+        ctx.lineWidth = 1
+        ctx.strokeStyle = leader
+        ctx.stroke()
+      }
+      ctx.beginPath()
+      ctx.roundRect(u - w / 2, v - h / 2, w, h, 6)
+      ctx.fillStyle = main ? '#171913da' : '#0a141dbd'
+      ctx.fill()
+      ctx.fillStyle = main ? '#ffe7a8' : '#e1eaf1'
+      ctx.fillText(title, u, v + 0.4)
+    }
+    ctx.restore()
   }
 
   private trace({ round, t }: Frame, p: PlayerFrame, matrix: Matrix) {
@@ -214,10 +268,41 @@ export class Board {
     ctx.restore()
   }
 
+  private skillIcon(event: ReplayEvent, frame: Frame, point: Point, size: number, tint: string, badge = false) {
+    if (!this.layers.ability) return false
+    const caster = frame.players.find(p => p.id === event.p)
+    const skill = this.art.skill(event, caster?.agent)
+    if (!skill?.image) return false
+    const { ctx } = this
+    const [x, y] = point
+    const center = badge ? ([[x + 35, y - 14], [x - 35, y - 14], [x + 36, y + 5],
+      [x - 36, y + 5], [x, y - 36]] as Point[]).find(q => this.labels.reserve(q, size + 6, size + 6)) : point
+    if (!center) return false
+    if ((event.kind === 'cells' || event.kind === 'patch') && !this.labels.reserve(center, size + 6, size + 6)) return false
+    const [u, v] = center
+    this.labels.block(u, v, size + 6)
+    ctx.save()
+    ctx.setLineDash([])
+    disc(ctx, center, size / 2 + 3, '#111a25ee', tint, 1.25)
+    ctx.drawImage(skill.image, u - size / 2, v - size / 2, size, size)
+    ctx.restore()
+    this.hotspots.push({ q: center, title: skill.name + ' · ' + slotKeys[skill.slot] })
+    return true
+  }
+
   private effect(e: ReplayEvent, frame: Frame, m: Matrix) {
     const { ctx, layers, camera } = this
     const position = positionAt(e, frame.t)
     const q = position && project(m, position)
+    if (e.kind === 'ultimate' || e.kind === 'blind' || e.kind === 'ability') {
+      if (e.kind === 'blind' && (!layers.players || !layers.blind)) return
+      const player = frame.players.find(p => p.id === (e.kind === 'blind' ? e.target ?? e.p : e.p))
+      const location = q ?? (player?.pose && apply(m, player.pose.x, player.pose.y))
+      const isUlt = e.kind === 'ultimate' || e.slot === 9
+      if (e.kind === 'ability' && isUlt && player?.ultimateActive) return
+      if (location) this.skillIcon(e, frame, location, 17, isUlt ? '#ffdf8b' : '#e5eeff', true)
+      return
+    }
     const duration = e.end === undefined ? undefined : e.end - e.t
     const remaining = e.end === undefined ? undefined : e.end - frame.t
     ctx.save()
@@ -242,7 +327,12 @@ export class Board {
       }
       ctx.strokeStyle = '#c8d0ff29'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore()
       if (duration && remaining) ring(ctx, q, radius, remaining / duration, '#d4d9ff', 2)
-      if (remaining && radius > 14) text(ctx, Math.ceil(remaining / 1000) + 's', q[0], q[1], 10, '#e2e6ff')
+      const icon = this.skillIcon(e, frame, q, clamp(radius * 0.95, 14, 22), '#bdc6ff')
+      const labelY = q[1] + (icon ? Math.min(radius + 5, 24) : 0)
+      if (remaining && radius > 14 && (!icon || this.labels.reserve([q[0], labelY], 28, 12))) {
+        text(ctx, t('seconds', Math.ceil(remaining / 1000)), q[0], labelY, 10.5, '#f1f2ff')
+      }
+      this.labels.block(q[0], q[1], radius * 2)
     } else if (q && ((e.kind === 'ground' && layers.ground) || (e.kind === 'trap' && layers.trap))) {
       const trap = e.kind === 'trap'
       const radius = e.radius ? Math.max(5, e.radius * camera.scale) : trap ? 10 : 15
@@ -250,7 +340,8 @@ export class Board {
       if (!e.radius) ctx.setLineDash([4, 3])
       disc(ctx, q, radius, tint + '45', tint, 1.5)
       if (duration && remaining) ring(ctx, q, radius + 3, remaining / duration, tint, 1.4)
-      icon(ctx, trap ? 'follow' : 'heat', q, Math.min(radius * 1.5, 17), tint)
+      this.skillIcon(e, frame, q, clamp(radius * 1.25, 13, 20), tint)
+      this.labels.block(q[0], q[1], radius * 2)
     } else if (e.kind === 'wall' && layers.wall) {
       const points = e.points?.filter((_, i) => !e.times || e.times[i] <= frame.t).map(v => apply(m, ...v))
       if (points?.length) {
@@ -258,12 +349,19 @@ export class Board {
         ctx.strokeStyle = '#72edd2a6'; ctx.lineWidth = 7; ctx.stroke()
         ctx.strokeStyle = '#e0fff5'; ctx.lineWidth = 1.5; ctx.stroke()
       } else if (q) disc(ctx, q, 5, '#80f0d9', '#fff')
+      const center = points?.[Math.floor(points.length / 2)] ?? q
+      if (center) this.skillIcon(e, frame, center, 16, '#72edd2')
     } else if (e.kind === 'patch' && e.points && layers.cells) {
       ctx.beginPath(); polyline(ctx, e.points.map(v => apply(m, ...v)), true)
       ctx.fillStyle = e.active ? '#ff8e3675' : '#ff8e3622'; ctx.fill()
       ctx.lineWidth = 0.75; ctx.strokeStyle = '#ffb25c99'; ctx.stroke()
     } else if (e.kind === 'cells' && layers.cells) {
       for (const point of e.points ?? []) disc(ctx, apply(m, ...point), camera.scale * 92, '#76cfdf69', '#acf6ff9f')
+    }
+    if (e.points?.length && (e.kind === 'patch' || e.kind === 'cells') && layers.cells) {
+      const center: Point = [0, 0]
+      for (const p of e.points) { center[0] += p[0] / e.points.length; center[1] += p[1] / e.points.length }
+      this.skillIcon(e, frame, apply(m, ...center), 15, '#ffb25c')
     }
     ctx.restore()
   }
@@ -304,7 +402,8 @@ export class Board {
         ctx.setLineDash([5, 5]); ctx.stroke(); ctx.setLineDash([])
       }
       disc(ctx, hit, 12, '#141820', tint, 1.7)
-      icon(ctx, 'kill', hit, 16, '#ffede5')
+      text(ctx, '×', ...hit, 17, '#ffede5')
+      this.labels.block(...hit, 26)
     }
     ctx.restore()
   }
@@ -329,12 +428,11 @@ export class Board {
         ring(ctx, p, 21, elapsed / 7, palette.defend, 3)
       }
     } else disc(ctx, p, 13, '#161a20', tint)
-    icon(ctx, s.status === 'exploded' ? 'burst' : s.status === 'defused' ? 'check' : 'spike', p, 20, tint)
-    if (this.layers.markers && s.site) {
-      const label: Point = [p[0] + 22, p[1] - 23]
-      disc(ctx, label, 10, '#28241a', '#eebc59')
-      text(ctx, s.site.slice(0, 2), ...label, 12, '#ffe09d')
-    }
+    const emblem = this.art.spike
+    if (emblem) ctx.drawImage(emblem, p[0] - 10, p[1] - 10, 20, 20)
+    else text(ctx, s.site ?? 'S', ...p, 13, tint)
+    this.labels.block(...p, 44)
+    this.hotspots.push({ q: p, title: t(s.status) })
     ctx.restore()
   }
 
@@ -344,15 +442,14 @@ export class Board {
     const selected = this.follow === player.id
     const tint = color(side(player.team, frame.round))
     const r = clamp(Math.min(camera.width, camera.height * 1.45) / 66, 10.5, 15.5) + (selected ? 2 : 0)
-    const name = player.agent && art.names.get(player.agent) || player.agent || player.label
-    const role = player.role || (player.agent && art.roles.get(player.agent)) || undefined
+    const name = player.agent ? art.agent(player.agent) : playerLabel(player.label, this.replay.data.provenance.redacted)
     ctx.save()
     if (player.deadAt !== undefined) {
       const elapsed = frame.t - player.deadAt
       if (elapsed > 1900 || !layers.kills) {
         ctx.globalAlpha = clamp(1 - elapsed / 10000, 0.35, 0.75)
         disc(ctx, q, r * 0.72, '#12191e', tint)
-        icon(ctx, 'close', q, 14, tint)
+        text(ctx, '×', ...q, 14, tint)
       }
       ctx.restore()
       return
@@ -378,19 +475,22 @@ export class Board {
       ctx.restore()
     } else {
       disc(ctx, q, r - 2, tint + '2d')
-      if (role) icon(ctx, roleIcon(role), q, r * 1.38, '#fff')
-      else text(ctx, name.slice(0, 2).toUpperCase(), x, y + 0.5, 10)
+      text(ctx, name.slice(0, 2).toUpperCase(), x, y + 0.5, 10)
     }
     if (layers.health) {
       if (player.hp !== undefined) ring(ctx, q, r + 3.6, player.hp / 100, player.hp < 40 ? '#ffc04a' : '#eaffff', 1.4)
       if (player.armor) ring(ctx, q, r + 5.8, player.armor / 100, '#81b9ff', 1.55)
     }
-    if (layers.labels) text(ctx, name.slice(0, 16), x, y + r + 13, 11.5)
-    if (layers.guns && player.weapon) {
-      const gun = player.weapon.slice(0, 18), y2 = y + r + (layers.labels ? 30 : 15)
-      ctx.beginPath(); ctx.roundRect(x - 33, y2 - 8, 66, 16, 5)
-      ctx.fillStyle = '#08111bdd'; ctx.fill()
-      text(ctx, gun, x, y2, 9, tint)
+    const captions = [layers.labels && name, layers.guns && player.weapon && art.weapon(player.weapon)]
+      .filter((v): v is string => !!v)
+    if (captions.length) {
+      ctx.font = '700 11.5px system-ui, "Noto Sans CJK KR", sans-serif'
+      const width = Math.max(...captions.map(c => ctx.measureText(c).width)) + 10
+      const height = 15 * captions.length
+      const positions: Point[] = [[x, y + 25 + height / 2], [x, y - 25 - height / 2]]
+      const label = positions.find(q => this.labels.reserve(q, width, height))
+      if (label) captions.forEach((caption, i) => text(ctx, caption, label[0],
+        label[1] - height / 2 + i * 15 + 8, i === 0 ? 11.5 : 10, i === 0 ? '#fff' : tint))
     }
     if (layers.height && Math.abs(player.pose!.z - this.terrain.middleZ) > 150) {
       const high = player.pose!.z > this.terrain.middleZ
@@ -399,7 +499,9 @@ export class Board {
     if (layers.spike && player.carrier) {
       const p: Point = [x - r - 4, y - r]
       disc(ctx, p, 9, '#211c0e', '#ffdf7e')
-      icon(ctx, 'spike', p, 13, '#ffe894')
+      if (art.spike) ctx.drawImage(art.spike, p[0] - 6, p[1] - 6, 12, 12)
+      else text(ctx, 'S', ...p, 10, '#ffe894')
+      this.labels.block(...p, 18)
     }
     ctx.restore()
   }

@@ -95,26 +95,44 @@ export function orientImage(m: Matrix, o: Orientation, w: number, h: number): Ma
   return compose(fromCenter, compose(inverse(orientation(o)), compose(inverse(fromCenter), m)))
 }
 
+/** All four normalized image corners in world space, including transparent margins. */
+export function imageBounds(transform: Matrix): Bounds {
+  const m = inverse(transform)
+  const points = [apply(m, 0, 0), apply(m, 1, 0), apply(m, 1, 1), apply(m, 0, 1)]
+  const x = points.map(p => p[0]), y = points.map(p => p[1])
+  return { minX: Math.min(...x), maxX: Math.max(...x), minY: Math.min(...y), maxY: Math.max(...y) }
+}
+
 export class Camera {
   center: Point = [0, 0]
   width = 1
   height = 1
   zoom = 1
   orientation: Orientation = neutral()
+  private fitBounds?: Bounds
   constructor(public bounds: Bounds) { this.reset() }
 
+  fit(bounds?: Bounds) {
+    const prior = this.fitBounds ?? this.bounds
+    const centered = this.zoom === 1 && this.center[0] === (prior.minX + prior.maxX) / 2 &&
+      this.center[1] === (prior.minY + prior.maxY) / 2
+    this.fitBounds = bounds
+    if (centered) this.reset()
+  }
+
   reset() {
-    const b = this.bounds
+    const b = this.fitBounds ?? this.bounds
     this.zoom = 1
     this.center = [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2]
   }
 
   get scale() {
-    const dx = this.bounds.maxX - this.bounds.minX
-    const dy = this.bounds.maxY - this.bounds.minY
+    const b = this.fitBounds ?? this.bounds
+    const dx = b.maxX - b.minX
+    const dy = b.maxY - b.minY
     const rotated = this.orientation.rotation % 180 !== 0
-    return this.zoom * Math.min(Math.max(1, this.width - 74) / (rotated ? dx : dy),
-      Math.max(1, this.height - 42) / (rotated ? dy : dx))
+    return this.zoom * Math.min(Math.max(1, this.width - (this.fitBounds ? 16 : 74)) / (rotated ? dx : dy),
+      Math.max(1, this.height - (this.fitBounds ? 16 : 42)) / (rotated ? dy : dx))
   }
 
   get matrix() {

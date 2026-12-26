@@ -1,11 +1,11 @@
 /** Production smoke test. Network requests for game imagery are intercepted locally. */
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { createServer } from 'node:http'
+import { controls, viewerServer } from './browser-tools.mjs'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { gzipSync, gunzipSync } from 'node:zlib'
+import { cacheName } from '../dist/assets.js'
 import { demo } from '../dist/demo.js'
 import { chromium, until } from './chrome.mjs'
 
@@ -15,57 +15,12 @@ const sample = demo()
 sample.map = { name: 'Test grid', url: '/Game/Maps/Test/Test' }
 sample.provenance.source = 'fixture'
 const packed = gzipSync(JSON.stringify(sample))
-const server = createServer((req, res) => {
-  const path = req.url.split('?')[0]
-  if (path === '/sample.vrfview.json.gz') {
-    res.setHeader('Content-Type', 'application/gzip')
-    res.end(packed)
-  } else {
-    const file = path === '/' ? 'index.html' : path.slice(1)
-    if (!/^[a-z-]+\.(?:html|js|css)$/.test(file)) { res.writeHead(404); res.end(); return }
-    const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[file.split('.')[1]]
-    res.setHeader('Content-Type', mime)
-    res.end(readFileSync(join('dist', file)))
-  }
-})
-server.listen(0, '127.0.0.1')
-await once(server, 'listening')
-const base = 'http://127.0.0.1:' + server.address().port
+const { server, base } = await viewerServer(packed)
 const errors = [], assetURLs = []
 let client
 try {
   const { send, on, evaluate: js } = client = await chromium(join(work, 'profile'))
-  const check = (expr, timeout) => until(() => js(expr), expr, timeout)
-  const tick = () => js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
-  const node = selector => `document.querySelector(${JSON.stringify(selector)})`
-  const click = async selector => { await js(node(selector) + '.click()'); await tick() }
-  const select = async (selector, value) => {
-    await js(`{const s=${node(selector)};s.value=${JSON.stringify(value)};s.dispatchEvent(new Event("change"))}`)
-    await tick()
-  }
-  const resize = async (width, height) => {
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-    await tick()
-  }
-  const key = async key => {
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key })
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key })
-    await tick()
-  }
-  const file = async (selector, files) => {
-    const root = await send('DOM.getDocument')
-    const { nodeId } = await send('DOM.querySelector', { nodeId: root.root.nodeId, selector })
-    await send('DOM.setFileInputFiles', { nodeId, files })
-  }
-  const mouse = async (type, x, y) => {
-    await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
-  }
-  const clickAt = async (x, y) => { await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); await tick() }
-  const rect = selector => js(`${node(selector)}.getBoundingClientRect().toJSON()`)
-  const seek = async fraction => {
-    await js(`{const s=document.getElementById('seek');s.value=Number(s.min)+(Number(s.max)-Number(s.min))*${fraction};s.dispatchEvent(new Event('input'))}`)
-    await tick()
-  }
+  const { check, tick, click, select, resize, key, file, mouse, clickAt, rect, seek } = controls(client)
   const pixels = () => js(`(()=>{
     const c=document.getElementById('board'), data=c.getContext('2d').getImageData(0,0,c.width,c.height).data
     let total=0, sum=0, n=0, digest=0
@@ -78,7 +33,7 @@ try {
   const capture = async name => {
     if (!shots) return
     assert.equal(await js('document.getElementById("map-name").textContent'), 'Foundry')
-    assert.match(await js('document.getElementById("source").textContent'), /Synthetic/)
+    assert.match(await js('document.getElementById("source").textContent'), /Demo/)
     mkdirSync(shots, { recursive: true })
     const { data } = await send('Page.captureScreenshot', { format: 'png' })
     writeFileSync(join(shots, name + '.png'), Buffer.from(data, 'base64'))
@@ -93,11 +48,22 @@ try {
     const media = 'https://media.valorant-api.com'
     let data
     if (url.origin === 'https://valorant-api.com') {
+      const ko = url.searchParams.get('language') === 'ko-KR'
       const entries = {
-        '/v1/maps': [{ displayName: 'Test grid', mapUrl: '/Game/Maps/Test/Test', displayIcon: media + '/maps/test/displayicon.png',
-          xMultiplier: 0.00006, yMultiplier: -0.00006, xScalarToAdd: 0.5, yScalarToAdd: 0.5 }],
-        '/v1/agents': [{ displayName: 'Jett', developerName: 'Wushu', displayIcon: media + '/agents/test/displayicon.png' }],
-        '/v1/weapons': [{ displayName: 'Vandal', killStreamIcon: media + '/weapons/test/killstreamicon.png' }],
+        '/v1/maps': [{ displayName: ko ? '시험 지도' : 'Test grid', mapUrl: '/Game/Maps/Test/Test', displayIcon: media + '/maps/test/displayicon.png',
+          callouts: [{ regionName: ko ? '지점' : 'Site', superRegionName: 'A', location: { x: 1400, y: 1800 } }],
+          xMultiplier: 0.00006, yMultiplier: -0.00006, xScalarToAdd: 0.5, yScalarToAdd: 0.5 },
+          { displayName: ko ? '연습장' : 'Practice', mapUrl: '/Game/Maps/Practice/Practice',
+            displayIcon: media + '/maps/practice/displayicon.png',
+            xMultiplier: 0, yMultiplier: 0, xScalarToAdd: 0, yScalarToAdd: 0 }],
+        '/v1/agents': [{ displayName: ko ? '제트' : 'Jett', developerName: 'Wushu', displayIcon: media + '/agents/test/displayicon.png',
+          role: { displayName: ko ? '타격대' : 'Duelist', displayIcon: media + '/agents/roles/test/displayicon.png' },
+          abilities: [{ slot: 'Ultimate', displayName: ko ? '칼날 폭풍' : 'Blade Storm',
+            displayIcon: media + '/agents/test/abilities/ultimate/displayicon.png' }] }],
+        '/v1/weapons': [{ displayName: ko ? '밴달' : 'Vandal', killStreamIcon: media + '/weapons/test/killstreamicon.png' }],
+        '/v1/gear': [{ displayName: ko ? '중형 방어구' : 'Heavy Armor', displayIcon: media + '/gear/test/displayicon.png' }],
+        '/v1/gamemodes': [{ displayName: ko ? '기본' : 'Standard', assetPath: 'GameModes/Bomb/BombGameMode_PrimaryAsset',
+          displayIcon: media + '/gamemodes/test/displayicon.png' }],
       }
       data = JSON.stringify({ data: entries[url.pathname] ?? [] })
     } else if (url.origin === media) {
@@ -113,15 +79,43 @@ try {
   await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: work })
   await resize(1500, 920)
+  // Browser preference, persisted switch and explicit URL override, in that order.
+  const userAgent = await js('navigator.userAgent')
+  await send('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'ko-KR,ko' })
   await send('Page.navigate', { url: base + '/?assets=off' })
-  await check('document.querySelectorAll(".player").length===10')
+  await check('document.getElementById("map-name")?.textContent==="바인드" && document.documentElement.lang==="ko"')
+  await click('.player')
+  await click('[data-panel="layers"]')
+  await click('[data-layer="callouts"]')
+  await click('#language')
+  assert.equal(await js('document.getElementById("panel-title").textContent'), 'Display')
+  assert.equal(await js('document.querySelector("[data-layer=callouts]").checked'), false)
+  assert.match(await js('document.getElementById("following").textContent'), /Following Mica/)
+  assert.equal(await js('document.getElementById("map-name").textContent'), 'Bind')
+  assert.equal(await js('document.getElementById("asset-state").dataset.state'), 'off')
+  await js('window.beforeLanguageReload=true')
+  await send('Page.reload')
+  await check('!window.beforeLanguageReload && document.getElementById("map-name")?.textContent==="Bind" && document.documentElement.lang==="en"')
+  await click('#language')
+  assert.equal(await js('localStorage.getItem("vrfview:lang")'), 'ko')
+  await send('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'en-US,en' })
+  await send('Page.navigate', { url: base + '/?assets=off&lang=en&demo=foundry' })
+  await check('document.querySelectorAll(".player").length===10 && document.getElementById("map-name")?.textContent==="Foundry"')
+  await js('localStorage.removeItem("vrfview:lang")')
   await tick()
   assert.equal(await js('document.querySelectorAll(".round").length'), 26)
-  assert.equal(await js('document.getElementById("phase").textContent'), 'POST-PLANT')
+  assert.equal(await js('document.getElementById("phase").textContent'), 'Spike planted')
+  assert.equal(await js('document.getElementById("clock").title'), 'Time until the Spike detonates')
   assert.equal(assetURLs.length, 0)
   const initial = await pixels()
   assert.ok(initial.variance > 180)
   await capture('foundry')
+  await click('#help')
+  assert.ok(await js('document.querySelector("#shortcuts").open'))
+  await click('#dismiss')
+  await click('#draw')
+  assert.ok(await js('[...document.querySelectorAll("button:not([hidden])")].every(b=>b.title || b.hidden)'))
+  await click('#draw')
   const stage = await rect('#board')
   const center = [stage.left + stage.width / 2, stage.top + stage.height / 2]
   await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: center[0], y: center[1], deltaX: 0, deltaY: -200 })
@@ -135,7 +129,7 @@ try {
   assert.equal((await pixels()).digest, initial.digest)
   const track = await rect('#seek')
   await mouse('mouseMoved', track.left + track.width * 50000 / 101000, track.top + track.height / 2)
-  await check('document.getElementById("tip").textContent.includes("Planted")')
+  await check('document.getElementById("tip").textContent.includes("Spike planted")')
   await mouse('mouseMoved', 3, 3)
   await resize(1280, 720)
   assert.equal(await js('document.documentElement.scrollWidth <= innerWidth && document.body.scrollHeight <= innerHeight'), true)
@@ -143,7 +137,7 @@ try {
   await resize(1500, 920)
   await click('#heat')
   assert.notEqual((await pixels()).digest, initial.digest)
-  await click('.dock [data-panel="layers"]')
+  await click('#heat-settings')
   await click('#heat-all')
   await capture('foundry-heatmap')
   await select('#measure', 'deaths')
@@ -156,9 +150,10 @@ try {
   assert.match(await js('document.getElementById("heat-count").textContent'), /Mica · R11/)
   await click('#close')
   await key('h')
+  await click('#draw')
   const stroke = async (tool, points) => {
     await click('[data-tool="' + tool + '"]')
-    const [start, ...rest] = points.map(([x, y]) => [stage.left + stage.width * x, stage.top + stage.height * y])
+    const [start, ...rest] = points.map(([x, y]) => [stage.left + stage.width * (x < 0.25 ? x + 0.1 : x), stage.top + stage.height * y])
     await mouse('mousePressed', ...start)
     for (const p of rest) await mouse('mouseMoved', ...p)
     await mouse('mouseReleased', ...rest.at(-1))
@@ -172,9 +167,9 @@ try {
   await capture('foundry-coaching')
   assert.notEqual((await pixels()).digest, initial.digest)
   await click('#clear')
-  await click('[data-tool="pan"]')
+  await click('#draw')
   assert.equal((await pixels()).digest, initial.digest)
-  await click('#data-button')
+  await click('.dock [data-panel="map"]')
   await click('#save-demo')
   const exported = join(work, 'Foundry.vrfview.json.gz')
   await until(() => existsSync(exported), 'demo bundle download')
@@ -205,14 +200,14 @@ try {
   assert.equal(await position(), stepped + 5000)
   await key('j')
   assert.equal(await position(), stepped)
-  await click('[data-speed="8"]')
+  await select('#speeds', '8')
   await click('#loop')
   await seek(0.995)
   await key(' ')
   await check('Number(document.getElementById("seek").value)<Number(document.getElementById("seek").min)+12000')
   await key(' ')
   assert.equal(await js('document.getElementById("round-number").textContent'), 'R4')
-  await click('[data-speed="1"]')
+  await select('#speeds', '1')
   await click('#loop')
   await key('1')
   assert.equal(await js('document.getElementById("following").hidden'), false)
@@ -236,6 +231,7 @@ try {
   await click('#log [data-time]')
   assert.equal(await position(), await js('Number(document.querySelector("#log [data-time]").dataset.time)'))
   await click('#close')
+  await click('#draw')
   await click('[data-tool="arrow"]')
   const size = await rect('#board')
   await mouse('mousePressed', size.left + 110, size.top + 90)
@@ -248,12 +244,14 @@ try {
   await click('[data-round="3"]')
   assert.equal(await js('document.getElementById("undo").disabled'), false)
   await click('#undo')
-  await click('[data-tool="pan"]')
+  await click('#draw')
   const image = join(work, 'local.svg')
   writeFileSync(image, '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420"><path fill="#316794" d="M0 0h640v420H0z"/><circle cx="125" cy="92" r="38" fill="pink"/></svg>')
   await file('#image-file', [image])
   await check('document.getElementById("map-mode").textContent.includes("Local")')
   await click('.dock [data-panel="map"]')
+  await click('#map-options summary')
+  await click('#custom-map summary')
   const custom = await pixels()
   await select('#rotation', '90°')
   await click('#flip-x')
@@ -280,7 +278,7 @@ try {
   await click('#image-y')
   assert.notEqual((await pixels()).digest, calibrated.digest)
   await file('#cal-file', [saved])
-  await check('document.getElementById("toast").textContent.includes("Calibration applied")')
+  await check('document.getElementById("toast").textContent.includes("Alignment applied")')
   await tick()
   const restored = await js(`(async()=>{
     const c=document.getElementById('board')
@@ -303,9 +301,10 @@ try {
   await send('Page.reload')
   await check('!window.wasOpenBeforeReload && document.getElementById("map-mode")?.textContent.includes("Local")')
   await click('.dock [data-panel="map"]')
+  await click('#custom-map summary')
   await click('#map-remove')
   await tick()
-  assert.match(await js('document.getElementById("map-mode").textContent'), /Inferred/)
+  assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
   // Browser-encoded PNG from a synthetic test swatch, delivered via the drop handler.
   await js(`(async()=>{
     const swatch=document.createElement('canvas'), paint=swatch.getContext('2d')
@@ -331,37 +330,89 @@ try {
   assert.equal(await js('document.getElementById("calibration").hidden'), true)
   await click('#close')
   await send('Page.navigate', { url: base + '/?bundle=sample.vrfview.json.gz' })
-  await check('document.getElementById("map-name")?.textContent==="Test grid"')
+  await check('document.getElementById("map-name")?.textContent==="Test grid" && document.getElementById("asset-state")?.dataset.state==="ready"')
   assert.equal(await js('document.getElementById("save-demo").hidden'), true)
   // Pistol rounds only use sidearms. The mock weapon is a rifle.
   await click('[data-round="1"]')
-  await check('document.getElementById("map-mode")?.textContent==="Minimap" && document.querySelector(".badge img") && document.querySelector(".weapon-image")!==null')
+  await check('document.getElementById("map-mode")?.textContent==="Game minimap" && document.querySelector(".badge img") && document.querySelector(".weapon-image")!==null')
   assert.ok(assetURLs.some(url => url.includes('/v1/agents?isPlayableCharacter=true')))
   assert.ok(assetURLs.some(url => url.includes('/weapons/test/killstreamicon.png')))
-  const cacheCount = '(async()=>{const c=await caches.open("vrfview-imagery-v1");return (await c.keys()).length})()'
-  await check(`(async()=>await ${cacheCount}>=6)()`)
+  await check('document.querySelector(".role-image") && document.querySelector(".ult-image") && document.querySelector(".gear-image")!==null')
+  const originalTime = await position()
+  const mediaCount = () => assetURLs.filter(u => u.includes('media.valorant-api.com')).length
+  const cacheCount = `(async()=>{const c=await caches.open("${cacheName}");return (await c.keys()).length})()`
+  await check(`(async()=>await ${cacheCount} >= ${5 + mediaCount()})()`)
+  const images = mediaCount()
+  await click('#language')
+  await check('document.documentElement.lang==="ko" && document.getElementById("asset-state").dataset.state==="ready"')
+  assert.equal(await position(), originalTime)
+  assert.equal(await js('document.getElementById("map-name").textContent'), '시험 지도')
+  assert.equal(await js('document.querySelector(".role-image").alt'), '타격대')
+  assert.equal(await js('document.querySelector(".ult-image").alt'), '칼날 폭풍')
+  assert.equal(await js('document.querySelector(".weapon-image").alt'), '밴달')
+  assert.equal(await js('document.querySelector(".gear-image").alt'), '중형 방어구')
+  assert.equal(mediaCount(), images, 'PNG cache should be shared between catalogue languages')
+  assert.equal(assetURLs.filter(u => u.includes('language=ko-KR')).length, 5)
+  assert.equal(await js('localStorage.getItem("vrfview:lang")'), 'ko')
+  await click('#language')
+  await check('document.documentElement.lang==="en" && document.getElementById("asset-state").dataset.state==="ready"')
+  assert.equal(await js('document.getElementById("map-name").textContent'), 'Test grid')
+  await check(`(async()=>await ${cacheCount}===${10 + images})()`)
   const cached = await js(cacheCount)
   await click('.dock [data-panel="map"]')
   await click('#assets')
-  await check('document.getElementById("map-mode").textContent.includes("Inferred")&&!document.querySelector(".badge img")')
+  await check('document.getElementById("map-mode").textContent.includes("Estimated")&&!document.querySelector(".badge img")')
   const requests = assetURLs.length
   const offline = value => send('Network.emulateNetworkConditions', { offline: value, latency: 0,
     downloadThroughput: -1, uploadThroughput: -1 })
   await offline(true)
   await check('navigator.onLine===false')
   await click('#assets')
-  await check('document.getElementById("map-mode").textContent==="Minimap" && document.getElementById("asset-state").textContent.includes("ready")')
+  await check('document.getElementById("map-mode").textContent==="Game minimap" && document.getElementById("asset-state").textContent.includes("ready")')
   assert.equal(assetURLs.length, requests)
   await click('#assets')
-  await js('caches.delete("vrfview-imagery-v1")')
+  await js(`caches.delete("${cacheName}")`)
   await click('#assets')
-  await check('document.getElementById("asset-state").textContent.includes("Vector fallback")')
-  await check('document.getElementById("map-mode").textContent.includes("Inferred") && !document.querySelector(".badge img")')
+  await check('document.getElementById("asset-state").dataset.state==="fallback"')
+  await check('document.getElementById("map-mode").textContent.includes("Estimated") && !document.querySelector(".badge img")')
   assert.ok((await pixels()).variance > 180)
   assert.equal(assetURLs.length, requests)
   await click('#assets')
   await offline(false)
   await check('navigator.onLine===true')
+  await click('#close')
+  // For example, Team Deathmatch maps provide a minimap PNG but zero scale.
+  // Require manual alignment and persist only the six coordinates, across locales.
+  const practice = join(work, 'practice.vrfview.json.gz')
+  writeFileSync(practice, gzipSync(JSON.stringify({ ...sample, map: { name: 'Practice', url: '/Game/Maps/Practice/Practice' } })))
+  await file('#file', [practice])
+  await check('document.getElementById("map-name").textContent==="Practice"')
+  await click('.dock [data-panel="map"]')
+  await click('#assets')
+  await check('!document.getElementById("game-alignment").hidden && document.getElementById("asset-state").dataset.state==="ready"')
+  assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
+  assert.ok(await js('[...document.querySelectorAll(".armor")].some(el=>el.textContent.includes("Armor"))'))
+  assert.equal(await js('document.getElementById("clock").title'), 'Time since the round started')
+  await click('#align-game')
+  for (const selector of ['#board', '#cal-image']) {
+    const q = await rect(selector)
+    await clickAt(q.left + 0.32 * q.width, q.top + 0.31 * q.height)
+    await clickAt(q.left + 0.76 * q.width, q.top + 0.63 * q.height)
+  }
+  await check('document.getElementById("map-mode").textContent==="Game minimap"')
+  const fit = 'localStorage.getItem("vrfview:alignment:https://media.valorant-api.com/maps/practice/displayicon.png")'
+  const matrix = JSON.parse(await js(fit))
+  assert.ok(matrix.length === 6 && matrix.every(Number.isFinite))
+  await click('#language')
+  await check('document.getElementById("map-mode").textContent==="게임 미니맵" && !document.getElementById("reset-game").hidden')
+  assert.equal(await js('document.getElementById("align-game").textContent'), '게임 미니맵 맞추기')
+  await click('#reset-game')
+  assert.equal(await js(fit), null)
+  await click('#align-game')
+  await click('#language')
+  await check('document.getElementById("asset-state").dataset.state==="ready" && document.getElementById("calibration").hidden')
+  assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
+  await click('#assets')
   await click('#close')
   const local = join(work, 'packed.vrfview.json.gz')
   writeFileSync(local, packed)
@@ -380,7 +431,8 @@ try {
   for (const files of inputs) {
     await click('#demo')
     await file('#file', files)
-    await check('!document.getElementById("source").textContent.includes("Synthetic")', 120000)
+    await check('document.getElementById("save-demo").hidden || (!document.getElementById("toast").hidden && document.getElementById("workspace").ariaBusy==="false")', 120000)
+    assert.ok(await js('document.getElementById("save-demo").hidden'), 'Could not import a supplied local replay')
     await tick()
     assert.ok((await pixels()).variance > 50)
     assert.ok(await js('document.querySelectorAll(".round").length>1 && document.querySelectorAll(".player").length>=10'))

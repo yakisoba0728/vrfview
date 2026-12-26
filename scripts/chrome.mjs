@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 
@@ -16,12 +17,22 @@ export async function until(predicate, label, timeout = 15000) {
 
 export async function chromium(profile) {
   const portFile = join(profile, 'DevToolsActivePort')
+  // Keep Chromium's other caches and temporary files inside the disposable profile.
+  // Linux limits Unix socket names to 108 bytes. A directory handle gives the
+  // same directory a short path when a caller has supplied a long scratch path.
+  const temp = join(profile, 'temp')
+  await mkdir(temp, { recursive: true })
+  const handle = process.platform === 'linux' && existsSync('/proc/self/fd') && Buffer.byteLength(temp) > 48
+    ? await open(temp, 'r') : undefined
+  const directory = handle ? '/proc/' + process.pid + '/fd/' + handle.fd : temp
+  const env = { ...process.env, TMPDIR: directory, TEMP: directory, TMP: directory,
+    XDG_CONFIG_HOME: join(profile, 'config'), XDG_CACHE_HOME: join(profile, 'cache') }
   const chrome = spawn(process.env.CHROMIUM_PATH || 'chromium', [
     '--headless', '--disable-background-networking', '--disable-extensions', '--no-default-browser-check',
     '--no-first-run', '--disable-component-update', '--disable-sync', '--disable-dev-shm-usage',
-    '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', '--user-data-dir=' + profile,
+    '--renderer-process-limit=2', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', '--user-data-dir=' + profile,
     'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'pipe'] })
+  ], { env, stdio: ['ignore', 'ignore', 'pipe'] })
   let failure = '', loadError
   chrome.on('error', e => { loadError = e })
   chrome.stderr.on('data', data => { failure = (failure + data).slice(-2000) })
@@ -29,6 +40,7 @@ export async function chromium(profile) {
   async function stop() {
     if (chrome.exitCode === null) chrome.kill('SIGTERM')
     await closed
+    await handle?.close()
   }
   try {
     await until(() => {

@@ -1,9 +1,10 @@
 /** Stream the upstream interchange formats. Keep only the observations used by the viewer. */
+import { ViewerError } from './i18n.js'
 import { KINDS, STRIDE, finite, record, validate } from './model.js'
 import type { Bundle, Kind, Player, ReplayEvent, Round, State, Status, Team, Track, Vec } from './model.js'
 
 type Row = Record<string, unknown>
-type Progress = (message: string) => void
+type Progress = (rows: number) => void
 const time = (v: unknown): v is number => finite(v) && Number.isSafeInteger(v) && v >= 0
 const num = (v: unknown) => finite(v) ? v : undefined
 const str = (v: unknown) => typeof v === 'string' && v.length ? v : undefined
@@ -20,14 +21,17 @@ function vector(v: unknown): Vec | undefined {
 async function stream(blob: Blob) {
   const signature = new Uint8Array(await blob.slice(0, 2).arrayBuffer())
   if (signature[0] !== 31 || signature[1] !== 139) return blob.stream()
-  if (!globalThis.DecompressionStream) throw new Error('Gzip needs a browser with DecompressionStream')
+  if (!globalThis.DecompressionStream) throw new ViewerError('gzipError')
   return blob.stream().pipeThrough(new DecompressionStream('gzip'))
 }
 
 export async function parseBundle(blob: Blob): Promise<Bundle> {
   let data: unknown
   try { data = await new Response(await stream(blob)).json() }
-  catch { throw new Error('Cannot read replay JSON. Check the file and gzip stream.') }
+  catch (error) {
+    if (error instanceof ViewerError || error instanceof DOMException && error.name === 'NotReadableError') throw error
+    throw new ViewerError('jsonError')
+  }
   return validate(data)
 }
 
@@ -37,10 +41,10 @@ async function readLines(file: File, receive: (row: Row, index: number) => void,
   function line(text: string) {
     if (!text.trim()) return
     let value
-    try { value = JSON.parse(text) } catch { throw new Error('Invalid JSON at line ' + (n + 1)) }
-    if (!record(value)) throw new Error('Expected an object at line ' + (n + 1))
+    try { value = JSON.parse(text) } catch { throw new ViewerError('invalidLine', n + 1) }
+    if (!record(value)) throw new ViewerError('objectLine', n + 1)
     receive(value, n++)
-    if (n % 100000 === 0) progress(`Reading ${n.toLocaleString()} rows…`)
+    if (n % 100000 === 0) progress(n)
   }
   try {
     while (true) {
@@ -59,7 +63,7 @@ async function readLines(file: File, receive: (row: Row, index: number) => void,
     await reader.cancel()
     reader.releaseLock()
   }
-  if (!n) throw new Error('Empty replay table')
+  if (!n) throw new ViewerError('emptyTable')
   return n
 }
 
@@ -80,7 +84,7 @@ function placed(path: string): Kind | undefined {
   const leaf = path.split('/').at(-1) ?? ''
   if (!/^(zone|gameobject|patch|pawn)_/i.test(leaf)) return undefined
   if (/wall|screen|barrier/i.test(leaf)) return 'wall'
-  if (/smoke|dome|nebula/i.test(leaf)) return 'smoke'
+  if (/smoke|dome|nebula|darkcover/i.test(leaf)) return 'smoke'
   if (/cage|trap|tripwire|alarmbot/i.test(leaf)) return 'trap'
   if (/^patch_|molotov|nanoswarm|slowfield/i.test(leaf)) return 'ground'
   return undefined
@@ -123,7 +127,7 @@ class Projection {
   private plants: { t: number, at?: Vec, actor?: number }[] = []
   private defuses: { t: number, actor: number }[] = []
   private siteReports: { t: number, site?: string }[] = []
-  private ultimate = new Map<number, boolean>()
+  private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, ultimateMarkers: 0,
@@ -199,7 +203,9 @@ class Projection {
       this.classes.set(guid, path)
       const kind = placed(path)
       if (kind && at && !this.effects.has(guid)) {
-        const event = { t, kind, at }
+        const effectAgent = path.match(/\/Characters\/([a-z]{2,24})\//i)?.[1]
+        const event: ReplayEvent = { t, kind, at, effectAgent }
+        if (effectAgent === 'Gumshoe' && kind === 'trap' && /cage/i.test(path.split('/').at(-1)!)) event.slot = 4
         this.effects.set(guid, event)
         this.references.push({ event })
       }
@@ -228,8 +234,15 @@ class Projection {
     if (k === 'Money' && finite(v)) this.updates.push({ state: guid, changes: { t, credits: v } })
     if (k === 'NumUltimatePoints' && finite(v)) this.updates.push({ state: guid, changes: { t, ult: v } })
     if ((k === 'bUltimateActive' || k === 'UltimateActive') && typeof v === 'boolean') {
-      if (v && !this.ultimate.get(guid)) this.references.push({ state: guid, event: { t, kind: 'ultimate' } })
-      this.ultimate.set(guid, v)
+      const current = this.ultimate.get(guid)
+      if (v && !current) {
+        const event: ReplayEvent = { t, kind: 'ultimate' }
+        this.references.push({ state: guid, event })
+        this.ultimate.set(guid, event)
+      } else if (!v) {
+        if (current && current.t <= t) current.end = t
+        this.ultimate.set(guid, undefined)
+      }
     }
     if (k === 'AggregateAssists' && finite(v)) this.updates.push({ state: guid, changes: { t, assists: v } })
     if ((k === 'CurrentEquippable' || k === 'NewCurrentEquippable') && time(v)) {
@@ -353,7 +366,7 @@ class Projection {
         target.push(...samples.slice(i, i + STRIDE))
       }
     }
-    if (!tracks.length) throw new Error('Include movement with time, character, pos_x/y/z, yaw and pitch.')
+    if (!tracks.length) throw new ViewerError('movementError')
     const resolve = (pawn?: number, state?: number) => anonymous && state !== undefined ? undefined :
       playerId.get(state ?? (anonymous ? pawn : this.spawn.get(pawn ?? 0)) ?? 0)
     for (const update of this.updates) {
@@ -433,34 +446,34 @@ class Projection {
 }
 
 export async function loadFiles(files: File[], progress: Progress = () => {}): Promise<Bundle> {
-  if (!files.length) throw new Error('Select a replay bundle or a set of upstream tables.')
+  if (!files.length) throw new ViewerError('filesError')
   const name = (f: File) => f.name.toLowerCase().replace(/\.gz$/, '')
   if (files.length === 1 && !/\.(ndjson|jsonl)$/.test(name(files[0]))) return parseBundle(files[0])
   const manifest = files.find(f => name(f) === 'manifest.json')
   const metadata: unknown = manifest ? await new Response(await stream(manifest)).json() : {}
-  if (!record(metadata)) throw new Error('Expected a manifest object')
+  if (!record(metadata)) throw new ViewerError('manifestError')
   const valplay = files.some(f => name(f).endsWith('.ndjson'))
   const projection = new Projection(metadata, valplay ? 'valplay' : 'jsonl')
   for (const file of files) {
     if (file === manifest) continue
     const ndjson = name(file).endsWith('.ndjson')
-    if (ndjson && !['events.ndjson', 'movement.ndjson'].includes(name(file))) throw new Error('Use events.ndjson and movement.ndjson together.')
+    if (ndjson && !['events.ndjson', 'movement.ndjson'].includes(name(file))) throw new ViewerError('ndjsonError')
     let table = name(file).split('.')[0], expected: number | undefined
     const count = await readLines(file, (r, i) => {
       if (ndjson) return projection.receive(r, table)
       if (!i) {
         if (r.format !== 'vrfkit.parquet-jsonl' || r.type !== 'schema' || r.version !== 1 || !str(r.table)) {
-          throw new Error('Expected a vrfkit.parquet-jsonl v1 schema header')
+          throw new ViewerError('schemaError')
         }
         table = String(r.table).replace(/\.parquet$/, '')
         expected = num(r.rows)
         return
       }
-      if (r.type !== 'row' || !record(r.values)) throw new Error('Invalid JSONL row envelope')
+      if (r.type !== 'row' || !record(r.values)) throw new ViewerError('rowError')
       projection.receive(r.values, table)
     }, progress)
     const observations = count - (ndjson ? 0 : 1)
-    if (expected !== undefined && expected !== observations) throw new Error('JSONL row count does not match its header')
+    if (expected !== undefined && expected !== observations) throw new ViewerError('countError')
     projection.tables[table] = observations
   }
   return projection.finish()
@@ -470,7 +483,7 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
 export function bundleUrl(raw: string, base: string) {
   const url = new URL(raw, base)
   if (url.origin !== new URL(base).origin || !/^https?:$/.test(url.protocol) || url.username || url.password) {
-    throw new Error('Use a replay URL on this static server.')
+    throw new ViewerError('urlError')
   }
   return url
 }

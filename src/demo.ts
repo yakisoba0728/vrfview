@@ -1,5 +1,6 @@
 /** Foundry is an invented layout and a deterministic 26-round scenario.
  * The board is reconstructed from these paths just like an imported match. */
+import { bindPosition, bindSite, bindWorld } from './bind.js'
 import { KINDS, validate } from './model.js'
 import type { Player, Point, ReplayEvent, Round, State, Team, Track, Vec } from './model.js'
 
@@ -83,7 +84,9 @@ function at(route: Point[], ms: number, id: number, stationary = false): Vec {
     a[1] + (b[1] - a[1]) * move + Math.cos(ms / 1630 + id) * sway])
 }
 
-export function demo() {
+export type DemoMap = 'Foundry' | 'Bind'
+export function demo(map: DemoMap = 'Foundry') {
+  const bind = map === 'Bind'
   const players: Player[] = identities.map(([label, agent, role], i) =>
     ({ id: i + 1, label, agent, role, team: sides[Math.floor(i / 5)] }))
   const tracks: Track[] = players.map(p => ({ p: p.id, samples: [] }))
@@ -99,8 +102,8 @@ export function demo() {
     const attack = r < 12 || r === 24 ? 'Red' : 'Blue'
     const winner = winners[r] === 'R' ? 'Red' : 'Blue'
     const a = attack === 'Red' ? 0 : 5, d = 5 - a
-    const site = r % 3
-    const target = sites[site]
+    const site = bind ? (r + 1) % 2 : r % 3
+    const target = bind ? bindSite(site) : world(sites[site])
     const result = winner === attack ? r % 2 === 0 ? 'detonation' : 'elimination' :
       r % 3 === 0 ? 'time_expired' : r % 2 === 0 ? 'elimination' : 'defuse'
     const plant = result === 'detonation' || result === 'defuse' || (result === 'elimination' && r % 3 === 0)
@@ -112,6 +115,7 @@ export function demo() {
       if (id === a + 2 && r % 3 === 2 && ms >= 29000 && ms < 40500) {
         ms = 29000 + Math.max(0, ms - 32500) * 11500 / 8000
       }
+      if (bind) return bindPosition(id, players[id - 1].team === attack, site, ms, result === 'defuse' && id === d + 3)
       // Reach the site before starting the plant and hold through completion.
       if (plant && id === a + 2 && ms >= 40500 && ms <= 50000) {
         ms = Math.min(50000, 40500 + (ms - 40500) * 9500 / 5400)
@@ -135,7 +139,7 @@ export function demo() {
     }
     if (plant) {
       add(46000, 'planting', { p: a + 2, end: start + 50000, outcome: 'planted' })
-      add(50000, 'plant', { p: a + 2, at: world(target), site: 'ABC'[site], seconds: 45 })
+      add(50000, 'plant', { p: a + 2, at: target, site: 'ABC'[site], seconds: 45 })
       for (let t = 55000; t < post; t += 5000) add(t, 'fuse', { seconds: (95000 - t) / 1000 })
     }
     const losses = new Map<number, number>()
@@ -148,7 +152,7 @@ export function demo() {
       add(t, 'damage', { p: shooter, target: victim, amount, at: hit, weapon: gun(shooter), lethal: fatal })
       if (fatal) {
         losses.set(victim, t)
-        add(t, 'kill', { p: shooter, target: victim, at: hit, weapon: gun(shooter), head: victim % 2 === 1 })
+        add(t, 'kill', { p: shooter, target: victim, at: hit, weapon: gun(shooter), head: shooter === a + 2 || victim % 2 === 1 })
         const helper = shooter === a + 2 ? a + 3 : shooter === d + 3 ? d + 2 : undefined
         if (helper) states.push({ p: seat(helper), t: start + t, assists: ++assists[seat(helper)] })
       }
@@ -176,38 +180,52 @@ export function demo() {
       burst(81000, d + 4, a + 1, true)
       if (result === 'elimination') burst(post - 280, d + 2, a + 2, true)
     }
-    for (const [t, point, player, duration] of [
-      [20200, [61, 47], a + 3, 14500], [40200, [121, 41], d + 2, 18300],
-      [47600, [41, 38], a + 3, 15800], [51500, [91, 48], d + 2, 15500],
-      [73500, [78, 39], a + 3, 12500],
-    ] as [number, Point, number, number][]) {
-      add(t, 'smoke', { p: player, at: world(point), end: start + t + duration, radius: 540 })
+    // Ability owners refer to stable roster identities, independent of lane rotation.
+    const caster = (id: number) => players.find(p => seat(p.id) === id)!.id
+    const point = (foundry: Point, atA: Point, atB: Point) => bind ? bindWorld(site ? atB : atA) : world(foundry)
+    for (const [t, at, player, duration] of [
+      [20200, point([61, 47], [689, 530], [220, 557]), 3, 14500],
+      [40200, point([121, 41], [847, 445], [174, 443]), 7, 18300],
+      [47600, point([41, 38], [660, 385], [162, 271]), 3, 15800],
+      [51500, point([91, 48], [724, 217], [417, 463]), 7, 15500],
+      [73500, point([78, 39], [707, 381], [317, 342]), 3, 12500],
+    ] as [number, Vec, number, number][]) {
+      add(t, 'smoke', { p: caster(player), at, end: start + t + duration, radius: 540, slot: 5 })
     }
-    add(40500, 'trap', { p: d + 3, at: world([142, 53]), end: start + 79000, radius: 195 })
-    add(45500, 'wall', { p: d + 5, points: [[110, 49], [116, 44], [123, 44]].map(p =>
-      world(p as Point).slice(0, 2) as Point), times: [45500, 45800, 46100].map(t => start + t), end: start + 62000 })
-    add(49800, 'ground', { p: a + 5, at: world([54, 65]), end: start + 57800, radius: 415 })
-    add(54300, 'blind', { p: d + 4, target: a + 3, end: start + 56200 })
-    add(63700, 'cells', { p: d + 5, points: [[-1000, 1200], [-900, 1200], [-1100, 1400]], end: start + 71800 })
-    add(71600, 'patch', { p: a + 5, points: [[400, 1050], [730, 750], [1050, 880], [900, 1350], [510, 1320]],
+    add(40500, 'trap', { p: caster(8), at: point([142, 53], [719, 616], [844, 605]), end: start + 79000, radius: 195, slot: 3 })
+    const wall = [[110, 49], [116, 44], [123, 44]] as Point[]
+    const barrier = site ? [[418, 217], [457, 217], [478, 191]] : [[604, 494], [637, 494], [655, 512]]
+    add(45500, 'wall', { p: caster(10), slot: 3, points: wall.map((p, i) =>
+      (bind ? bindWorld(barrier[i] as Point) : world(p)).slice(0, 2) as Point),
+      times: [45500, 45800, 46100].map(t => start + t), end: start + 62000 })
+    add(49800, 'ground', { p: caster(5), slot: 3, at: point([54, 65], [731, 532], [232, 595]), end: start + 57800, radius: 415 })
+    add(54300, 'blind', { p: caster(9), slot: 5, target: a + 3, end: start + 56200 })
+    const shape = (points: Point[]) => points.map(([x, y]): Point => [target[0] + x, target[1] + y])
+    add(63700, 'cells', { p: caster(10), slot: 4, points: shape([[-450, 120], [-390, 120], [-510, 140]]), end: start + 71800 })
+    add(71600, 'patch', { p: caster(5), slot: 3, points: shape([[40, 105], [230, 75], [250, 80], [90, 350], [51, 320]]),
       active: true, end: start + 79700 })
-    add(27400, 'ability', { slot: 1, p: a + 2, at: position(a + 2, 27400) })
-    add(75100, 'ultimate', { p: d + 3 })
-    if (result === 'detonation') add(95000, 'explode', { at: world(target) })
+    add(27400, 'ability', { slot: 4, p: a + 2, at: position(a + 2, 27400) })
+    add(75100, 'ultimate', { p: d + 3, end: start + 79800 })
+    if (r === DEMO_ROUND) {
+      add(52000, 'ultimate', { p: caster(1), end: start + 66900 })
+      states.push({ p: 1, t: start + 52000, ult: 0, ultReady: false })
+    }
+    if (result === 'detonation') add(95000, 'explode', { at: target })
     if (result === 'defuse') {
       add(83100, 'defusing', { p: d + 3, active: true, end: start + 90100, outcome: 'completed', seconds: 0 })
       for (let t = 83600; t < 90100; t += 500) add(t, 'progress', { seconds: (t - 83100) / 1000 })
-      add(90100, 'defuse', { p: d + 3, at: world(target) })
+      add(90100, 'defuse', { p: d + 3, at: target })
     }
     for (const p of players) {
       const id = p.id, samples = tracks[seat(id) - 1].samples
       states.push({ t: start, p: seat(id), hp: 100, armor: armor(id),
+        armorType: armor(id) ? id % 3 ? 'Heavy' : id === 6 ? 'Light' : 'Plasma' : null,
         weapon: gun(id), credits: 200 + ((id * 11 + r * 7) % 40) * 100,
-        ult: (id * 3 + r) % 8, assists: openingAssists[seat(id)] })
+        ult: (id * 3 + r) % 8, ultReady: (id * 3 + r) % 8 === 7, assists: openingAssists[seat(id)] })
       const limit = losses.get(id) ?? end - start - 1
       for (let ms = 0; ms <= limit; ms += 150) {
         const [x, y, z] = position(id, ms)
-        const aim = world(p.team === attack ? sites[id === a + 1 ? 0 : id === a + 5 ? 2 : site] :
+        const aim = bind ? target : world(p.team === attack ? sites[id === a + 1 ? 0 : id === a + 5 ? 2 : site] :
           [id === d + 1 || id === d + 2 ? 35 : id === d + 5 ? 136 : 74, 62])
         const yaw = Math.atan2(aim[1] - y, aim[0] - x) * 180 / Math.PI + Math.sin(ms / 900 + id) * 11
         samples.push(start + ms, x, y, z, Math.round((yaw + 360) % 360), 0)
@@ -223,14 +241,14 @@ export function demo() {
     if (key !== 't' && key !== 'p') counts[key] = (counts[key] ?? 0) + 1
   }
   for (const e of events) counts[e.kind] = (counts[e.kind] ?? 0) + 1
-  return validate({ format: 'vrfview', version: 1, map: { name: 'Foundry' }, players, rounds, tracks,
+  return validate({ format: 'vrfview', version: 1, map: bind ? { name: 'Bind', url: '/Game/Maps/Duality/Duality' } : { name: 'Foundry' }, players, rounds, tracks,
     events: events.sort((a, b) => a.t - b.t), states: states.sort((a, b) => a.t - b.t),
     provenance: {
       source: 'synthetic', redacted: true, vrfkitVersion: null, build: 'Demo 1.0',
-      notes: ['Generated locally. The layout, callsigns, movement and events are fictional.',
+      notes: ['Generated locally. Callsigns, movement and events are fictional.',
         'Two regulation halves and two overtime rounds.'],
       counts, diagnostics: { nonFinite: 0 }, manifest: { duration_ms: start },
-      layers: Object.fromEntries([...KINDS, 'movement', 'teams', 'players', 'rounds', 'credits', 'weapon', 'armor', 'hp', 'ult', 'assists']
+      layers: Object.fromEntries([...KINDS, 'movement', 'teams', 'players', 'rounds', 'credits', 'weapon', 'armor', 'armorType', 'hp', 'ult', 'assists']
         .map(k => [k, KINDS.includes(k as ReplayEvent['kind']) && !counts[k] ? 'empty' : 'present'])),
     } })
 }

@@ -56,7 +56,7 @@ Round objects have `{number, sourceNumber?, start, live?, post?, end, attack?, w
 
 `attack` and `winner` are stable Red or Blue team identities. Attack and defense are computed **per round**, which supports side swaps and overtime. Common results include `elimination`, `defuse`, `detonation`, `bomb_detonated` and `time_expired`. The score includes earlier known outcomes and the current round once post-round begins. No winner is inferred from deaths alone.
 
-A state change requires `{t, p}`. Its optional fields are `hp`, `armor`, `armorType`, `credits`, `weapon`, `ult` and `assists`. Values are absolute observations. The latest observation for each member remains in force until another change. `weapon: null` clears a known equipped weapon. `armorType` is `Heavy`, `Light`, `Plasma` or `null`. `armor: null` clears the previous balance. New armor ownership does not establish how much life remains. Numeric zero is distinct from missing data. Death and revival are events, and K/D comes from attributed kills. No assumed opening health, loadout or assist credit is injected.
+A state change requires `{t, p}`. Its optional fields are `hp`, `armor`, `armorType`, `credits`, `weapon`, `ult`, `ultReady` and `assists`. Values are absolute observations. The latest observation for each member remains in force until another change. `weapon: null` clears a known equipped weapon. `armorType` is `Heavy`, `Light`, `Plasma` or `null`. `armor: null` clears the previous balance. New armor ownership does not establish how much life remains. `ultReady` is an optional boolean observation. Points alone do not establish a patch-specific ultimate cost. Numeric zero is distinct from missing data. Death and revival are events, and K/D comes from attributed kills. No assumed opening health, loadout or assist credit is injected.
 
 ### Tracks
 
@@ -87,6 +87,8 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `fuse`, `progress` | `seconds?` records remaining fuse or defuse progress. The UI interpolates between writes. The defuse arc is displayed against a seven-second reference. |
 | `defuse`, `explode` | `p?` and `at?`. These terminate the objective state. |
 | `switch` | An observed team switch marker. The round's `attack` field controls side assignment. |
+
+An effect may include a roster index `p` for its caster or a public character codename `effectAgent` (2–24 ASCII letters) when only the agent is known. For a blind with a known caster, `p` is the caster and `target` is the flashed player. A lone `p` on a blind remains the flashed player. Inventory `slot` values 3, 4, 5 and 9 refer to Grenade (C), Ability1 (Q), Ability2 (E) and Ultimate (X). An ultimate's optional `end` is the falling edge of the observed active interval. A cast without an end is only a marker.
 
 `points` is an array of world points. `times`, when used, has exactly one timestamp per point. `motion` is a flat sequence of `[t, x, y, z]` observations in increasing time order. It updates the initial `at` location without interpolation. An area effect with no known end gets a short marker in the viewer. It does not acquire an inferred duration in the bundle.
 

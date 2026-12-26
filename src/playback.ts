@@ -14,6 +14,7 @@ export interface PlayerFrame extends Player, Partial<Omit<State, 't' | 'p'>> {
   deaths: number
   deadAt?: number
   blind: boolean
+  ultimateActive: boolean
   carrier: boolean
 }
 type Spike = {
@@ -185,7 +186,7 @@ export class Replay {
     for (const e of data.events) {
       const i = roundIndex(rounds, e.t)
       this.events[i].push(e)
-      if (utility.has(e.kind)) this.effects[i].push(e)
+      if (utility.has(e.kind) || e.kind === 'ultimate' || e.kind === 'ability') this.effects[i].push(e)
       if (e.kind === 'kill') {
         this.kills[i].push(e)
         if (e.p && e.p !== e.target) add(e.p, e.t, 'kill')
@@ -227,6 +228,7 @@ export class Replay {
         ...change, id, team, agent, label, role, pose: this.pose(id, deadAt ?? t), deadAt,
         kills: stats?.kills ?? 0, deaths: stats?.deaths ?? 0,
         blind: effects.some(e => e.kind === 'blind' && (e.target ?? e.p) === p.id),
+        ultimateActive: effects.some(e => e.kind === 'ultimate' && e.p === p.id && e.end !== undefined),
         carrier: spike?.carrier === p.id,
       }
     })

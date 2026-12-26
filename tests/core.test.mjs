@@ -218,3 +218,41 @@ test('heat uses a bounded, camera-independent raster with transparent empty bins
   assert.ok(pixel(150)[3] > pixel(50)[3])
   assert.equal(pixel(230)[3], 0)
 })
+
+test('caster, blind target and ultimate interval remain distinct on seeks', () => {
+  const events = [
+    { t: 100, p: 1, kind: 'ultimate', end: 800 },
+    { t: 110, p: 2, target: 3, slot: 5, kind: 'blind', end: 500 },
+    { t: 510, p: 1, kind: 'blind', end: 600 },
+  ]
+  const match = new Replay(validate({ ...data, events, states: [{ t: 0, p: 1, ultReady: true }] }))
+  assert.equal(match.frame(101).players[0].ultReady, true)
+  assert.equal(match.frame(800).players[0].ultimateActive, false)
+  assert.equal(match.frame(200).players[0].ultimateActive, true)
+  assert.deepEqual(match.frame(200).players.filter(p => p.blind).map(p => p.id), [3])
+  assert.deepEqual(match.frame(520).players.filter(p => p.blind).map(p => p.id), [1])
+  assert.throws(() => validate({ ...data, events: [{ ...events[1], effectAgent: '/not/a/name' }] }))
+  assert.throws(() => validate({ ...data, states: [{ t: 0, p: 1, ultReady: 'yes' }] }))
+})
+
+test('Bind drill has ten distinct agents, three armor types and site-aligned interactions', () => {
+  const data = demo('Bind'), drill = new Replay(data)
+  assert.equal(data.map.url, '/Game/Maps/Duality/Duality')
+  assert.equal(data.provenance.source, 'synthetic')
+  assert.equal(new Set(data.players.map(p => p.agent)).size, 10)
+  const frame = drill.frame(data.rounds[DEMO_ROUND].start + DEMO_TIME)
+  assert.equal(frame.spike.site, 'B')
+  assert.deepEqual(new Set(frame.players.map(p => p.armorType)), new Set(['Light', 'Heavy', 'Plasma']))
+  assert.ok(frame.players.some(p => p.ultimateActive))
+  assert.ok(frame.effects.some(e => e.kind === 'smoke' && e.slot === 5))
+  assert.ok(frame.effects.some(e => e.kind === 'wall' && e.slot === 3))
+  for (const events of drill.events) {
+    const plant = events.find(e => e.kind === 'plant')
+    for (const e of events) if (e.kind === 'planting' || e.kind === 'defusing') {
+      for (const t of [e.t, e.end - 1]) {
+        const { x, y } = drill.pose(e.p, t)
+        assert.ok(distance([x, y], plant.at) < 200)
+      }
+    }
+  }
+})

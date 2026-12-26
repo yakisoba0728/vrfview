@@ -30,6 +30,7 @@ export type State = {
   credits?: number
   weapon?: string | null
   ult?: number
+  ultReady?: boolean
   assists?: number
 }
 export const KINDS = [
@@ -59,6 +60,8 @@ export type ReplayEvent = {
   ammo?: number
   burst?: number
   slot?: number
+  /** Public agent codename for a placed effect without an attributed player. */
+  effectAgent?: string
   active?: boolean
   lethal?: boolean
   head?: boolean
@@ -171,6 +174,7 @@ export function validate(value: unknown): Bundle {
         e.armorType === 'Light' || e.armorType === 'Plasma', 'armor type')
       if (key === 'events') {
         check(label(e.kind) && kinds.has(e.kind), 'event kind')
+        check(e.effectAgent === undefined || (label(e.effectAgent) && /^[a-z]{2,24}$/i.test(e.effectAgent)), 'effect agent')
         check(e.target === undefined || id(e.target), 'target player')
         check(e.end === undefined || (timestamp(e.end) && e.end >= e.t), 'effect duration')
         check(e.at === undefined || point(e.at, 3), 'event position')
@@ -195,6 +199,7 @@ export function validate(value: unknown): Bundle {
         }
         check(e.radius === undefined || (spatial(e.radius) && e.radius > 0), 'radius')
       }
+      if (key === 'states') check(e.ultReady === undefined || typeof e.ultReady === 'boolean', 'ultimate readiness')
       for (const k of ['hp', 'armor', 'credits', 'ult', 'assists', 'amount', 'ammo', 'seconds', 'burst', 'slot']) {
         check(e[k] === undefined || (k === 'armor' && e[k] === null) || finite(e[k]), 'non-finite ' + k)
       }

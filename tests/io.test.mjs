@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib'
 import { parseBundle, loadFiles, bundleUrl } from '../dist/importers.js'
 import { catalog, findAgent, findWeapon, findMap, mediaURL } from '../dist/assets.js'
 import { demo } from '../dist/demo.js'
+import { errorNotice } from '../dist/i18n.js'
 import { Replay } from '../dist/playback.js'
 
 const file = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\r\n')], name)
@@ -15,6 +16,9 @@ test('native gzip magic detection rejects malformed input and accepts a v1 bundl
   assert.equal((await loadFiles([new File([raw], 'game.vrfview.json')])).version, 1)
   await assert.rejects(() => parseBundle(new Blob([new Uint8Array([31, 139, 0])])))
   await assert.rejects(() => parseBundle(new Blob(['{}'])))
+  const gone = { slice() { throw new DOMException('file changed', 'NotReadableError') } }
+  await assert.rejects(() => parseBundle(gone), err => errorNotice(err).key === 'fileReadError')
+  await assert.rejects(() => parseBundle(new Blob(['bad'])), err => errorNotice(err).key === 'jsonError')
 })
 
 test('Valplay actor, property, RPC, shot and server timeline rows resolve with no account metadata', async () => {
@@ -133,6 +137,7 @@ test('browser projections suppress contradictory site evidence and duplicate ult
     prop(3, { UltimateActive: true }),
     { type: 'server_timeline_event', time_ms: 4, event_group: 'characterUltimateUsed', word0: 2 },
     prop(5, { UltimateActive: true }),
+    prop(6, { UltimateActive: false }),
     { type: 'server_timeline_event', time_ms: 7, event_group: 'characterUltimateUsed', word0: 2 },
     { type: 'rpc_received', time_ms: 500, function_name: 'BombPlantedRPC', payload: { PlantLocation: '(1,2,3)', PlantSite: 1 } },
     prop(500, { PlantedAtSite: 2 }),
@@ -144,9 +149,31 @@ test('browser projections suppress contradictory site evidence and duplicate ult
   const b = await loadFiles([movement, events])
   assert.deepEqual(b.events.map(e => e.kind), ['ultimate', 'plant', 'progress'])
   assert.equal(b.events[0].p, 1)
+  assert.equal(b.events[0].end, 6)
   assert.equal(b.events[1].site, undefined)
   assert.equal(b.provenance.diagnostics.conflictingPlantSite, 1)
   assert.equal(b.provenance.diagnostics.ultimateMarkers, 2)
+})
+
+test('projected effects keep only a public agent name and observed ability differences', async () => {
+  const effect = (guid, leaf) => ({
+    type: 'actor_spawned', time_ms: 5, actor_net_guid: guid,
+    replication_class_path: '/Game/Characters/Gumshoe/PrivateLocation/' + leaf, location: [40, 60, 100],
+  })
+  const events = file('events.ndjson', [
+    effect(10, 'Zone_CyberCage'), effect(11, 'GameObject_Tripwire'),
+    { type: 'actor_closed', time_ms: 50, actor_net_guid: 10 },
+  ])
+  const movement = file('movement.ndjson', [{ time_ms: 1, shooter_character_net_guid: 2,
+    position: { x: 3, y: 5, z: 0 }, yaw: 0, pitch: 0 }])
+  const b = await loadFiles([movement, events])
+  const traps = b.events.filter(e => e.kind === 'trap')
+  assert.equal(traps.length, 2)
+  assert.equal(traps[0].effectAgent, 'Gumshoe')
+  assert.equal(traps[0].slot, 4)
+  assert.equal(traps[0].end, 50)
+  assert.equal(traps[1].slot, undefined)
+  assert.doesNotMatch(JSON.stringify(b), /PrivateLocation/)
 })
 
 test('local bundle URL stays on the static origin', () => {
@@ -159,7 +186,7 @@ test('runtime catalog fetch is mocked, omits credentials and matches developer n
   const request = t.mock.method(globalThis, 'fetch', async (url, config) => {
     assert.equal(config.credentials, 'omit')
     assert.equal(config.referrerPolicy, 'no-referrer')
-    assert.ok(url.endsWith('/agents?isPlayableCharacter=true'))
+    assert.ok(url.endsWith('/agents?isPlayableCharacter=true&language=en-US'))
     return Response.json({ data: [{ displayName: 'Jett', developerName: 'Wushu', role: { displayName: 'Duelist' } },
       { displayName: 'Sova', developerName: 'Hunter' }, { displayName: 'Clove', developerName: 'Smonk' }] })
   })

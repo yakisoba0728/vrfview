@@ -8,11 +8,11 @@ export function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export async function downloadDemo() {
+export async function downloadDemo(map: 'Foundry' | 'Bind' = 'Foundry') {
   // Always use the generator. Never serialize a match supplied by the user.
   const { demo } = await import('./demo.js')
-  const json = new Blob([JSON.stringify(demo())], { type: 'application/json' })
-  const name = 'Foundry.vrfview.json'
+  const json = new Blob([JSON.stringify(demo(map))], { type: 'application/json' })
+  const name = map + '.vrfview.json'
   if (!globalThis.CompressionStream) { download(json, name); return }
   const stream = json.stream().pipeThrough(new CompressionStream('gzip'))
   const compressed = await new Response(stream).blob()
