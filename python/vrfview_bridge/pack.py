@@ -396,7 +396,9 @@ class Projection:
                     victim = self.pawns.get(row.get("word1"))
                     event.update(item(target=victim))
                     matches = [e for e in lethal[victim] if abs(e["t"] - t) <= 100]
-                    if len(matches) == 1:
+                    if len(matches) == 1 and (
+                        not event.get("p") or not matches[0].get("p") or event["p"] == matches[0]["p"]
+                    ):
                         event.update(
                             {
                                 k: matches[0][k]

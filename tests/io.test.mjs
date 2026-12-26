@@ -19,7 +19,7 @@ test('native gzip magic detection rejects malformed input and accepts a v1 bundl
 
 test('Valplay actor, property, RPC, shot and server timeline rows resolve with no account metadata', async () => {
   const manifest = file('manifest.json', [{ source_file: 'discard', duration_ms: 60000,
-    level_names_and_times: [{ name: '/Game/Maps/Annex/Annex' }], quality: { lost: 0 } }])
+    level_names_and_times: [{ name: '/Game/Maps/Annex/Annex' }], quality: { lost: 0, account_id: 41, matchId: 2 } }])
   const events = file('events.ndjson', [
     { type: 'actor_spawned', time_ms: 1, actor_net_guid: 30, replication_class_path: '/Game/Characters/Wushu/Wushu_PC' },
     { type: 'export_group_received', time_ms: 1, actor_net_guid: 10, payload: { SpawnedCharacter: 30, Subject: 'discard' } },
@@ -38,6 +38,7 @@ test('Valplay actor, property, RPC, shot and server timeline rows resolve with n
     position: { x: 10, y: 20, z: 30 }, yaw: 120, pitch: 17 }])
   const b = await loadFiles([movement, manifest, events])
   assert.equal(b.map.name, 'Annex')
+  assert.deepEqual(b.provenance.manifest.quality, { lost: 0 })
   assert.equal(b.players[0].team, 'Red')
   assert.equal(b.players[0].agent, 'Wushu')
   assert.equal(b.rounds[0].live, 400)

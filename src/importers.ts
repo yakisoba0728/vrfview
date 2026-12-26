@@ -96,6 +96,9 @@ function metrics(v: unknown): Row {
   if (record(v)) {
     for (const [key, value] of Object.entries(v)) {
       if (!/^[a-z][a-z0-9_]{0,95}$/i.test(key)) continue
+      const normalized = key.replaceAll('_', '')
+      if (/^(subject|puuid|guid|(account|player|match|user|replay|subject)(id|guid)?)$/i.test(normalized) ||
+        /[0-9a-f]{32}/i.test(normalized)) continue
       if (finite(value) || typeof value === 'boolean') out[key] = value
       if (record(value)) out[key] = metrics(value)
     }
@@ -412,8 +415,9 @@ class Projection {
     const counts: Record<string, number> = { players: players.length, rounds: rounds.length,
       movement: tracks.reduce((n, tr) => n + tr.samples.length / STRIDE, 0) }
     for (const e of events) counts[e.kind] = (counts[e.kind] ?? 0) + 1
-    const layers: Record<string, Status> = { movement: 'present', rounds: 'partial',
-      teams: players.some(p => p.team === null) ? 'unavailable' : 'present' }
+    counts.teams = players.filter(p => p.team !== null).length
+    const layers: Record<string, Status> = { movement: 'present', rounds: 'partial', players: anonymous ? 'partial' : 'present',
+      teams: counts.teams === players.length ? 'present' : counts.teams ? 'partial' : 'unavailable' }
     for (const key of KINDS) layers[key] = counts[key] ? 'partial' : 'unavailable'
     for (const key of ['hp', 'armor', 'credits', 'weapon', 'ult', 'assists']) {
       layers[key] = states.some(s => key in s) ? 'partial' : 'unavailable'

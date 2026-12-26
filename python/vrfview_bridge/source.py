@@ -87,6 +87,15 @@ def counters(data: dict) -> dict:
     for key, value in data.items():
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_ ]{0,95}", key):
             continue
+        # A future manifest can add numeric identifiers next to counters.
+        # Apply the same exclusion inside nested quality and receipt sections.
+        normalized = key.replace("_", "").replace(" ", "").lower()
+        if re.fullmatch(
+            r"(?:subject|puuid|guid|(?:account|player|match|user|replay|subject)(?:id|guid)?)", normalized
+        ):
+            continue
+        if re.search(r"[0-9a-fA-F]{32}", key):
+            continue
         if isinstance(value, dict):
             result[key] = counters(value)
         elif finite(value) or isinstance(value, bool):

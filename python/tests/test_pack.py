@@ -262,6 +262,29 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(doc["players"][0]["label"], "private-host")
         self.assertNotIn("private-input", json.dumps(doc))
 
+    def test_numeric_identity_values_do_not_survive_nested_quality_metadata(self):
+        self.manifest["quality"]["details"] = {
+            "account_id": 42,
+            "MatchId": 43,
+            "Replay GUID": 44,
+            "subject": 45,
+            "player_count": 2,
+            "unknown_account_rows": 0,
+        }
+        (self.export / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        safe = pack(self.export)["provenance"]["manifest"]["quality"]["details"]
+        self.assertEqual(safe, {"player_count": 2, "unknown_account_rows": 0})
+
+    def test_conflicting_shooter_does_not_replace_server_kill_evidence(self):
+        path = self.export / "events.parquet"
+        rows = pq.read_table(path).to_pylist()
+        rows[1]["word0"] = 12
+        pq.write_table(pa.Table.from_pylist(rows), path)
+        doc = pack(self.export)
+        kill = next(e for e in doc["events"] if e["kind"] == "kill")
+        self.assertEqual(kill, {"t": 600, "kind": "kill", "p": 2, "target": 2})
+        self.assertEqual(doc["provenance"]["diagnostics"]["unmatchedKillDamage"], 1)
+
     def test_extra_views_project_motion_and_private_attempts(self):
         tools = self.folder / "tools"
         tools.mkdir()
