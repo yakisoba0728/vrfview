@@ -75,6 +75,30 @@ test('schema rejects duplicate identities, clocks, malformed geometry and non-fi
   }
 })
 
+test('range checks cover event geometry, nested diagnostics and extreme camera scales', () => {
+  const minimal = { ...data, tracks: [{ p: 1, samples: [0, 0, 1, 1, 0, 0] }], events: [], states: [] }
+  const metadata = manifest => ({ ...minimal, provenance: { ...data.provenance, manifest } })
+  assert.throws(() => validate(metadata(JSON.parse('{"quality":{"count":1e400}}'))), /metadata/)
+  assert.throws(() => validate(metadata(Array.from({ length: 64 }).reduce(child => ({ child }), {}))), /metadata/)
+  assert.throws(() => validate({ ...minimal, events: [{ kind: 'smoke', t: 0, at: [0, 0, 0], radius: 1e120 }] }), /radius/)
+  assert.throws(() => validate({ ...minimal, tracks: [{ p: 1, samples: [1, 0, 1e120, 1, 0, 0] }] }), /range/)
+  const camera = new Camera({ minX: -1e14, minY: -1e14, maxX: 1e14, maxY: 1e14 })
+  camera.width = 1000; camera.height = 500
+  close(camera.world([500, 250]), [0, 0])
+  assert.throws(() => calibration({ affine: [1, 0, 1e200, 1, 1, 1e200] }), /range/)
+})
+
+test('extra roster members cannot override observed state and event-derived counters', () => {
+  const player = { ...data.players[0], hp: 7, armorType: 'extra', weapon: 'extra', kills: 4 }
+  const replay = new Replay(validate({ ...data, players: [player], tracks: [data.tracks[0]],
+    events: [], states: [{ p: player.id, t: 0, hp: 99, armorType: 'Light' }] }))
+  const p = replay.frame(1).players[0]
+  assert.equal(p.hp, 99)
+  assert.equal(p.armorType, 'Light')
+  assert.equal(p.weapon, undefined)
+  assert.equal(p.kills, 0)
+})
+
 test('round playback restores life, side, score, feed and spike on backward seeks', () => {
   const at = delta => replay.frame(initial.start + delta)
   assert.equal(at(1500).phase, 'BUY')

@@ -221,8 +221,10 @@ export class Replay {
       const stats = lastAt(this.stats.get(p.id)!, t)
       const deadAt = stats?.deadAt !== undefined && stats.deadAt >= round.start ? stats.deadAt : undefined
       const change = lastAt(this.changes.get(p.id)!, t)
+      // Identity metadata cannot supply or override time-indexed state.
+      const { id, team, agent, label, role } = p
       return {
-        ...change, ...p, pose: this.pose(p.id, deadAt ?? t), deadAt,
+        ...change, id, team, agent, label, role, pose: this.pose(id, deadAt ?? t), deadAt,
         kills: stats?.kills ?? 0, deaths: stats?.deaths ?? 0,
         blind: effects.some(e => e.kind === 'blind' && (e.target ?? e.p) === p.id),
         carrier: spike?.carrier === p.id,

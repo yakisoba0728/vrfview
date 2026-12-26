@@ -230,11 +230,12 @@ export class Board {
       disc(ctx, q, radius, g, '#9dadf3b0')
       ctx.save(); ctx.clip()
       ctx.beginPath()
-      // Limit stripes to the visible canvas even for distant, zoomed-in effects.
-      const left = Math.max(-2 * radius, -q[0] - radius)
-      const right = Math.min(2 * radius, camera.width - q[0])
-      for (let i = left; i < right; i += 6) {
-        ctx.moveTo(q[0] + i, q[1] - radius); ctx.lineTo(q[0] + i + radius, q[1] + radius)
+      // Keep work proportional to visible pixels even for very large radii.
+      const left = Math.max(0, q[0] - radius), right = Math.min(camera.width, q[0] + radius)
+      const y0 = Math.max(0, q[1] - radius), y1 = Math.min(camera.height, q[1] + radius)
+      const dx = (y1 - y0) / 2
+      if (dx > 0 && left < right) for (let x = left - dx; x < right; x += 6) {
+        ctx.moveTo(x, y0); ctx.lineTo(x + dx, y1)
       }
       ctx.strokeStyle = '#c8d0ff29'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore()
       if (duration && remaining) ring(ctx, q, radius, remaining / duration, '#d4d9ff', 2)

@@ -364,7 +364,7 @@ class Projection {
       provenance: { source: this.mode, build: str(this.manifest.replay_build) ?? null, redacted: true,
         vrfkitVersion: null, roster: anonymous ? 'actors' : 'players', notes: this.notes, counts, layers, diagnostics: this.diagnostics,
         manifest: { quality: metrics(this.manifest.quality), adapter: metrics(this.manifest.adapter),
-          duration_ms: num(this.manifest.duration_ms) }, tables: this.tables, sampleHz: 12 },
+          duration_ms: num(this.manifest.duration_ms) ?? null }, tables: this.tables, sampleHz: 12 },
     })
   }
 }

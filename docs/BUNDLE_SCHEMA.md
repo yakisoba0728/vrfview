@@ -37,6 +37,8 @@ This deliberately small recording has one observed player, a single round and no
 
 A question mark denotes an optional member. Omit unknown optional fields unless a field explicitly uses `null` to clear an earlier observation. All numbers must be finite. A time is a non-negative safe integer in **absolute replay milliseconds**, including every `end` and every animation sample. World coordinates use **Unreal centimetres** and angles use **degrees**. A point has the form `[x, y]` and a position or direction is `[x, y, z]`. Labels are non-empty strings up to 256 characters. Treat imported labels as plain text.
 
+World coordinates, radii and angles can have fractional components. Their absolute values must be at most `Number.MAX_SAFE_INTEGER`. Keep the provenance tree within 64 levels of nesting. Additional player metadata cannot override observed states.
+
 | Required top-level member | Meaning |
 | --- | --- |
 | `format` and `version` | Exactly `"vrfview"` and integer `1` |

@@ -19,8 +19,13 @@ export function compose([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix):
 export function inverse(m: Matrix): Matrix {
   const [a, b, c, d, e, f] = m
   const det = determinant(m)
-  if (!m.every(finite) || !finite(det) || Math.abs(det) < 1e-18) throw new Error('Singular map transform')
-  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det]
+  // Compare cancellation at the scale of this matrix. A uniformly zoomed-out
+  // camera can have a very small determinant while still being well conditioned.
+  const tolerance = Number.EPSILON * (Math.abs(a * d) + Math.abs(b * c))
+  if (!m.every(finite) || !finite(det) || Math.abs(det) <= tolerance) throw new Error('Singular map transform')
+  const result: Matrix = [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det]
+  if (!result.every(finite)) throw new Error('Map transform outside numeric range')
+  return result
 }
 
 export function orientation(o: Orientation): Matrix {

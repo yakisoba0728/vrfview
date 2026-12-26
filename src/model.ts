@@ -105,7 +105,15 @@ export const record = (value: unknown): value is Record<string, unknown> =>
 const team = (v: unknown): v is Team => v === 'Red' || v === 'Blue'
 const label = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256
 const timestamp = (v: unknown): v is number => finite(v) && Number.isSafeInteger(v) && v >= 0
-const point = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(finite)
+const spatial = (v: unknown): v is number => finite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER
+const point = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(spatial)
+// The provenance panel formats this tree as JSON. Reject out-of-range JSON
+// exponents and excessive nesting before handing the bundle to the UI.
+function metadata(v: unknown, depth = 0): boolean {
+  if (depth > 64) return false
+  if (v === null || typeof v === 'string' || typeof v === 'boolean' || finite(v)) return true
+  return (Array.isArray(v) || record(v)) && Object.values(v).every(x => metadata(x, depth + 1))
+}
 const kinds = new Set<string>(KINDS)
 function check(ok: unknown, field: string): asserts ok {
   if (!ok) throw new Error('Invalid vrfview v1 bundle · ' + field)
@@ -146,7 +154,7 @@ export function validate(value: unknown): Bundle {
     check(Array.isArray(a) && a.length > 0 && a.length % STRIDE === 0, 'track stride')
     for (let i = 0; i < a.length; i += STRIDE) {
       check(timestamp(a[i]) && (!i || a[i] > a[i - STRIDE]), 'movement time order')
-      for (let j = 1; j < STRIDE; j++) check(finite(a[i + j]), 'non-finite movement')
+      for (let j = 1; j < STRIDE; j++) check(spatial(a[i + j]), 'movement outside numeric range')
     }
     tracked.add(track.p)
   }
@@ -176,7 +184,7 @@ export function validate(value: unknown): Bundle {
           check(Array.isArray(a) && a.length > 0 && a.length % 4 === 0, 'actor motion stride')
           for (let i = 0; i < a.length; i += 4) {
             check(timestamp(a[i]) && a[i] >= e.t && (!i || a[i] > a[i - 4]), 'actor motion order')
-            check(finite(a[i + 1]) && finite(a[i + 2]) && finite(a[i + 3]), 'actor position')
+            check(spatial(a[i + 1]) && spatial(a[i + 2]) && spatial(a[i + 3]), 'actor position')
           }
         }
         check(e.points === undefined || (Array.isArray(e.points) && e.points.every(v => point(v, 2))), 'geometry')
@@ -185,7 +193,7 @@ export function validate(value: unknown): Bundle {
         for (const k of ['active', 'lethal', 'head', 'wallbang', 'estimate']) {
           check(e[k] === undefined || typeof e[k] === 'boolean', k)
         }
-        check(e.radius === undefined || (finite(e.radius) && e.radius > 0), 'radius')
+        check(e.radius === undefined || (spatial(e.radius) && e.radius > 0), 'radius')
       }
       for (const k of ['hp', 'armor', 'credits', 'ult', 'assists', 'amount', 'ammo', 'seconds', 'burst', 'slot']) {
         check(e[k] === undefined || (k === 'armor' && e[k] === null) || finite(e[k]), 'non-finite ' + k)
@@ -198,6 +206,7 @@ export function validate(value: unknown): Bundle {
   check(record(p.layers) && Object.values(p.layers).every(v =>
     v === 'present' || v === 'empty' || v === 'partial' || v === 'unavailable'), 'layer coverage')
   check(Array.isArray(p.notes) && p.notes.every(v => typeof v === 'string') && record(p.manifest), 'source metadata')
+  check(metadata(p) && (p.extractors === undefined || record(p.extractors)), 'source metadata values')
   check(p.roster === undefined || p.roster === 'players' || p.roster === 'actors', 'roster mode')
   check(p.sampleHz === undefined || (finite(p.sampleHz) && p.sampleHz >= 0), 'sample rate')
   for (const metrics of [p.counts, p.diagnostics, p.tables ?? {}]) {
