@@ -1,0 +1,143 @@
+import type { Bundle, ReplayEvent, Round, Team } from './model.js'
+import { lastAt, upperBound } from './time.js'
+
+export type KillTags = { first?: boolean, trade?: number, multi?: number | 'ace' }
+export type Clutch = { p: number, against: number, t: number, end?: number, won?: boolean }
+type Tally = { t: number, kills: number, damage?: number }
+type Attributed = ReplayEvent & { p: number, target: number }
+type Present = (id: number, t: number) => boolean
+
+/** Same tolerance as the bridge. Two candidate lethal hits or conflicting
+ * participants cannot establish which hit ended the engagement. */
+function lethalHits(events: ReplayEvent[]) {
+  const hits = new Map<number, ReplayEvent[]>(), matched = new Map<ReplayEvent, number>()
+  for (const e of events) {
+    if (e.kind !== 'damage' || !e.lethal || !e.target || e.estimate) continue
+    const list = hits.get(e.target) ?? []
+    list.push(e)
+    hits.set(e.target, list)
+  }
+  const claimed = new Map<ReplayEvent, ReplayEvent>()
+  for (const e of events) {
+    if (e.kind !== 'kill' || !e.p || !e.target || e.estimate) continue
+    const list = hits.get(e.target)
+    if (!list) continue
+    const i = upperBound(list, e.t - 101)
+    const hit = list[i]
+    if (!hit || hit.t > e.t + 100 || list[i + 1]?.t <= e.t + 100) continue
+    if (hit.p !== e.p || hit.amount === undefined || hit.amount < 0 || hit.weapon && e.weapon && hit.weapon !== e.weapon) continue
+    const previous = claimed.get(hit)
+    if (previous) matched.delete(previous)
+    else { claimed.set(hit, e); matched.set(e, hit.amount) }
+  }
+  return matched
+}
+
+/** All derivations are computed once in timestamp order. Seeking in either
+ * direction only reads these indexes and never mutates match state. */
+export class RoundAnalysis {
+  readonly kills = new Map<ReplayEvent, KillTags>()
+  readonly clutches: Clutch[] = []
+  readonly damage: Map<ReplayEvent, number>
+  private readonly tally = new Map<number, Tally[]>()
+  private readonly empty: Tally
+
+  constructor(data: Bundle, round: Round, events: ReplayEvent[], present: Present) {
+    this.damage = lethalHits(events)
+    const { players, provenance } = data
+    const teams = new Map(players.map(p => [p.id, p.team]))
+    const known = (e: ReplayEvent): e is Attributed => Boolean(e.p && e.target && teams.get(e.p) && teams.get(e.target))
+    const enemy = (e: ReplayEvent): e is Attributed => known(e) && teams.get(e.p) !== teams.get(e.target)
+    const recorded = provenance.layers.damage === 'present' || events.some(e => e.kind === 'damage' && e.amount !== undefined)
+    this.empty = { t: round.start, kills: 0, damage: recorded ? 0 : undefined }
+    const update = (e: Attributed) => {
+      const list = this.tally.get(e.p) ?? []
+      const row = { ...(list.at(-1) ?? this.empty), t: e.t }
+      if (e.kind === 'kill') row.kills++
+      else if (row.damage !== undefined && e.amount !== undefined && e.amount >= 0) row.damage += e.amount
+      list.push(row)
+      this.tally.set(e.p, list)
+      return row.kills
+    }
+    const dead = new Set<number>(), recent = new Map<number, Attributed>()
+    const victims = new Map<number, Set<number>>()
+    const sides: Team[] = ['Red', 'Blue']
+    const roster = sides.map(team => players.filter(p => p.team === team).map(p => p.id))
+    const active = new Map<Team, Clutch>()
+    let confident = provenance.roster !== 'actors' && players.every(p => p.team) &&
+      !['unavailable', 'partial'].includes(provenance.layers.kill)
+    let opening = confident
+    const changes = events.filter(e => (e.kind === 'damage' || e.kind === 'kill' || e.kind === 'revive') &&
+      e.t >= (round.live ?? round.start))
+    for (let i = 0; i < changes.length;) {
+      const t = changes[i].t
+      let j = i + 1
+      while (j < changes.length && changes[j].t === t) j++
+      const group = changes.slice(i, j)
+      i = j
+      const losses = group.filter(e => e.kind === 'kill')
+      const live = t <= (round.post ?? round.end)
+      const ambiguous = losses.some(e => !known(e) || e.estimate)
+      const candidates = losses.filter(e => enemy(e) && !e.estimate && !dead.has(e.target))
+      const first = opening && !ambiguous && candidates.length === 1 ? candidates[0] : undefined
+      if (ambiguous || candidates.length) opening = false
+      const lifeChanged = live && (losses.length || group.some(e => e.kind === 'revive'))
+      const before = lifeChanged ? roster.map(ids => ids.filter(id => !dead.has(id)).length) : []
+      for (const e of group) {
+        if (e.kind === 'damage') {
+          if (enemy(e) && !e.estimate) update(e)
+          continue
+        }
+        const id = e.kind === 'kill' ? e.target : e.p
+        if (!id || e.estimate) { confident = false; continue }
+        if (e.kind === 'revive') {
+          if (!dead.delete(id)) confident = false
+          recent.delete(id)
+          continue
+        }
+        if (dead.has(id)) { confident = false; continue }
+        const count = enemy(e) ? update(e) : undefined
+        if (live && count && enemy(e)) {
+          const tags: KillTags = {}
+          if (e === first) tags.first = true
+          const prior = recent.get(id)
+          if (prior && prior.target !== e.p && teams.get(prior.target) === teams.get(e.p) && t > prior.t && t - prior.t <= 5000) {
+            tags.trade = t - prior.t
+          }
+          const set = victims.get(e.p) ?? new Set<number>()
+          const distinct = set.size
+          set.add(id)
+          victims.set(e.p, set)
+          if (count >= 2) tags.multi = distinct === 4 && set.size === 5 && roster.some(ids =>
+            ids.length === 5 && ids.every(p => set.has(p))) ? 'ace' : count
+          this.kills.set(e, tags)
+          if (!dead.has(e.p)) recent.set(e.p, e)
+        }
+        dead.add(id)
+        recent.delete(id)
+      }
+      if (!lifeChanged) continue
+      // Apply every death in a tick before declaring a last survivor.
+      const alive = roster.map(ids => ids.filter(id => !dead.has(id)))
+      if (confident && !alive.every(ids => ids.every(id => present(id, t)))) confident = false
+      for (const [index, team] of sides.entries()) {
+        const own = alive[index], other = alive[1 - index]
+        const current = active.get(team)
+        if (current && (!confident || own.length !== 1 || own[0] !== current.p || !other.length)) {
+          current.end = t
+          if (!confident || own.length > 1 || own.length === 1 && own[0] !== current.p) current.won = undefined
+          active.delete(team)
+        }
+        if (confident && before[index] > 1 && own.length === 1 && other.length > 0) {
+          const entry = { p: own[0], against: other.length, t, won: round.winner && round.winner === team }
+          this.clutches.push(entry)
+          active.set(team, entry)
+        }
+      }
+    }
+  }
+
+  at(id: number, t: number) {
+    return lastAt(this.tally.get(id) ?? [], t) ?? this.empty
+  }
+}

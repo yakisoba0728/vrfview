@@ -1,0 +1,186 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Replay } from '../dist/playback.js'
+import { validate } from '../dist/model.js'
+
+const kill = (t, p, target, extra = {}) => ({ t, kind: 'kill', p, target, ...extra })
+const damage = (t, p, target, amount, lethal = true) => ({ t, kind: 'damage', p, target, amount, lethal })
+const revive = (t, p) => ({ t, kind: 'revive', p })
+const players = Array.from({ length: 10 }, (_, i) =>
+  ({ id: i + 1, label: 'Test ' + i, team: i < 5 ? 'Red' : 'Blue', agent: null }))
+const rounds = [
+  { number: 1, start: 100, live: 300, post: 11000, end: 12000, attack: 'Red', winner: 'Red' },
+  { number: 2, start: 15000, live: 15500, post: 25000, end: 26000, attack: 'Blue', winner: 'Blue' },
+]
+const tracks = players.map(({ id }) => ({ p: id, samples: Array.from({ length: 26 }, (_, i) =>
+  [i * 1000 + 100, id * 300, id * 400, id * 1200, 0, 0]).flat() }))
+function replay(events, extra) {
+  return new Replay(validate({
+    format: 'vrfview', version: 1, map: { name: 'Test' }, players, rounds, tracks, events, states: [],
+    provenance: { source: 'fixture', build: null, vrfkitVersion: null, redacted: true, manifest: {},
+      layers: { damage: 'present', kill: 'present' }, counts: {}, diagnostics: {}, notes: [] }, ...extra,
+  }))
+}
+const at = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
+const tags = (m, e, i = 0) => m.analysis[i].kills.get(e) ?? {}
+
+test('first blood and trades require attributed opponents in the same live round, strictly within (0, 5s]', () => {
+  for (const dt of [0, 1, 4999, 5000, 5001]) {
+    const first = kill(400, 1, 6), trade = kill(400 + dt, 7, 1)
+    const match = replay([first, trade])
+    assert.equal(!!tags(match, first).first, dt !== 0)
+    assert.equal(tags(match, trade).trade, dt > 0 && dt <= 5000 ? dt : undefined)
+    assert.equal(tags(match, trade).first, undefined)
+  }
+  const unknown = kill(400, undefined, 6), next = kill(800, 1, 7)
+  assert.equal(tags(replay([unknown, next]), next).first, undefined)
+  const before = kill(600, 1, 6), after = kill(1900, 7, 1)
+  for (const list of [[kill(600, 1, 2), after], [kill(600, 1, 1), revive(1200, 1), after],
+    [before, kill(1000, 8, 1), revive(1300, 1), after], [kill(600, 1, 6), revive(900, 6), kill(1800, 6, 1)]]) {
+    assert.equal(tags(replay(list), list.at(-1)).trade, undefined)
+  }
+  const late = kill(11100, 7, 1), second = kill(15500, 7, 1)
+  const match = replay([kill(200, 1, 7), kill(10700, 1, 6), late, second])
+  assert.deepEqual(tags(match, late), {})
+  assert.equal(tags(match, second, 1).first, true)
+  assert.equal(tags(match, second, 1).trade, undefined)
+})
+
+test('multi-kills and ACE count different targets and respect revives and resets', () => {
+  const events = [6, 7, 8, 9, 10].map((id, i) => kill(400 + i * 500, 1, id))
+  const match = replay(events)
+  assert.deepEqual(events.map(e => tags(match, e).multi), [undefined, 2, 3, 4, 'ace'])
+  assert.equal(at(match, 2400).roundKills, 5)
+  assert.equal(at(match, 899).roundKills, 1)
+  assert.equal(at(match, 15000).roundKills, 0)
+  const repeated = [events[0], revive(410, 6), kill(430, 1, 6), ...events.slice(1)]
+  const extra = replay(repeated)
+  assert.equal(tags(extra, repeated.at(-2)).multi, 5)
+  assert.equal(tags(extra, repeated.at(-1)).multi, 'ace')
+  assert.equal(at(extra, 429, 6).death, undefined)
+  assert.equal(at(extra, 430, 6).death, repeated[2])
+  assert.equal(at(extra, 400, 6).death, repeated[0])
+  assert.equal(at(extra, 15000, 6).death, undefined)
+})
+
+test('clutches start on real last-survivor transitions, group simultaneous deaths and use the recorded result', () => {
+  const events = [kill(400, 6, 2), kill(900, 7, 3), kill(2000, 6, 4), kill(3000, 6, 5),
+    kill(3000, 1, 7), kill(4000, 1, 6), kill(4200, 1, 8), kill(4600, 1, 9)]
+  const match = replay(events)
+  assert.deepEqual(match.analysis[0].clutches.map(c => [c.p, c.t, c.against, c.won]),
+    [[1, 3000, 4, true], [10, 4600, 1, false]])
+  assert.equal(at(match, 2999).clutch, undefined)
+  assert.equal(at(match, 3000).clutch, 4)
+  assert.equal(at(match, 4500).clutch, 4)
+  assert.equal(at(match, 15000).clutch, undefined)
+  const reset = replay([...events, revive(5000, 2), kill(5800, 10, 2)])
+  assert.equal(at(reset, 5000).clutch, undefined)
+  assert.equal(at(reset, 5800).clutch, 1)
+  assert.equal(reset.analysis[0].clutches[0].won, undefined)
+  const none = replay(events, { rounds: [{ ...rounds[0], winner: undefined }] })
+  assert.ok(none.analysis[0].clutches.every(c => c.won === undefined))
+  assert.equal(replay([kill(330, 1), ...events]).analysis[0].clutches.length, 0)
+  assert.equal(replay(events, { tracks: tracks.slice(1) }).analysis[0].clutches.length, 0)
+  assert.equal(replay(events, { players: players.map(p => p.id === 1 ? { ...p, team: null } : p) })
+    .analysis[0].clutches.length, 0)
+})
+
+test('engagement distances use fresh 3D centimetre positions and only unique same-actor lethal damage is attached', () => {
+  const death = kill(1400, 1, 6, { weapon: 'Vandal' })
+  const hit = damage(1414, 1, 6, 126.5)
+  const match = replay([damage(1000, 1, 6, 44, false), death, hit, damage(1500, 1, 2, 17, false)])
+  assert.equal(match.engagement(death).meters, 65)
+  assert.equal(match.engagement(death).damage, 126.5)
+  assert.equal(at(match, 1000).roundDamage, 44)
+  assert.equal(at(match, 1400).roundDamage, 44)
+  assert.equal(at(match, 2400).roundDamage, 170.5)
+  assert.equal(at(match, 15000).roundDamage, 0)
+  for (const list of [[death, hit, { ...hit }], [death, damage(1414, 3, 6, 10)], [death, damage(1501, 1, 6, 111)],
+    [death, { ...hit, lethal: false }], [death, { ...hit, weapon: 'Operator' }]]) {
+    assert.equal(replay(list).engagement(death).damage, undefined)
+  }
+  const stale = replay([death], { tracks: tracks.map(tr => tr.p === 1 ? { ...tr, samples: tr.samples.slice(0, 6) } : tr) })
+  assert.equal(stale.engagement(death).meters, undefined)
+  const noDamage = replay([death], { provenance: { ...match.data.provenance, layers: { damage: 'unavailable' } } })
+  assert.equal(at(noDamage, 2000).roundDamage, undefined)
+})
+
+test('playback skips gaps and indexes only in-round events, including the last seek position', () => {
+  const one = kill(450, 1, 6), two = kill(15500, 8, 4), last = kill(26000, 1, 7)
+  const match = replay([kill(99, 1, 2), one, { t: 2000, kind: 'plant' },
+    kill(12000, 2, 9), kill(12800, 4, 10), two, last, kill(26200, 6, 2)])
+  assert.deepEqual(match.kills, [[one], [two, last]])
+  assert.equal(match.nextKill(100), one)
+  assert.equal(match.nextKill(450), two)
+  assert.equal(match.nextKill(26000), undefined)
+  assert.equal(match.plants[0].t, 2000)
+  assert.equal(match.plants[1], undefined)
+  assert.equal(match.advance(11990, 30, false), 15020)
+  assert.equal(match.advance(15020, -30, false), 11990)
+  assert.equal(match.advance(100, -5, true), 11995)
+  assert.equal(match.advance(110, -11910, true), 100)
+  assert.equal(match.advance(26000, 30, false), 26000)
+  assert.equal(match.frame(26000).feed[0], last)
+  assert.equal(at(match, 15001, 4).kills, 0)
+})
+
+test('backwards seeking restores sparse state and bounds Spike, utility, ultimate and pose evidence', () => {
+  const states = [{ t: 100, p: 1, weapon: 'Vandal', hp: 63, armor: 23, armorType: 'Light', ultReady: true },
+    { t: 800, p: 1, weapon: null, hp: 0, armor: null, armorType: null, ultReady: false },
+    { t: 1000, p: 1, hp: 100, weapon: 'Ghost' }]
+  const match = replay([{ t: 120, kind: 'carry', p: 1 }, { t: 500, kind: 'ultimate', p: 1, end: 18000 },
+    { t: 600, kind: 'smoke', p: 2, end: 16000, at: [1, 2, 3] }, kill(800, 8, 1),
+    { t: 800, kind: 'drop', at: [0, 0, 0] }, revive(1000, 1)], { states })
+  assert.equal(at(match, 15010).ultimateActive, false)
+  assert.equal(match.frame(15010).spike, undefined)
+  assert.equal(match.frame(15010).effects.length, 0)
+  assert.equal(at(match, 1100).weapon, 'Ghost')
+  assert.equal(at(match, 900).deadAt, 800)
+  assert.equal(at(match, 900).armor, null)
+  assert.equal(at(match, 900).weapon, null)
+  const restored = at(match, 700)
+  assert.equal(restored.hp, 63)
+  assert.equal(restored.armorType, 'Light')
+  assert.ok(restored.ultimateActive && restored.ultReady && restored.carrier)
+  assert.equal(match.frame(700).effects.length, 2)
+  assert.equal(at(match, 15010).pose, undefined)
+})
+
+test('post-round damage remains in the round inspector but cannot create a live trade or clutch', () => {
+  const first = kill(10950, 1, 6), post = kill(11050, 7, 1)
+  const match = replay([first, damage(11010, 1, 6, 23), post])
+  assert.equal(match.engagement(first).damage, 23)
+  assert.equal(at(match, 11020).roundDamage, 23)
+  assert.equal(at(match, 11100, 7).roundKills, 1)
+  assert.equal(tags(match, post).trade, undefined)
+  assert.equal(match.analysis[0].clutches.length, 0)
+})
+
+test('one lethal hit cannot belong to two deaths, and neither self nor friendly kills inflate K/D', () => {
+  const first = kill(400, 1, 6), next = kill(500, 1, 6)
+  const match = replay([first, damage(450, 1, 6, 112), revive(475, 6), next, kill(900, 1, 1),
+    kill(950, 7, 8), kill(960, 7, 8), kill(1200, 7)])
+  assert.equal(match.engagement(first).damage, undefined)
+  assert.equal(match.engagement(next).damage, undefined)
+  assert.equal(at(match, 1300, 1).kills, 2)
+  assert.equal(at(match, 1300, 7).kills, 0)
+  assert.equal(at(match, 1300, 8).deaths, 1)
+})
+
+test('sampling never tweens across round boundaries and the clock counts the last recorded outcome', () => {
+  const [first, second] = rounds
+  const close = [{ ...first, end: second.start }, { ...second, post: undefined }]
+  const match = replay([], { rounds: close, tracks: [{ p: 1, samples: [14800, 30, 40, 0, 0, 0, 15000, 300, 400, 0, 0, 0] }] })
+  assert.equal(at(match, 14999).pose.x, 30)
+  assert.equal(at(match, 15000).pose.x, 300)
+  assert.deepEqual(match.frame(26000).score, { Red: 1, Blue: 1 })
+})
+
+test('quick kill jumps distinguish entries at the same tick and do not include unknown gap samples', () => {
+  const a = kill(700, 1, 6), b = kill(700, 2, 7), c = kill(701, 3, 8)
+  const match = replay([a, b, c])
+  assert.equal(match.killList[match.killIndex.get(b)], b)
+  assert.equal(match.nextKill(700), c)
+  assert.equal(match.step(11100, 1), 15100)
+  assert.equal(match.step(15100, -1), 11100)
+})
