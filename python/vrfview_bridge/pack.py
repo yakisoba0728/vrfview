@@ -83,6 +83,7 @@ class Projection:
             self.last_t = max(self.last_t, t)
             value = values.get("")
             state, body = self.states.get(actor), self.pawns.get(actor)
+            self.effects.observe(actor, t, name, value)
             if name == "241" and state and value:
                 self.teams[state].add(value)
             elif name == "SpawnedCharacter" and state and value and value not in self.pawns:
@@ -94,9 +95,13 @@ class Projection:
             elif name in SCALARS and state and finite(value):
                 self.changes.append({"t": t, "p": state, SCALARS[name]: value})
             elif name == "bUltimateActive" and state and type(value) is bool:
-                if value and not self.active_ult.get(state):
-                    self.events.append(item(t=t, kind="ultimate", p=state))
-                self.active_ult[state] = value
+                if value and state not in self.active_ult:
+                    event = self.active_ult[state] = item(t=t, kind="ultimate", p=state)
+                    self.events.append(event)
+                elif not value and state in self.active_ult:
+                    event = self.active_ult.pop(state)
+                    if t >= event["t"]:
+                        event["end"] = t
             elif name in ("CurrentEquippable", "NewCurrentEquippable") and body and value is not None:
                 self.changes.append({"t": t, "p": body, "weapon": weapon(self.source.classes.get(value))})
             elif name == "MulticastSetPhase":
@@ -266,14 +271,23 @@ class Projection:
         for row in self.views.get("blinds", ()):
             p = self.pawns.get(row["actor_net_guid"])
             if p and row["status"] == "decoded" and not row["invalidated_at"]:
+                caster = self.pawns.get(row.get("instigator"))
                 self.events.append(
-                    item(t=row["time_ms"], p=p, kind="blind", end=(row["end"] or {}).get("time_ms"))
+                    item(
+                        t=row["time_ms"],
+                        kind="blind",
+                        p=caster or p,
+                        target=p if caster else None,
+                        slot=row.get("slot") if caster else None,
+                        end=(row["end"] or {}).get("time_ms"),
+                    )
                 )
         self.geometry()
 
     def geometry(self):
         for guid, points in self.walls.items():
             self.effects.wall(guid, points)
+        self.effects.attribute(self.pawns, self.players)
         self.events.extend(self.effects.zones)
         cells = {}
         for row in self.views.get("ground_volumes", ()):
@@ -292,6 +306,7 @@ class Projection:
                     points=hull,
                     end=self.ends.get(row["actor_net_guid"]),
                     active=row["fields"].get("bIsActive"),
+                    **self.effects.inherit(row["actor_net_guid"], t),
                 )
                 cells[key] = event
                 self.events.append(event)
@@ -307,6 +322,7 @@ class Projection:
                         kind="cells",
                         points=pts,
                         estimate=True,
+                        **self.effects.inherit(row["actor_net_guid"], row["time_ms"]),
                         end=self.ends.get(row["actor_net_guid"]),
                     )
                 )

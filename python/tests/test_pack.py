@@ -18,6 +18,9 @@ import pyarrow.parquet as pq
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge import pack  # noqa: E402
 from vrfview_bridge.cli import main, write_bundle  # noqa: E402
+from vrfview_bridge.effects import Effects  # noqa: E402
+from vrfview_bridge.source import Export  # noqa: E402
+from vrfview_bridge.views import _project  # noqa: E402
 from vrfview_bridge.observations import armor_changes  # noqa: E402
 from vrfview_bridge.pack import observed_site  # noqa: E402
 
@@ -230,12 +233,37 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(events["plant"]["site"], "B")
         self.assertEqual(events["plant"]["at"], [4.1, 2, 5])
         self.assertEqual([e["end"] for e in doc["events"] if e["kind"] == "smoke"], [700, 3100])
-        self.assertEqual(events["ultimate"], {"kind": "ultimate", "p": 1, "t": 170})
+        self.assertEqual(events["ultimate"], {"kind": "ultimate", "p": 1, "t": 170, "end": 200})
         self.assertEqual(doc["provenance"]["counts"]["ultimate"], 1)
         self.assertEqual(doc["provenance"]["layers"]["smoke"], "partial")
         self.assertNotIn("radius", events["smoke"])
         self.assertIn({"t": 591, "p": 2, "hp": 0}, doc["states"])
         self.assertIn({"t": 591, "p": 2, "armor": 0}, doc["states"])
+
+    def test_effect_attribution_respects_lifetimes_and_conflicts(self):
+        source = Export(self.export)
+        for row in source.actors:
+            if row["actor_net_guid"] == 33 and row["event"] == "open":
+                row["class_path"] = "/Game/Characters/Wushu/Zone_Smoke"
+        effects = Effects(source, {})
+        effects.observe(33, 500, "Instigator", 12)
+        effects.observe(33, 700, "Instigator", 10)
+        effects.observe(33, 2500, "Instigator", 12)
+        effects.observe(33, 2510, "Instigator", 10)
+        effects.attribute({10: 1, 12: 2}, [{"agent": "Hunter"}, {"agent": "Wushu"}])
+        self.assertEqual(effects.inherit(33, 500), {"p": 2})
+        self.assertEqual(effects.inherit(33, 700), {})
+        self.assertEqual(effects.inherit(33, 2600), {"effectAgent": "Wushu"})
+        self.assertNotIn("class_path", json.dumps(effects.zones))
+
+    def test_blind_source_keeps_only_local_actor_and_observed_slot(self):
+        row = {"source": {"instigator_net_guid": 10, "inventory": {"slot": 5}, "body": "private-host"}}
+        result = _project("blinds", row)
+        self.assertEqual(result["instigator"], 10)
+        self.assertEqual(result["slot"], 5)
+        self.assertNotIn("private-", json.dumps(result))
+        self.assertIsNone(_project("blinds", {"source": None})["instigator"])
+        self.assertIsNone(_project("blinds", {"source": {"inventory": {"slot": 6}}})["slot"])
 
     def test_quality_and_nonfinite(self):
         doc = pack(self.export, hz=0)

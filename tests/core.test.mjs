@@ -218,3 +218,19 @@ test('heat uses a bounded, camera-independent raster with transparent empty bins
   assert.ok(pixel(150)[3] > pixel(50)[3])
   assert.equal(pixel(230)[3], 0)
 })
+
+test('caster, blind target and ultimate interval remain distinct on seeks', () => {
+  const events = [
+    { t: 100, p: 1, kind: 'ultimate', end: 800 },
+    { t: 110, p: 2, target: 3, slot: 5, kind: 'blind', end: 500 },
+    { t: 510, p: 1, kind: 'blind', end: 600 },
+  ]
+  const match = new Replay(validate({ ...data, events, states: [{ t: 0, p: 1, ultReady: true }] }))
+  assert.equal(match.frame(101).players[0].ultReady, true)
+  assert.equal(match.frame(800).players[0].ultimateActive, false)
+  assert.equal(match.frame(200).players[0].ultimateActive, true)
+  assert.deepEqual(match.frame(200).players.filter(p => p.blind).map(p => p.id), [3])
+  assert.deepEqual(match.frame(520).players.filter(p => p.blind).map(p => p.id), [1])
+  assert.throws(() => validate({ ...data, events: [{ ...events[1], effectAgent: '/not/a/name' }] }))
+  assert.throws(() => validate({ ...data, states: [{ t: 0, p: 1, ultReady: 'yes' }] }))
+})

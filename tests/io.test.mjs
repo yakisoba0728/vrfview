@@ -133,6 +133,7 @@ test('browser projections suppress contradictory site evidence and duplicate ult
     prop(3, { UltimateActive: true }),
     { type: 'server_timeline_event', time_ms: 4, event_group: 'characterUltimateUsed', word0: 2 },
     prop(5, { UltimateActive: true }),
+    prop(6, { UltimateActive: false }),
     { type: 'server_timeline_event', time_ms: 7, event_group: 'characterUltimateUsed', word0: 2 },
     { type: 'rpc_received', time_ms: 500, function_name: 'BombPlantedRPC', payload: { PlantLocation: '(1,2,3)', PlantSite: 1 } },
     prop(500, { PlantedAtSite: 2 }),
@@ -144,6 +145,7 @@ test('browser projections suppress contradictory site evidence and duplicate ult
   const b = await loadFiles([movement, events])
   assert.deepEqual(b.events.map(e => e.kind), ['ultimate', 'plant', 'progress'])
   assert.equal(b.events[0].p, 1)
+  assert.equal(b.events[0].end, 6)
   assert.equal(b.events[1].site, undefined)
   assert.equal(b.provenance.diagnostics.conflictingPlantSite, 1)
   assert.equal(b.provenance.diagnostics.ultimateMarkers, 2)

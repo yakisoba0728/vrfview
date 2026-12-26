@@ -123,7 +123,7 @@ class Projection {
   private plants: { t: number, at?: Vec, actor?: number }[] = []
   private defuses: { t: number, actor: number }[] = []
   private siteReports: { t: number, site?: string }[] = []
-  private ultimate = new Map<number, boolean>()
+  private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, ultimateMarkers: 0,
@@ -199,7 +199,8 @@ class Projection {
       this.classes.set(guid, path)
       const kind = placed(path)
       if (kind && at && !this.effects.has(guid)) {
-        const event = { t, kind, at }
+        const effectAgent = path.match(/\/Characters\/([a-z]{2,24})\//i)?.[1]
+        const event = { t, kind, at, effectAgent }
         this.effects.set(guid, event)
         this.references.push({ event })
       }
@@ -228,8 +229,15 @@ class Projection {
     if (k === 'Money' && finite(v)) this.updates.push({ state: guid, changes: { t, credits: v } })
     if (k === 'NumUltimatePoints' && finite(v)) this.updates.push({ state: guid, changes: { t, ult: v } })
     if ((k === 'bUltimateActive' || k === 'UltimateActive') && typeof v === 'boolean') {
-      if (v && !this.ultimate.get(guid)) this.references.push({ state: guid, event: { t, kind: 'ultimate' } })
-      this.ultimate.set(guid, v)
+      const current = this.ultimate.get(guid)
+      if (v && !current) {
+        const event: ReplayEvent = { t, kind: 'ultimate' }
+        this.references.push({ state: guid, event })
+        this.ultimate.set(guid, event)
+      } else if (!v) {
+        if (current && current.t <= t) current.end = t
+        this.ultimate.set(guid, undefined)
+      }
     }
     if (k === 'AggregateAssists' && finite(v)) this.updates.push({ state: guid, changes: { t, assists: v } })
     if ((k === 'CurrentEquippable' || k === 'NewCurrentEquippable') && time(v)) {

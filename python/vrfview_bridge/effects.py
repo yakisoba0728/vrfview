@@ -5,7 +5,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections import defaultdict
 
-from .observations import coords, item, utility, xyz
+from .observations import agent, coords, item, utility, xyz
 
 FAMILY = {"smoke": "smoke", "trap": "trap", "slow": "ground", "damage_zone": "ground", "wall": "wall"}
 
@@ -13,6 +13,9 @@ FAMILY = {"smoke": "smoke", "trap": "trap", "slow": "ground", "damage_zone": "gr
 class Effects:
     def __init__(self, source, views):
         self.diag = source.diag
+        self.classes = source.classes
+        self.references = defaultdict(list)
+        self.placed = defaultdict(list)
         self.spawns = defaultdict(list)
         self.motion = defaultdict(dict)
         self.ends = {}
@@ -58,6 +61,54 @@ class Effects:
         for guid, (row, kind) in opened.items():
             self._zone(guid, row, kind, row["time_ms"], None)
 
+    def observe(self, guid, time, name, value):
+        if name in ("Instigator", "Owner") and value:
+            self.references[guid].append((time, name, value))
+
+    def hint(self, guid, event, pawns, players, path=None):
+        """Keep only a public codename and an unambiguous roster index, never an actor ID."""
+        name = agent(path or self.classes.get(guid))
+        if not name:
+            return
+        start, end = event["t"], event.get("end")
+        refs = [
+            (field, value)
+            for t, field, value in self.references.get(guid, ())
+            if start <= t and (end is None or t < end)
+        ]
+        bodies = {value for field, value in refs if field == "Instigator"}
+        p = pawns.get(next(iter(bodies))) if len(bodies) == 1 else None
+        if p and players[p - 1]["agent"] == name:
+            event["p"] = p
+        elif any(player["agent"] == name for player in players):
+            event["effectAgent"] = name
+        # Chamber's slow field can come from either a trap or an ultimate kill.
+        # Never disambiguate it using the letter in the field's class name.
+        if name == "Deadeye" and event["kind"] == "ground":
+            owners = {self.classes.get(value, "") for field, value in refs if field == "Owner"}
+            if len(owners) == 1:
+                owner = owners.pop().rsplit("/", 1)[-1]
+                if owner.startswith("Gun_Deadeye_X_Giantslayer"):
+                    event["slot"] = 9
+                elif owner.startswith("GameObject_Deadeye_E_Trap"):
+                    event["slot"] = 3
+
+    def attribute(self, pawns, players):
+        for guid, entries in self.placed.items():
+            for event, path in entries:
+                self.hint(guid, event, pawns, players, path)
+
+    def inherit(self, guid, t):
+        """Carry the parent zone's attribution across all updates of its geometry."""
+        matches = [
+            event
+            for event, _ in self.placed.get(guid, ())
+            if event["t"] <= t and ("end" not in event or t < event["end"])
+        ]
+        if len(matches) != 1:
+            return {}
+        return {k: matches[0][k] for k in ("p", "effectAgent", "slot") if k in matches[0]}
+
     def moving(self, guid, start, end, at=None):
         """Flat t,x,y,z samples. Include the last observation before pickup ownership."""
         times = self.times.get(guid)
@@ -89,6 +140,7 @@ class Effects:
             return
         event = item(t=start, kind=kind, end=end, **pose)
         self.zones.append(event)
+        self.placed[guid].append((event, row.get("class_path")))
         if kind == "wall":
             self.walls[guid].append(event)
 
@@ -103,6 +155,7 @@ class Effects:
                 end = self.ends.get(guid)
                 event = item(t=t, kind="wall", at=pt, end=end if end is not None and end >= t else None)
                 self.zones.append(event)
+                self.placed[guid].append((event, None))
                 self.walls[guid].append(event)
             event.setdefault("points", []).append(pt[:2])
             event.setdefault("times", []).append(t)
