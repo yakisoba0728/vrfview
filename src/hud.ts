@@ -344,8 +344,12 @@ export class Hud {
   tooltip(clientX: number, frame: Frame) {
     const rect = this.timeline.getBoundingClientRect()
     const x = clamp(clientX - rect.left, 0, rect.width)
-    const t = frame.round.start + x / rect.width * (frame.round.end - frame.round.start)
-    const event = this.markerEvents.find(e => Math.abs(e.t - t) < 10 * (frame.round.end - frame.round.start) / rect.width)
+    const msPerPixel = (frame.round.end - frame.round.start) / Math.max(1, rect.width - 10)
+    const t = clamp(frame.round.start + (x - 5) * msPerPixel, frame.round.start, frame.round.end)
+    const i = upperBound(this.markerEvents, t)
+    const before = this.markerEvents[i - 1], after = this.markerEvents[i]
+    const nearest = !after || before && t - before.t < after.t - t ? before : after
+    const event = nearest && Math.abs(nearest.t - t) <= 10 * msPerPixel ? nearest : undefined
     const tip = el('tip')
     tip.hidden = false
     tip.textContent = timeText((event?.t ?? t) - frame.round.start) + (event ? ' · ' + this.description(event) : '')

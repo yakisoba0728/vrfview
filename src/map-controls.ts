@@ -66,6 +66,7 @@ export class MapControls {
     }
     input('opacity').onchange = () => this.sync(true)
     button('map-remove').onclick = () => {
+      this.cancel()
       this.generation++
       release(this.layer?.image)
       this.layer = undefined
@@ -131,17 +132,19 @@ export class MapControls {
 
   async import(file: File) {
     if (!this.layer) throw new Error('Load a local image before importing calibration.')
+    const layer = this.layer, generation = this.generation
     const transform = calibration(JSON.parse(await file.text()))
-    if (this.disposed) return
-    this.layer.transform = transform
-    this.layer.orientation = neutral()
+    if (this.disposed || generation !== this.generation || layer !== this.layer) return
+    this.cancel()
+    layer.transform = transform
+    layer.orientation = neutral()
     this.sync(true)
     this.callbacks.message('Calibration applied.')
   }
 
   get calibrating() { return this.active }
   private begin() {
-    if (!this.layer) return
+    if (this.active || !this.layer) return
     this.active = true
     this.callbacks.begin()
     this.board.follow = undefined

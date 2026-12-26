@@ -221,7 +221,10 @@ export class Board {
     const duration = e.end === undefined ? undefined : e.end - e.t
     const remaining = e.end === undefined ? undefined : e.end - frame.t
     ctx.save()
-    ctx.globalAlpha = clamp(Math.min(frame.t - e.t, remaining ?? 1000) / 360, 0, 1)
+    // Seeking directly to an activation should reveal the new effect even
+    // before playback resumes. Continue the fade from this first visible step.
+    const elapsed = frame.t - e.t
+    ctx.globalAlpha = clamp(Math.min(0.3 + elapsed / 500, (remaining ?? (750 - elapsed)) / 360), 0, 1)
     if (e.kind === 'smoke' && layers.smoke && q) {
       const radius = e.radius ? Math.max(6, e.radius * camera.scale) : 18
       const g = ctx.createRadialGradient(...q, 0, ...q, radius)

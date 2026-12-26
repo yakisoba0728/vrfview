@@ -39,6 +39,10 @@ try {
   const tick = () => js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
   const node = selector => `document.querySelector(${JSON.stringify(selector)})`
   const click = async selector => { await js(node(selector) + '.click()'); await tick() }
+  const select = async (selector, value) => {
+    await js(`{const s=${node(selector)};s.value=${JSON.stringify(value)};s.dispatchEvent(new Event("change"))}`)
+    await tick()
+  }
   const resize = async (width, height) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     await tick()
@@ -142,6 +146,14 @@ try {
   await click('.dock [data-panel="layers"]')
   await click('#heat-all')
   await capture('foundry-heatmap')
+  await select('#measure', 'deaths')
+  await select('#heat-who', 'attack')
+  assert.match(await js('document.getElementById("heat-count").textContent'), /Attack · Match · [0-9]+ deaths/)
+  await select('#measure', 'kills')
+  await select('#heat-who', '1')
+  assert.match(await js('document.getElementById("heat-count").textContent'), /Mica · Match · [0-9]+ kills/)
+  await click('#heat-all')
+  assert.match(await js('document.getElementById("heat-count").textContent'), /Mica · R11/)
   await click('#close')
   await key('h')
   const stroke = async (tool, points) => {
@@ -243,6 +255,13 @@ try {
   await check('document.getElementById("map-mode").textContent.includes("Local")')
   await click('.dock [data-panel="map"]')
   const custom = await pixels()
+  await select('#rotation', '90°')
+  await click('#flip-x')
+  await click('#flip-y')
+  assert.notEqual((await pixels()).digest, custom.digest)
+  await select('#rotation', '0°')
+  await click('#flip-x')
+  await click('#flip-y')
   await click('#start-cal')
   for (const selector of ['#board', '#cal-image']) {
     const q = await rect(selector)
@@ -301,7 +320,15 @@ try {
   await js(`{const s=document.getElementById('opacity');s.value=28;s.dispatchEvent(new Event('input'));s.dispatchEvent(new Event('change'))}`)
   await tick()
   assert.notEqual((await pixels()).digest, png.digest)
+  await select('#anchors', await js('document.getElementById("anchors").options[1].value'))
+  await click('#start-cal')
+  assert.equal(await js('document.getElementById("cal-image").hidden'), false)
+  await key('Escape')
+  assert.equal(await js('document.getElementById("calibration").hidden'), true)
+  await click('#start-cal')
+  await click('.dock [data-panel="map"]')
   await click('#map-remove')
+  assert.equal(await js('document.getElementById("calibration").hidden'), true)
   await click('#close')
   await send('Page.navigate', { url: base + '/?bundle=sample.vrfview.json.gz' })
   await check('document.getElementById("map-name")?.textContent==="Test grid"')
