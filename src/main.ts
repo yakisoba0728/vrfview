@@ -1,18 +1,20 @@
 import { Art } from './assets.js'
-import { Board, defaultLayers, layerNames } from './board.js'
+import { Board, defaultLayers } from './board.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
-import { tools } from './drawing.js'
+import { guide, initializeControls, translateControls } from './controls.js'
 import type { Tool } from './drawing.js'
 import { clamp, distance } from './geometry.js'
 import { svg } from './glyphs.js'
-import type { Icon } from './glyphs.js'
-import { active, button, el, explanation, Hud, input, select } from './hud.js'
+import { Hud } from './hud.js'
+import { active, button, el, input, select } from './ui.js'
+import { errorNotice, initialLanguage, language, number, setLanguage, t as tr, ViewerError } from './i18n.js'
+import type { InlineValue, MessageKey, Notice } from './i18n.js'
 import { bundleUrl } from './importers.js'
 import { MapControls } from './map-controls.js'
 import type { Bundle, Point } from './model.js'
-import { Replay, speeds } from './playback.js'
+import { Replay } from './playback.js'
 import type { Heat } from './playback.js'
 
 const query = new URL(location.href).searchParams
@@ -26,27 +28,23 @@ const assetKey = 'vrfview:runtime-imagery'
 let assetsEnabled = query.get('assets') !== 'off'
 try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
 
-for (const item of document.querySelectorAll<HTMLElement>('[data-icon]')) {
-  item.innerHTML = svg(item.dataset.icon as Icon)
-}
-el('speeds').innerHTML = speeds.map(n => `<button data-speed="${n}" aria-label="Speed ${n}x">${n}×</button>`).join('')
-el('tools').innerHTML = Object.entries(tools).map(([key, title]) =>
-  `<button data-tool="${key}" title="${title}" aria-label="${title}">${svg(key as Icon)}</button>`).join('') +
-  `<hr><button id="undo" title="Undo drawing" aria-label="Undo drawing">${svg('undo')}</button>
-  <button id="clear" title="Clear this round" aria-label="Clear drawings for round">${svg('clear')}</button>`
-el('layer-options').innerHTML = (Object.keys(layerNames) as Layer[]).filter(k => k !== 'heat').map(key =>
-  `<label class="line" title="${Object.hasOwn(explanation, key) ? explanation[key as keyof typeof explanation] : ''}">${layerNames[key]}<input type="checkbox" data-layer="${key}"></label>`).join('')
+setLanguage(initialLanguage(query))
+initializeControls()
+let notice: Notice | undefined
+let demoMap: 'Foundry' | 'Bind' = query.get('demo') === 'foundry' ? 'Foundry' : 'Bind'
 
-function message(text: string, hold = false) {
+function message(key?: MessageKey, hold = false, ...values: InlineValue[]) {
   const toast = el('toast')
   clearTimeout(toastTimeout)
-  toast.hidden = !text
-  toast.textContent = text
-  if (!hold) toastTimeout = window.setTimeout(() => { toast.hidden = true }, 3800)
+  notice = key ? { key, values } : undefined
+  toast.hidden = !key
+  toast.textContent = key ? tr(key, ...values) : ''
+  if (key && !hold) toastTimeout = window.setTimeout(() => { toast.hidden = true; notice = undefined }, 3800)
 }
 
 function error(reason: unknown) {
-  message(reason instanceof Error && !(reason instanceof SyntaxError) ? reason.message : 'Could not read this file.')
+  const { key, values } = errorNotice(reason)
+  message(key, false, ...values)
 }
 
 function refresh() {
@@ -64,6 +62,7 @@ function render(now: number) {
   board.draw(frame)
   maps.annotate()
   hud.update(frame)
+  canvas.classList.toggle('zoomed', board.camera.zoom > 1)
   button('undo').disabled = button('clear').disabled = !board.sketch.count(frame.index)
   if (running) refresh()
 }
@@ -86,13 +85,13 @@ function play(value: boolean) {
   last = 0
   const toggle = button('play')
   toggle.innerHTML = svg(value ? 'pause' : 'play')
-  toggle.setAttribute('aria-label', value ? 'Pause' : 'Play')
+  toggle.setAttribute('aria-label', tr(value ? 'pause' : 'play'))
   refresh()
 }
 function step(direction: number) { play(false); seek(board.replay.step(t, direction)) }
 function setSpeed(n: number) {
   speed = n
-  for (const node of document.querySelectorAll<HTMLElement>('[data-speed]')) active(node, Number(node.dataset.speed) === n)
+  select('speeds').value = String(n)
 }
 function setTool(tool: Tool) {
   board.sketch.cancel()
@@ -102,10 +101,16 @@ function setTool(tool: Tool) {
   for (const node of document.querySelectorAll<HTMLElement>('[data-tool]')) active(node, node.dataset.tool === tool)
   refresh()
 }
+function showStage() {
+  // On small displays the roster sits below the map in the same scroll area.
+  el('workspace').scrollTop = 0
+}
 function follow(id?: number) {
   board.follow = board.follow === id ? undefined : id
-  if (board.follow) board.camera.zoom = Math.max(board.camera.zoom, 1.55)
-  else board.camera.reset()
+  if (board.follow) {
+    board.camera.zoom = Math.max(board.camera.zoom, 1.55)
+    showStage()
+  } else board.camera.reset()
   refresh()
 }
 function reset() {
@@ -132,15 +137,50 @@ function syncLayers() {
 }
 function toggleHeat() { board.layers.heat = !board.layers.heat; syncLayers() }
 
-function panel(which?: string) {
+const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings' } as const
+type Panel = keyof typeof panels
+let currentPanel: Panel | undefined
+
+function panel(which?: Panel) {
+  currentPanel = which
   inspector.hidden = !which
+  inspector.classList.toggle('popover', which === 'heat')
+  el('panel-title').textContent = which ? tr(panels[which]) : ''
   for (const node of document.querySelectorAll<HTMLElement>('.panel')) node.hidden = node.id !== which + '-panel'
-  for (const node of document.querySelectorAll<HTMLElement>('[data-tab],[data-panel]')) {
-    const selected = !!which && (node.dataset.tab ?? node.dataset.panel) === which
-    if (node.classList.contains('match-name')) continue
-    active(node, selected)
+  for (const node of document.querySelectorAll<HTMLElement>('[data-panel]')) {
+    const selected = !!which && node.dataset.panel === which
+    node.classList.toggle('active', selected)
+    node.setAttribute('aria-expanded', String(selected))
   }
   refresh()
+}
+function drawing(show: boolean) {
+  if (show && maps.calibrating) return
+  if (show) { panel(); showStage() }
+  el('tools').hidden = !show
+  button('draw').setAttribute('aria-expanded', String(show))
+  button('draw').classList.toggle('active', show)
+  setTool(show ? 'pen' : 'pan')
+}
+function help() {
+  guide(board.art)
+  dialog.showModal()
+}
+function switchLanguage() {
+  setLanguage(language === 'ko' ? 'en' : 'ko', true)
+  if (query.has('lang')) {
+    query.set('lang', language)
+    history.replaceState(null, '', '?' + query + location.hash)
+  }
+  translateControls()
+  hud.localize()
+  maps.localize()
+  button('play').setAttribute('aria-label', tr(running ? 'pause' : 'play'))
+  if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
+  el('tip').hidden = true
+  canvas.title = ''
+  if (currentPanel) panel(currentPanel)
+  loadAssets(document.body.classList.contains('pending'))
 }
 function loadAssets(defer = false) {
   board.art.dispose()
@@ -148,7 +188,9 @@ function loadAssets(defer = false) {
   input('assets').checked = assetsEnabled
   const changed = () => {
     if (board.art !== art) return
-    el('asset-state').textContent = (assetsEnabled ? 'ON · ' : 'OFF · ') + art.status
+    el('asset-state').textContent = tr(art.status)
+    el('asset-state').dataset.state = art.status
+    if (dialog.open || (art.status !== 'loading' && el('legend').childElementCount)) guide(art)
     hud.invalidate()
     board.invalidate()
     refresh()
@@ -166,10 +208,11 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   hud = new Hud(board)
   maps = new MapControls(board, {
     refresh, message,
-    begin: () => { panel(); play(false); setTool('pan'); canvas.classList.add('draw') },
+    begin: () => { panel(); play(false); drawing(false); canvas.classList.add('draw') },
     done: () => { canvas.classList.remove('draw'); panel('map'); syncLayers() },
   })
   pointer = undefined
+  showStage()
   play(false)
   setSpeed(1)
   loop = false
@@ -177,30 +220,48 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   panel()
   button('save-demo').hidden = !synthetic
   syncLayers()
-  setTool('pan')
+  drawing(false)
   loadAssets(deferImagery)
-  document.title = data.map.name + ' · vrfview'
+  const initialURL = document.body.classList.contains('pending')
+  if (!deferImagery) document.body.classList.remove('pending')
   if (!synthetic) {
     const partial = ['valplay', 'jsonl'].includes(data.provenance.source)
-    message(partial ? 'Partial projection loaded. Open Data for missing layers.' :
-      `Replay loaded · ${data.players.length} players · ${data.rounds.length} rounds`)
+    if (partial) message('partialLoaded')
+    else if (initialURL) message()
+    else message('loaded', false, data.players.length, data.rounds.length)
+  }
+}
+
+function showAfterLoadError() {
+  if (document.body.classList.contains('pending')) {
+    document.body.classList.remove('pending')
+    loadAssets()
   }
 }
 
 function readReplay(files: File[]) {
   worker?.terminate()
   play(false)
-  message('Reading replay on this device…', true)
+  message('reading', true)
   const reader = worker = new Worker(new URL('./import-worker.js', import.meta.url), { type: 'module' })
-  reader.onmessage = ({ data }: MessageEvent<{ progress?: string, error?: string, bundle?: Bundle }>) => {
+  reader.onmessage = ({ data }: MessageEvent<{ progress?: number, error?: Notice, bundle?: Bundle }>) => {
     if (reader !== worker) return
-    if (data.progress) { message(data.progress, true); return }
+    if (data.progress) { message('readingRows', true, number(data.progress)); return }
     reader.terminate()
     worker = undefined
     if (data.bundle) install(data.bundle)
-    else message(data.error ?? 'Cannot load replay')
+    else {
+      showAfterLoadError()
+      message(data.error?.key ?? 'error', false, ...data.error?.values ?? [])
+    }
   }
-  reader.onerror = () => { reader.terminate(); worker = undefined; message('Replay reader failed. Check file type and available memory.') }
+  reader.onerror = () => {
+    if (reader !== worker) return
+    reader.terminate()
+    worker = undefined
+    showAfterLoadError()
+    message('workerError')
+  }
   reader.postMessage(files)
 }
 
@@ -211,11 +272,20 @@ function openFiles(files: File[]) {
   } else readReplay(files)
 }
 
-button('demo').onclick = () => { worker?.terminate(); worker = undefined; message(''); install(demo(), true) }
+function showDemo(map: typeof demoMap) {
+  worker?.terminate()
+  worker = undefined
+  message()
+  demoMap = map
+  install(demo(demoMap), true)
+}
+button('demo').onclick = () => showDemo('Bind')
+button('foundry').onclick = () => showDemo('Foundry')
+button('language').onclick = switchLanguage
 button('save-demo').onclick = async () => {
   const save = button('save-demo')
   save.disabled = true
-  try { await downloadDemo() } catch (reason) { error(reason) }
+  try { await downloadDemo(demoMap) } catch (reason) { error(reason) }
   finally { save.disabled = false }
 }
 button('open').onclick = () => input('file').click()
@@ -248,8 +318,7 @@ window.addEventListener('drop', e => {
 button('play').onclick = () => play(!running)
 button('back').onclick = () => seek(t - 5000)
 button('forward').onclick = () => seek(t + 5000)
-button('step-back').onclick = () => step(-1)
-button('step-forward').onclick = () => step(1)
+select('speeds').onchange = () => { setSpeed(Number(select('speeds').value)); select('speeds').blur() }
 button('previous').onclick = () => jumpRound(frame().index - 1)
 button('next').onclick = () => jumpRound(frame().index + 1)
 button('loop').onclick = () => { loop = !loop; active(button('loop'), loop) }
@@ -266,7 +335,9 @@ button('reset').onclick = reset
 button('following').onclick = reset
 button('undo').onclick = () => { board.sketch.undo(frame().index); refresh() }
 button('clear').onclick = () => { board.sketch.clear(frame().index); refresh() }
-button('help').onclick = () => dialog.showModal()
+button('help').onclick = help
+button('draw').onclick = () => drawing(el('tools').hidden)
+button('all-kills').onclick = () => { panel('events'); hud.filter('kill', frame().index) }
 button('dismiss').onclick = () => dialog.close()
 button('close').onclick = () => panel()
 button('heat').onclick = toggleHeat
@@ -277,7 +348,7 @@ input('assets').onchange = () => {
 }
 button('defaults').onclick = () => {
   board.layers = defaultLayers()
-  board.trail = 3
+  board.trail = 0
   board.heat = { mode: 'positions', who: 'all', all: false }
   syncLayers()
 }
@@ -303,12 +374,15 @@ document.addEventListener('click', event => {
   const node = event.target instanceof Element && event.target.closest('button')
   if (!node) return
   const d = node.dataset
-  if (d.panel) panel(node.classList.contains('active') ? undefined : d.panel)
-  if (d.tab) panel(d.tab)
+  if (d.panel) panel(node.classList.contains('active') ? undefined : d.panel as Panel)
   if (d.round) jumpRound(Number(d.round))
-  if (d.time) { play(false); seek(Number(d.time)) }
+  if (d.time) {
+    play(false)
+    seek(Number(d.time))
+    showStage()
+    if (matchMedia('(max-width: 930px)').matches) panel()
+  }
   if (d.player) follow(Number(d.player))
-  if (d.speed) setSpeed(Number(d.speed))
   if (d.tool) setTool(d.tool as Tool)
   if (d.filter) { hud.filter(d.filter, Number(select('event-round').value)); refresh() }
 })
@@ -319,6 +393,7 @@ function local(e: MouseEvent): Point {
 }
 function coordinates(q: Point) {
   const [x, y] = board.camera.world(q)
+  canvas.title = board.sketch.tool === 'pan' ? board.tooltip(q) : ''
   el('coordinates').textContent = `X ${Math.round(x)}   Y ${Math.round(y)} cm`
 }
 canvas.addEventListener('wheel', e => {
@@ -372,11 +447,11 @@ window.onkeydown = e => {
   if (e.key === 'Escape') {
     if (maps.calibrating) maps.cancel()
     else if (!inspector.hidden) panel()
-    else if (board.sketch.tool !== 'pan') setTool('pan')
+    else if (!el('tools').hidden) drawing(false)
     else reset()
     return
   }
-  if (e.key === '?') { dialog.showModal(); return }
+  if (e.key === '?') { help(); return }
   if (maps.calibrating || e.altKey) return
   if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
   if (e.target instanceof HTMLInputElement && !['range', 'checkbox'].includes(e.target.type)) return
@@ -401,21 +476,29 @@ window.onkeydown = e => {
 }
 
 // A URL-selected match should not trigger any requests for the demo's portraits.
-install(demo(), true, !!query.get('bundle'))
+document.body.classList.toggle('pending', !!query.get('bundle'))
+install(demo(demoMap), true, !!query.get('bundle'))
 window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })
 new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(el('stage'))
-window.addEventListener('resize', () => { board.resize(); maps.resize(); refresh() })
+window.addEventListener('resize', () => {
+  board.resize()
+  maps.resize()
+  hud.revealRound()
+  refresh()
+})
 if (query.get('bundle')) {
   try {
     const address = bundleUrl(query.get('bundle')!, location.href)
-    message('Opening local bundle…', true)
+    message('opening', true)
     const initial = board
     void fetch(address, { redirect: 'error' }).then(async response => {
-      if (!response.ok) throw new Error('Replay unavailable on this server (' + response.status + ')')
+      if (!response.ok) throw new ViewerError('serverError', response.status)
       const blob = await response.blob()
       if (board === initial && !worker) readReplay([new File([blob], 'replay.vrfview.json')])
-    }).catch(error)
-  } catch (reason) { error(reason) }
+    }).catch(reason => {
+      if (board === initial && !worker) { showAfterLoadError(); error(reason) }
+    })
+  } catch (reason) { showAfterLoadError(); error(reason) }
 }

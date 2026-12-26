@@ -1,9 +1,10 @@
+import { t } from './i18n.js'
 import { apply, distance } from './geometry.js'
 import type { Matrix } from './geometry.js'
 import type { Point } from './model.js'
 import { polyline } from './terrain.js'
 
-export const tools = { pan: 'Pan or select', pen: 'Pen', arrow: 'Arrow', circle: 'Radius', ruler: 'Distance and angle' }
+export const tools = { pan: 'panHint', pen: 'penHint', arrow: 'arrowHint', circle: 'circleHint', ruler: 'rulerHint' } as const
 export type Tool = keyof typeof tools
 type Stroke = { tool: Tool, color: string, points: Point[] }
 
@@ -79,7 +80,7 @@ function drawStroke(ctx: CanvasRenderingContext2D, matrix: Matrix, stroke: Strok
     const dx = points[1][0] - points[0][0], dy = points[1][1] - points[0][1]
     const angle = Math.round((Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360) % 360
     const length = (Math.hypot(dx, dy) / 100).toFixed(1) + ' m'
-    const text = tool === 'circle' ? 'R ' + length : length + ' · ' + angle + '°'
+    const text = tool === 'circle' ? t('radius', length) : length + ' · ' + angle + '°'
     ctx.font = 'bold 11px monospace'
     const w = ctx.measureText(text).width
     ctx.fillStyle = '#0c1119'

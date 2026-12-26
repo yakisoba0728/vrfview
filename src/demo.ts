@@ -152,7 +152,7 @@ export function demo(map: DemoMap = 'Foundry') {
       add(t, 'damage', { p: shooter, target: victim, amount, at: hit, weapon: gun(shooter), lethal: fatal })
       if (fatal) {
         losses.set(victim, t)
-        add(t, 'kill', { p: shooter, target: victim, at: hit, weapon: gun(shooter), head: victim % 2 === 1 })
+        add(t, 'kill', { p: shooter, target: victim, at: hit, weapon: gun(shooter), head: shooter === a + 2 || victim % 2 === 1 })
         const helper = shooter === a + 2 ? a + 3 : shooter === d + 3 ? d + 2 : undefined
         if (helper) states.push({ p: seat(helper), t: start + t, assists: ++assists[seat(helper)] })
       }

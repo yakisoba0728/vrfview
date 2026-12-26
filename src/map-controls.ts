@@ -3,12 +3,14 @@ import type { LocalMap } from './assets.js'
 import type { Board } from './board.js'
 import { download } from './download.js'
 import { boundTransform, calibration, determinant, neutral, orientImage, twoPoint } from './geometry.js'
-import { active, button, el, input, select } from './hud.js'
+import { active, button, el, input, select } from './ui.js'
+import { t, ViewerError } from './i18n.js'
+import type { MessageKey } from './i18n.js'
 import type { Point } from './model.js'
 
 type Callbacks = {
   refresh: () => void
-  message: (text: string) => void
+  message: (key: MessageKey) => void
   begin: () => void
   done: () => void
 }
@@ -27,14 +29,8 @@ export class MapControls {
   constructor(private board: Board, private callbacks: Callbacks) {
     const level = board.replay.data.map
     this.key = level.url || level.name
-    const anchors = select('anchors')
-    anchors.replaceChildren(new Option('Pick on board', 'manual'))
-    const points = this.board.terrain.markers
-    for (let i = 0; i < points.length; i++) {
-      for (let j = i + 1; j < points.length; j++) {
-        anchors.add(new Option(points[i].label + ' → ' + points[j].label, i + ',' + j))
-      }
-    }
+    select('anchors').replaceChildren()
+    this.localize()
     select('rotation').value = '0°'
     select('rotation').onchange = () => {
       board.camera.orientation.rotation = parseInt(select('rotation').value, 10)
@@ -90,6 +86,22 @@ export class MapControls {
     }
   }
 
+  localize() {
+    const anchors = select('anchors')
+    const value = anchors.value
+    anchors.replaceChildren(new Option(t('manual'), 'manual'))
+    const points = this.board.terrain.markers
+    const label = (i: number) => points[i].kind === 'site' ? points[i].label :
+      t(points[i].kind === 'attack' ? 'attackSpawn' : 'defendSpawn')
+    for (let i = 0; i < points.length; i++) {
+      for (let j = i + 1; j < points.length; j++) {
+        anchors.add(new Option(label(i) + ' → ' + label(j), i + ',' + j))
+      }
+    }
+    if (Array.from(anchors.options).some(o => o.value === value)) anchors.value = value
+    if (this.active) this.instructions()
+  }
+
   dispose() {
     this.disposed = true
     this.cancel(false)
@@ -110,14 +122,14 @@ export class MapControls {
     } else this.board.custom = undefined
     if (persist) {
       if (this.key !== 'Unknown map') {
-        void saveMap(this.key, layer).catch(() => this.callbacks.message('Storage unavailable. Map applies to this session only.'))
-      } else this.callbacks.message('Map name unavailable. Using session-only calibration.')
+        void saveMap(this.key, layer).catch(() => this.callbacks.message('storageError'))
+      } else this.callbacks.message('mapUnknown')
     }
     this.refresh()
   }
 
   async open(file: File) {
-    if (!/\.(png|webp|svg)$/i.test(file.name)) throw new Error('Choose a PNG, SVG or WebP minimap.')
+    if (!/\.(png|webp|svg)$/i.test(file.name)) throw new ViewerError('imageError')
     this.cancel()
     const generation = ++this.generation
     const image = await decodeImage(file)
@@ -127,19 +139,21 @@ export class MapControls {
       transform: boundTransform(this.board.camera.bounds) }
     this.board.layers.image = true
     this.sync(true)
-    this.callbacks.message('Local map loaded. Use Map → Calibrate image to align anchors.')
+    this.callbacks.message('imageLoaded')
   }
 
   async import(file: File) {
-    if (!this.layer) throw new Error('Load a local image before importing calibration.')
+    if (!this.layer) throw new ViewerError('noImage')
     const layer = this.layer, generation = this.generation
-    const transform = calibration(JSON.parse(await file.text()))
+    let transform
+    try { transform = calibration(JSON.parse(await file.text())) }
+    catch { throw new ViewerError('alignmentError') }
     if (this.disposed || generation !== this.generation || layer !== this.layer) return
     this.cancel()
     layer.transform = transform
     layer.orientation = neutral()
     this.sync(true)
-    this.callbacks.message('Calibration applied.')
+    this.callbacks.message('aligned')
   }
 
   get calibrating() { return this.active }
@@ -176,8 +190,8 @@ export class MapControls {
     el('cal-image').hidden = !onImage
     const choice = select('anchors')
     const names = choice.value === 'manual' ? [] : choice.selectedOptions[0].text.split(' → ')
-    const caption = onImage ? 'Image · click ' + (names[this.clicks.length] ?? 'point ' + (this.clicks.length + 1)) :
-      'Board · pick world point ' + (this.anchors.length + 1) + ' of 2'
+    const caption = onImage ? t('imagePoint', names[this.clicks.length] ?? t('point', this.clicks.length + 1)) :
+      t('boardPoint', this.anchors.length + 1)
     el('cal-caption').textContent = caption
     if (onImage) this.resize()
   }
@@ -240,8 +254,8 @@ export class MapControls {
       this.layer.orientation = neutral()
       this.priorImage = true
       this.sync(true)
-      this.callbacks.message('Two-point calibration saved.')
-    } catch { this.callbacks.message('Choose two distinct points on both surfaces.') }
+      this.callbacks.message('alignedSaved')
+    } catch { this.callbacks.message('pointError') }
     this.cancel()
   }
 }

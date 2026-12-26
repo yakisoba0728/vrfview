@@ -1,5 +1,6 @@
 /** Build a multiscale occupancy field once, independently of the current camera. */
 import { apply, clamp, distance, inverse } from './geometry.js'
+import { t } from './i18n.js'
 import { foundryFloor } from './foundry.js'
 import type { Bounds, Camera, Matrix } from './geometry.js'
 import { side, STRIDE } from './model.js'
@@ -324,7 +325,7 @@ export class Terrain {
         ctx.font = '700 10px system-ui'
         ctx.letterSpacing = '1.1px'
         ctx.fillStyle = attacking ? '#ff9a8c' : '#77efe0'
-        ctx.fillText(attacking ? 'ATK SPAWN' : 'DEF SPAWN', x, y)
+        ctx.fillText(t(attacking ? 'attackSpawn' : 'defendSpawn'), x, y)
         ctx.letterSpacing = '0px'
       }
     }

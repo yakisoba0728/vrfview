@@ -1,0 +1,115 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import {
+  chooseLanguage, displayOptions, errorNotice, eventNames, format, messages, number, outcomeName, outcomes,
+  phaseName, phases, playerLabel, results, roundResult, setLanguage, t, ViewerError,
+} from '../dist/i18n.js'
+import { defaultLayers } from '../dist/board.js'
+import { Camera, imageBounds } from '../dist/geometry.js'
+import { glyphs } from '../dist/glyphs.js'
+import { Labels } from '../dist/labels.js'
+import { escapeHTML } from '../dist/ui.js'
+
+test('every control, tooltip, event, status and layer has matching English and Korean placeholders', () => {
+  const placeholders = s => (s.match(/\{\d+\}/g) ?? []).sort()
+  function pair(key, translations) {
+    assert.equal(translations.length, 2, key)
+    const [en, ko] = translations
+    assert.ok(en.trim() && ko.trim(), key)
+    assert.match(ko, /[가-힣]/, key)
+    assert.doesNotMatch(en, /[가-힣]/, key)
+    assert.deepEqual(placeholders(ko), placeholders(en), key)
+  }
+  for (const group of [messages, phases, results, outcomes, eventNames]) {
+    for (const [key, translations] of Object.entries(group)) pair(key, translations)
+  }
+  for (const [key, [label, hint]] of Object.entries(displayOptions)) {
+    pair(key, label)
+    pair(key, hint)
+  }
+  const template = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
+  for (const [, key] of template.matchAll(/data-(?:i18n|label|title)="([^"]+)"/g)) {
+    assert.ok(Object.hasOwn(messages, key), key + ' is missing from the dictionary')
+  }
+  for (const [, icon] of template.matchAll(/data-icon="([^"]+)"/g)) assert.ok(Object.hasOwn(glyphs, icon), icon)
+  for (const icon of ['weapon', 'rifle', 'pistol', 'armor', 'shield', 'spike', 'agent', 'ability', 'role']) {
+    assert.equal(Object.hasOwn(glyphs, icon), false)
+  }
+})
+
+test('language priority is explicit query, stored preference, browser language, then English', () => {
+  assert.equal(chooseLanguage('ko', 'en', 'en-US'), 'ko')
+  assert.equal(chooseLanguage('en', 'ko', 'ko-KR'), 'en')
+  assert.equal(chooseLanguage('zz', 'ko', 'en-GB'), 'ko')
+  assert.equal(chooseLanguage(null, 'en', 'ko-KR'), 'en')
+  assert.equal(chooseLanguage(null, 'invalid', 'KO-KR'), 'ko')
+  assert.equal(chooseLanguage(undefined, null, 'fr-CA'), 'en')
+  assert.equal(chooseLanguage(), 'en')
+})
+
+test('messages sent by workers and generated replay labels are localized at render time', () => {
+  const error = errorNotice(new ViewerError('serverError', 404))
+  assert.deepEqual(error.values, [404])
+  assert.match(format('en', error.key, ...error.values), /404/)
+  setLanguage('ko')
+  assert.match(t(error.key, ...error.values), /없습니다 \(404\)/)
+  assert.equal(t('alive', 4, 5), '5명 중 4명 생존')
+  assert.equal(playerLabel('Player 10', true), '플레이어 10')
+  assert.equal(playerLabel('Actor 1', true), '이동 경로 1')
+  assert.equal(playerLabel('Player 10', false), 'Player 10')
+  assert.equal(playerLabel('Atlas', true), 'Atlas')
+  assert.equal(phaseName('POST-PLANT'), '스파이크 설치됨')
+  assert.equal(outcomeName('cancelled'), '취소')
+  assert.equal(roundResult({ result: 'bomb_detonated' }), '폭발')
+  assert.equal(roundResult({ result: 'constructor' }), '결과 정보 없음')
+  assert.equal(number(3900), '3,900')
+  assert.equal(errorNotice(new Error('Invalid vrfview v1 bundle.')).key, 'bundleError')
+  assert.deepEqual(errorNotice(new Error('sensitive exception')), { key: 'error', values: [] })
+  setLanguage('en')
+  assert.equal(phaseName('POST-PLANT'), 'Spike planted')
+  assert.equal(roundResult({ result: 'defuse' }), 'Defuse')
+  assert.equal(playerLabel('Player 3', true), 'Player 3')
+  assert.equal(escapeHTML('x <i> & "a"'), 'x &lt;i&gt; &amp; &quot;a&quot;')
+})
+
+test('display defaults emphasize players, abilities and callouts before enabling overlays', () => {
+  const defaults = defaultLayers()
+  assert.deepEqual(Object.keys(defaults).sort(), [...Object.keys(displayOptions), 'heat'].sort())
+  for (const key of ['players', 'ability', 'callouts', 'image', 'cones', 'spike']) assert.equal(defaults[key], true)
+  for (const key of ['grid', 'guns', 'heat', 'height']) assert.equal(defaults[key], false)
+  defaults.callouts = false
+  assert.equal(defaultLayers().callouts, true)
+})
+
+test('labels avoid the viewport edges, reserved badges and each other', () => {
+  const labels = new Labels(400, 320)
+  labels.block(100, 110, 42)
+  assert.ok(!labels.reserve([100, 110], 40, 14))
+  assert.ok(!labels.reserve([3, 100], 20, 16))
+  const displaced = labels.site([100, 110], 40, 14)
+  assert.ok(displaced)
+  assert.ok(!labels.reserve(displaced, 37, 14))
+  assert.ok(labels.reserve([240, 150], 64, 18))
+  assert.ok(!labels.reserve([280, 152], 46, 20))
+  assert.ok(labels.reserve([300, 182], 62, 18))
+  assert.equal(new Labels(32, 22).site([14, 12], 60, 24), undefined)
+})
+
+test('a late minimap fits its true world bounds without resetting a manual pan or zoom', () => {
+  const area = imageBounds([0, -0.01, 0.005, 0, 0.25, 0.5])
+  assert.deepEqual(area, { minX: -50, maxX: 50, minY: -50, maxY: 150 })
+  const camera = new Camera({ minX: 0, minY: 0, maxX: 250, maxY: 350 })
+  camera.fit(area)
+  assert.deepEqual(camera.center, [0, 50])
+  camera.center = [123, 234]
+  camera.zoom = 2
+  camera.fit()
+  camera.fit(area)
+  assert.equal(camera.zoom, 2)
+  assert.deepEqual(camera.center, [123, 234])
+  camera.reset()
+  assert.deepEqual(camera.center, [0, 50])
+  camera.fit()
+  assert.deepEqual(camera.center, [125, 175])
+})

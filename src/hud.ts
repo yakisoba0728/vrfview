@@ -1,158 +1,139 @@
 import { palette } from './board.js'
 import type { Board } from './board.js'
+import { details } from './details.js'
 import { clamp } from './geometry.js'
-import { roleIcon, svg } from './glyphs.js'
-import type { Icon } from './glyphs.js'
+import { svg } from './glyphs.js'
+import { language, number, outcomeName, phaseName, playerLabel, roundResult, t } from './i18n.js'
 import { side } from './model.js'
 import type { Player, ReplayEvent, Round, Side } from './model.js'
+import { labelFor, slotKeys } from './names.js'
 import { objective, timeText, upperBound, utility } from './playback.js'
 import type { Frame, PlayerFrame } from './playback.js'
+import { active, el, escapeHTML as esc, image, input, select, setText } from './ui.js'
 
-export function el<T extends HTMLElement = HTMLElement>(id: string) {
-  const node = document.getElementById(id)
-  if (!node) throw new Error('Missing control ' + id)
-  return node as T
-}
-export const button = (id: string) => el<HTMLButtonElement>(id)
-export const input = (id: string) => el<HTMLInputElement>(id)
-export const select = (id: string) => el<HTMLSelectElement>(id)
-export function active(node: HTMLElement, value: boolean) {
-  node.classList.toggle('active', value)
-  node.setAttribute('aria-pressed', String(value))
-}
-export const escapeHTML = (value: unknown) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-  .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
-const esc = escapeHTML
-export const label = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).replaceAll('_', ' ')
-export const explanation = {
-  grid: 'World grid in centimetres', markers: 'Median spawns and observed plant sites',
-  smoke: 'Dashed circles use a nominal radius where only the center is known',
-  cells: 'Observed hulls and estimated cellular nodes, not guaranteed damage areas',
-  height: 'Position relative to median elevation', heat: 'Count samples or events',
-}
-function outcome(r: Round): Icon {
-  if (r.result === 'elimination') return 'elim'
-  if (r.result === 'defuse') return 'shield'
-  if (r.result === 'time_expired') return 'clock'
-  if (r.result?.includes('detonat')) return 'burst'
-  return 'unknown'
-}
+const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
 
-function iconFor(e: ReplayEvent): Icon {
-  if (e.kind === 'kill') return 'kill'
-  if (e.kind === 'shot') return 'gun'
-  if (objective.has(e.kind)) return 'spike'
-  if (e.kind === 'smoke') return 'circle'
-  if (e.kind === 'revive') return 'plus'
-  return 'burst'
-}
-
-const setText = (id: string, value: string) => {
-  const node = el(id)
-  if (node.textContent !== value) node.textContent = value
+function roundCaption(r: Round) {
+  const winner = side(r.winner, r)
+  const result = winner === 'unknown' ? t('winnerUnknown') : t('winner', t(winner))
+  return join(t('round', r.number), result + (r.result ? ' (' + roundResult(r) + ')' : ''))
 }
 
 export class Hud {
   private lastRound = -1
   private rosterKey = ''
+  private cards = new Map<number, { node: HTMLButtonElement, html: string }>()
+  private feedHTML = ''
+  private objectiveKey = ''
   private logIndex = -1
   private logFilter = 'all'
+  private logDirty = true
   private logNodes: HTMLButtonElement[] = []
   private logTimes: { t: number }[] = []
   private nearLog = -1
   private players: Map<number, Player>
-  private events: ReplayEvent[] = []
   private timeline = el<HTMLCanvasElement>('timeline')
   private markerEvents: ReplayEvent[] = []
   private scale = 0
   hotkeys: number[] = []
 
   constructor(private board: Board) {
-    const { data } = board.replay, p = data.provenance
-    this.players = new Map(data.players.map(player => [player.id, player]))
+    this.players = new Map(board.replay.data.players.map(player => [player.id, player]))
+    this.localize()
+  }
+
+  localize() {
+    const { data } = this.board.replay, p = data.provenance
     const partial = ['valplay', 'jsonl'].includes(p.source)
-    setText('map-name', data.map.name)
-    setText('source', partial ? p.source + ' · Partial' : p.source === 'synthetic' ? 'Synthetic · Demo' : p.build?.split('-').at(-1) ?? 'vrfkit')
-    el('source').parentElement!.classList.toggle('partial', partial)
+    setText('source', partial ? t('partialReplay') : p.source === 'synthetic' ? t('demo') : p.build?.split('-').at(-1) ?? '')
+    el('source').classList.toggle('demo', p.source === 'synthetic')
     el('strip').innerHTML = data.rounds.map((r, i) => {
       const winning = side(r.winner, r)
       const swap = i > 0 && r.attack && data.rounds[i - 1].attack && r.attack !== data.rounds[i - 1].attack
-      const caption = 'Round ' + r.number + ' · ' + (winning === 'unknown' ? 'Winner unavailable' : winning) + ' · ' + (r.result ?? 'result unavailable')
-      const divider = i === 24 ? '<span class="overtime">OT</span>' : swap && i < 24 ? '<span class="break"></span>' : ''
-      return divider + `<button class="round ${winning}" data-round="${i}" aria-label="${esc(caption)}" title="${esc(caption)}">${r.number}${svg(outcome(r), 12)}</button>`
+      const caption = esc(join(roundCaption(r), t('jumpRound')))
+      const divider = i === 24 ? '<span class="overtime">' + t('overtime') + '</span>' :
+        swap && i < 24 ? '<span class="break" title="' + t('switch') + '"></span>' : ''
+      return divider + `<button class="round ${winning}" data-round="${i}" aria-label="${caption}" title="${caption}">${r.number}</button>`
     }).join('')
-    select('event-round').innerHTML = data.rounds.map((r, i) => `<option value="${i}">Round ${r.number}</option>`).join('')
-    select('heat-who').innerHTML = '<option value="all">Both teams</option><option value="attack">Attack</option><option value="defend">Defense</option>' +
-      data.players.map(p => `<option value="${p.id}">${esc(p.label)}</option>`).join('')
-    el('provenance').innerHTML = [
-      ['Source', p.source], ['Build', p.build ?? 'Unavailable'], ['vrfkit', p.vrfkitVersion ?? 'Unavailable'],
-      ['Identity', p.redacted ? 'Anonymous' : 'Private labels'], ['Movement', p.sampleHz ? p.sampleHz + ' Hz bins' : 'Source timestamps'],
-    ].map(([k, v]) => `<div class="metric">${k}<b>${esc(v)}</b></div>`).join('') +
-      p.notes.map(note => `<p>${esc(note)}</p>`).join('') +
-      '<p>Corridors, elevation and spawn markers are estimated from movement. Dashed area effects have a display radius only. Health and armor show the latest observed values. Missing figures use a dash.</p>' +
-      '<h3>Available layers</h3>' +
-      Object.entries(p.layers).map(([k, v]) => `<div class="metric">${esc(label(k))}<b class="${v}">${v} ${p.counts[k]?.toLocaleString() ?? ''}</b></div>`).join('') +
-      '<h3>Diagnostics</h3>' + Object.entries(p.diagnostics).map(([k, v]) =>
-        `<div class="metric">${esc(k)}<b>${v.toLocaleString()}</b></div>`).join('') +
-      `<details><summary>Source manifest and extractor counters</summary><pre>${esc(JSON.stringify(p, null, 2))}</pre></details>`
-    this.filter('all', 0)
+    select('event-round').replaceChildren(...data.rounds.map((r, i) => new Option(t('round', r.number), String(i))))
+    select('event-round').value = String(Math.max(0, this.logIndex))
+    select('heat-who').replaceChildren(new Option(t('both'), 'all'), new Option(t('attack'), 'attack'),
+      new Option(t('defend'), 'defend'), ...data.players.map(p => new Option(this.name(p.id), String(p.id))))
+    select('heat-who').value = String(this.board.heat.who)
+    el('provenance').innerHTML = details(p)
+    this.lastRound = -1
+    this.invalidate()
+  }
+
+  invalidate() {
+    this.rosterKey = this.objectiveKey = ''
+    this.logDirty = true
   }
 
   private name(id?: number) {
-    return id === undefined ? 'Unknown' : this.players.get(id)?.label ?? 'Unknown'
+    const player = id && this.players.get(id)
+    return player ? playerLabel(player.label, this.board.replay.data.provenance.redacted) : t('unknown')
   }
 
   private description(e: ReplayEvent) {
-    const who = this.name(e.p)
+    const who = this.name(e.p), art = this.board.art
+    const weapon = e.weapon && art.weapon(e.weapon)
     if (e.kind === 'kill' || e.kind === 'damage') {
-      const hit = e.amount === undefined ? 'Hit' : e.amount + ' damage'
-      return [e.kind === 'damage' && hit, who + ' → ' + this.name(e.target), e.weapon, e.head && 'Headshot',
-        e.wallbang && 'Wallbang', e.lethal && 'Lethal'].filter(Boolean).join(' · ')
+      const hit = e.kind === 'damage' && e.amount !== undefined ? t('damageAmount', Math.round(e.amount)) : t(e.kind)
+      return join(hit, who + ' → ' + this.name(e.target), weapon, e.head && t('headshot'), e.wallbang && t('wallbang'), e.lethal && t('lethal'))
     }
-    if (e.kind === 'shot') {
-      return ['Shot', who, e.weapon, e.burst !== undefined && 'Burst ' + e.burst,
-        e.ammo !== undefined && e.ammo + ' ammo'].filter(Boolean).join(' · ')
-    }
-    if (e.kind === 'ability' && e.slot !== undefined) return 'Ability slot ' + e.slot + ' · ' + who
-    if (e.kind === 'plant') return 'Planted' + (e.site ? ' at ' + e.site : '') + (e.p ? ' · ' + this.name(e.p) : '')
-    if (e.kind === 'defusing' && e.active === false) return 'Defuse stopped'
-    if (e.outcome) return [label(e.kind), e.p ? this.name(e.p) : '', label(e.outcome)].filter(Boolean).join(' · ')
-    if (e.kind === 'ultimate') return 'Ultimate marker · ' + this.name(e.p)
-    if (e.kind === 'blind') return 'Blind · ' + this.name(e.target ?? e.p)
-    return label(e.kind) + (e.p ? ' · ' + this.name(e.p) : '')
+    if (e.kind === 'shot') return join(t('shot'), who, weapon, e.burst !== undefined && t('burst', e.burst), e.ammo !== undefined && t('ammo', e.ammo))
+    if (e.kind === 'defusing' && e.active === false) return t('defuseStop')
+    const skill = art.skill(e, this.players.get(e.p ?? 0)?.agent)
+    const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) : e.p ? who : e.effectAgent && art.agent(e.effectAgent)
+    const action = t(e.kind)
+    const ability = skill && skill.name + ' (' + slotKeys[skill.slot] + ')'
+    return join(skill?.name === action ? '' : action, ability, e.site && t('site', e.site), actor, e.outcome && outcomeName(e.outcome))
   }
 
-  filter(mode: string, index: number) {
+  private eventImage(e: ReplayEvent) {
+    const { art } = this.board
+    if (e.weapon) return image(art.weapons.get(e.weapon), 'weapon', art.weapon(e.weapon))
+    if (objective.has(e.kind)) return image(art.spike, 'spike', t('objective'))
+    const skill = art.skill(e, this.players.get(e.p ?? 0)?.agent)
+    if (skill) return image(skill.image, 'skill', skill.name)
+    return ''
+  }
+
+  filter(mode: string, index: number, keepScroll = false) {
+    const scroll = keepScroll ? el('log').scrollTop : 0
     this.logFilter = mode
     this.logIndex = index
+    this.logDirty = false
     const { replay } = this.board, round = replay.data.rounds[index]
-    const events = replay.events[index]
     document.querySelectorAll<HTMLElement>('[data-filter]').forEach(b => active(b, b.dataset.filter === mode))
     this.logTimes = []
-    const option = (t: number, description: string, ico: Icon, who: Side = 'unknown', base = round.start) => {
-      this.logTimes.push({ t })
-      const exact = mode === 'combat' ? '.' + String((t - base) % 1000).padStart(3, '0') : ''
-      return `<button class="log-row ${who}" data-time="${t}"><time>${timeText(t - base)}${exact}</time>${svg(ico, 14)}${esc(description)}</button>`
+    const option = (time: number, description: string, icon: string, who: Side, base = round.start) => {
+      this.logTimes.push({ t: time })
+      const exact = mode === 'combat' ? '.' + String((time - base) % 1000).padStart(3, '0') : ''
+      return `<button class="log-row ${who}" data-time="${time}" title="${t('jumpEvent')}">
+        <time>${timeText(time - base)}${exact}</time><span class="event-icon">${icon}</span><span>${esc(description)}</span></button>`
     }
     select('event-round').value = String(index)
     el('log').innerHTML = (mode === 'rounds' ? replay.data.rounds.map(r =>
-      option(r.start, `Round ${r.number} · ${r.result ? label(r.result) : 'Result unavailable'}`, outcome(r), side(r.winner, r), 0)) :
-      events.filter(e => {
+      option(r.start, roundCaption(r), '', side(r.winner, r), 0)) :
+      replay.events[index].filter(e => {
         if (mode === 'kill') return e.kind === 'kill'
         if (mode === 'combat') return e.kind === 'damage' || e.kind === 'shot'
         if (mode === 'spike') return objective.has(e.kind)
-        if (mode === 'utility') return utility.has(e.kind) || e.kind === 'ability' || e.kind === 'ultimate'
+        // Individual patch writes update the geometry of an existing effect.
+        if (mode === 'utility') return (e.kind !== 'patch' && utility.has(e.kind)) || e.kind === 'ability' || e.kind === 'ultimate'
         return !['fuse', 'progress', 'shot', 'damage', 'patch'].includes(e.kind)
-      }).map(e => option(e.t, this.description(e), iconFor(e), side(this.players.get(e.p ?? 0)?.team, round)))).join('') ||
-      '<div class="empty">No matching events recorded.</div>'
+      }).map(e => option(e.t, this.description(e), this.eventImage(e), side(this.players.get(e.p ?? 0)?.team, round)))).join('') ||
+      '<div class="empty">' + t('noEvents') + '</div>'
     this.logNodes = Array.from(el('log').querySelectorAll<HTMLButtonElement>('[data-time]'))
     this.nearLog = -1
-    el('log').scrollTop = 0
+    el('log').scrollTop = scroll
   }
 
   private log(frame: Frame) {
     if (el('events-panel').hidden || el('inspector').hidden) return
-    if (this.logIndex < 0) this.filter(this.logFilter, frame.index)
+    if (this.logDirty) this.filter(this.logFilter, this.logIndex, true)
     const index = upperBound(this.logTimes, frame.t) - 1
     if (this.nearLog === index) return
     const first = Math.max(0, Math.min(this.nearLog, index))
@@ -167,38 +148,58 @@ export class Hud {
 
   private playerCard(player: PlayerFrame) {
     const { art, follow } = this.board
-    const { label, id, hp, weapon, armor, armorType, ult, credits } = player
-    const dead = player.deadAt !== undefined
-    const role = player.role || (player.agent && art.roles.get(player.agent)) || undefined
-    const image = player.agent && art.portraits.get(player.agent)
-    const agent = player.agent && art.names.get(player.agent) || player.agent || '—'
+    const { id, hp, weapon, armor, armorType, ult, credits } = player
+    const label = this.name(id), dead = player.deadAt !== undefined, selected = follow === id
+    const key = player.agent ?? ''
+    const role = art.roles.get(key) ?? (player.role && labelFor('roles', player.role, language))
+    const agent = key ? art.agent(key) : '—'
+    const portrait = image(art.portraits.get(key), 'portrait', agent)
     const hotkey = this.hotkeys.indexOf(id)
-    const gun = weapon && art.weapons.get(weapon)
-    const gunIcon = gun ? `<img class="weapon-image" src="${esc(gun.src)}" alt="">` : ''
-    return `<button data-player="${id}" class="player${dead ? ' dead' : ''}${follow === id ? ' selected' : ''}"
-      aria-pressed="${follow === id}" title="Follow ${esc(label)} · ${esc(agent)} · ${esc(role ?? 'Unknown role')} · ${esc(weapon ?? 'Weapon unavailable')}">
-      <span class="badge">${image ? `<img src="${esc(image.src)}" alt="">` : svg(dead ? 'kill' : roleIcon(role), 21)}
-        ${hotkey >= 0 && hotkey < 10 ? `<b>${(hotkey + 1) % 10}</b>` : ''}</span>
-      <span class="player-body">
-        <span class="player-top"><strong>${esc(label)}</strong><span>${esc(agent)}</span>
-          ${player.carrier ? '<i class="carry">' + svg('spike', 14) + '</i>' : ''}
-          ${player.blind ? '<i class="flash">' + svg('burst', 12) + '</i>' : ''}
-          <small>${player.kills}/${player.deaths}/${player.assists ?? '–'}</small></span>
-        <span class="player-line">${gunIcon}<span class="gun-name">${esc(dead ? 'Eliminated' : weapon ?? '—')}</span>
-          <span class="credits">¤ ${credits?.toLocaleString('en-US') ?? '–'}</span></span>
-        <span class="vitals"><span class="hp"><i style="width:${dead ? 0 : clamp(hp ?? 0, 0, 100)}%"></i></span>
-          <b>${dead ? '×' : hp === undefined ? '–' : Math.ceil(hp)}</b>
-          <span class="armor" title="${armorType ?? 'Unknown'} armor">${svg('shield', 11)}${dead ? '–' : armor == null ?
-            armorType?.[0] ?? '–' : Math.ceil(armor)}</span>
-          <span class="ult">◆ ${ult ?? '–'}</span></span>
+    const gun = weapon ? art.weapon(weapon) : t('noWeapon')
+    const shield = armorType ? art.armor(armorType) : t('armor')
+    const ultimate = art.abilities.get(key)?.get('Ultimate')
+    const status = player.ultimateActive ? t('ultActive') : player.ultReady ? t('ultReady') : ''
+    const ultHint = join(ultimate?.name, t('ult') + ' ' + (ult ?? '–'), status)
+    const hint = join(selected ? t('unfollow') : t('followHint', label), agent, role, gun, player.blind && t('blind'), player.carrier && t('carried'))
+    // Keep the button itself alive while playback updates the values under a pointer or keyboard focus.
+    let card = this.cards.get(id)
+    if (!card) {
+      card = { node: document.createElement('button'), html: '' }
+      card.node.dataset.player = String(id)
+      this.cards.set(id, card)
+    }
+    card.node.className = 'player' + (dead ? ' dead' : '') + (selected ? ' selected' : '')
+    card.node.setAttribute('aria-pressed', String(selected))
+    card.node.title = hint
+    const html = `<span class="badge">${portrait || esc((key ? agent : label).slice(0, 2))}
+        ${hotkey >= 0 && hotkey < 10 ? '<b>' + (hotkey + 1) % 10 + '</b>' : ''}</span>
+      <span class="player-top"><strong>${esc(label)}</strong>
+        <span class="agent">${image(art.roleIcons.get(key), 'role', role ?? '')}${esc(agent)}</span>
       </span>
-    </button>`
+      <span class="ult${status ? ' charged' : ''}${player.ultimateActive ? ' running' : ''}" title="${esc(ultHint)}">
+        ${image(ultimate?.image, 'ult', ultimate?.name ?? '') || 'X'}<b>${ult ?? '–'}</b></span>
+      <span class="player-line">
+        ${weapon ? image(art.weapons.get(weapon), 'weapon', gun) : ''}<span class="gun-name" title="${esc(gun)}">${esc(weapon ? gun : '–')}</span>
+        ${player.carrier ? image(art.spike, 'spike', t('carried')) : ''}
+        <span class="credits" title="${t('credits')}">₡ ${credits === undefined ? '–' : number(credits)}</span>
+      </span>
+      <span class="vitals">
+        <span class="hp${(hp ?? 100) < 40 ? ' low' : ''}" title="${t('hp')}"><i style="width:${dead ? 0 : clamp(hp ?? 0, 0, 100)}%"></i></span>
+        <b title="${t('hp')}">${dead ? t('eliminated') : hp === undefined ? '–' : Math.ceil(hp)}</b>
+        <span class="armor" title="${esc(join(shield, armor == null && t('noArmorBalance')))}">
+          ${armorType ? image(art.gear.get(armorType), 'gear', shield) || esc(shield) : ''}
+          ${dead || armor == null ? '–' : Math.ceil(armor)}
+        </span>
+        <span class="kda" title="${t('kda')}"><small>K/D/A</small> ${player.kills}/${player.deaths}/${player.assists ?? '–'}</span>
+      </span>`
+    if (card.html !== html) card.node.innerHTML = card.html = html
+    return card.node
   }
 
-  invalidate() { this.rosterKey = '' }
   private rosters(frame: Frame) {
     const key = [this.board.follow, frame.index, ...frame.players.flatMap(p =>
-      [p.hp, p.armor, p.armorType, p.credits, p.ult, p.weapon, p.kills, p.deaths, p.assists, p.deadAt, p.carrier, p.blind])].join(',')
+      [p.hp, p.armor, p.armorType, p.credits, p.ult, p.ultReady, p.ultimateActive, p.weapon, p.kills, p.deaths,
+        p.assists, p.deadAt, p.carrier, p.blind]), ...frame.feed.map(e => e.t)].join(',')
     if (key === this.rosterKey) return
     this.rosterKey = key
     const sets: PlayerFrame[][] = [[], []]
@@ -211,84 +212,103 @@ export class Hud {
     }
     this.hotkeys = sets.flat().map(p => p.id)
     for (const [index, key] of ['attack', 'defend'].entries()) {
-      const list = sets[index], label = index ? 'Defenders' : 'Attackers'
-      setText(key + '-title', known ? label : list.every(p => p.team) ? (index ? 'Blue' : 'Red') : 'Actors')
-      setText(key + '-alive', actors ? list.length + ' tracks' : list.filter(p => p.deadAt === undefined).length + '/' + list.length)
-      el(key + '-players').innerHTML = list.map(p => this.playerCard(p)).join('')
+      const list = sets[index]
+      setText(key + '-title', known ? t(index ? 'defenders' : 'attackers') :
+        list.every(p => p.team) ? t(index ? 'Blue' : 'Red') : t('tracks'))
+      setText(key + '-alive', actors ? t('activeTracks', list.length) :
+        t('alive', list.filter(p => p.deadAt === undefined).length, list.length))
+      const players = el(key + '-players')
+      const cards = list.map(p => this.playerCard(p))
+      if (players.children.length !== cards.length || cards.some((node, i) => players.children[i] !== node)) {
+        players.replaceChildren(...cards)
+      }
     }
     const name = (id?: number) => `<span class="${side(this.players.get(id ?? 0)?.team, frame.round)}">${esc(this.name(id))}</span>`
-    el('feed').innerHTML = frame.feed.map(e => {
-      const icon = e.weapon && this.board.art.weapons.get(e.weapon)
-      return `<button class="feed-item" data-time="${e.t}" title="${esc(this.description(e))}">
+    const feed = frame.feed.map(e => {
+      const title = esc(join(t('seekKill'), this.description(e)))
+      return `<button class="feed-item" data-time="${e.t}" title="${title}" aria-label="${title}">
         <time>${timeText(e.t - frame.round.start)}</time>${name(e.p)}
-        ${icon ? `<img src="${esc(icon.src)}" alt="${esc(e.weapon)}">` : svg('gun', 19)}${name(e.target)}</button>`
-    }).join('') || '<div class="empty">No eliminations yet</div>'
+        <span class="kill-weapon">${this.eventImage(e) || '→'}${e.head ? '<b title="' + t('headshot') + '">HS</b>' : ''}</span>
+        ${name(e.target)}</button>`
+    }).join('') || '<div class="empty">' + t('noKills') + '</div>'
+    if (this.feedHTML !== feed) el('feed').innerHTML = this.feedHTML = feed
     const follow = frame.players.find(p => p.id === this.board.follow)
     el('following').hidden = !follow
-    if (follow) el('following').innerHTML = svg('follow', 14) + esc(follow.label) + svg('close', 12)
+    if (follow) el('following').innerHTML = svg('follow', 15) + '<span>' + esc(t('following', this.name(follow.id))) + '</span>' +
+      '<strong>' + t('release') + '</strong>' + svg('close', 14)
   }
 
-  private objectiveKey = ''
   private objective(frame: Frame) {
     const s = frame.spike
-    const heading = !s ? 'Spike' : s.status === 'planting' ? 'Plant in progress' :
-      s.status === 'defusing' ? 'Defuse in progress' : 'Spike ' + s.status
-    const detail = s?.carrier ? this.name(s.carrier) : s?.site ? 'Site ' + s.site : ''
+    const heading = !s ? t('noSpike') : t(s.status)
+    const detail = s?.carrier ? this.name(s.carrier) : s?.site ? t('site', s.site) : ''
     const counting = frame.phase === 'POST-PLANT' && (s?.status === 'planted' || s?.status === 'defusing')
-    const note = !s ? 'No ownership reported' : counting && s.seconds !== undefined ?
-      [detail, (frame.clock / 1000).toFixed(1) + 's remaining'].filter(Boolean).join(' · ') : detail
-    const actor = s?.defuser ? 'Defuser · ' + this.name(s.defuser) : s?.planter ? 'Planter · ' + this.name(s.planter) : ''
-    const key = [heading, note, actor].join()
-    if (key === this.objectiveKey) return
-    this.objectiveKey = key
-    const meter = counting && s.duration ? `<div class="fuse"><i style="width:${clamp(frame.clock / (s.duration * 10), 0, 100)}%"></i></div>` : ''
-    el('objective').innerHTML = `<strong>${svg('spike', 17)}${esc(heading)}</strong><span>${esc(note)}</span>
-      ${meter}${actor ? '<span class="operator">' + esc(actor) + '</span>' : ''}`
+    const note = counting && s.seconds !== undefined ? join(detail, t('remaining', (frame.clock / 1000).toFixed(1))) : detail
+    const actor = s?.defuser ? t(s.status === 'defusing' ? 'defuserActive' : 'defuser', this.name(s.defuser)) :
+      s?.planter ? t('planter', this.name(s.planter)) : ''
+    const duration = counting ? s.duration : undefined
+    const key = [heading, Boolean(note), actor, duration].join()
+    if (key !== this.objectiveKey) {
+      this.objectiveKey = key
+      const emblem = image(this.board.art.spike, 'spike', t('objective'))
+      el('objective').innerHTML = `<strong>${emblem}${esc(heading)}</strong>${note ? '<span id="objective-note"></span>' : ''}
+        ${duration ? '<div class="fuse"><i id="fuse-meter"></i></div>' : ''}${actor ? '<span class="operator">' + esc(actor) + '</span>' : ''}`
+    }
+    if (note) setText('objective-note', note)
+    if (duration) el('fuse-meter').style.width = clamp(frame.clock / (duration * 10), 0, 100) + '%'
+  }
+
+  revealRound() {
+    const strip = el('strip')
+    if (strip.scrollWidth <= strip.clientWidth) return
+    strip.querySelector('.current')?.scrollIntoView({ block: 'nearest', inline: 'center' })
   }
 
   update(frame: Frame) {
     const { round: r, index, score, phase } = frame
     if (index !== this.lastRound) {
+      if (this.lastRound >= 0 || this.logIndex < 0) this.logIndex = index
       this.lastRound = index
-      this.events = this.board.replay.events[index]
-      this.markerEvents = this.events.filter(e => ['kill', 'plant', 'defuse', 'explode'].includes(e.kind))
-      this.filter(this.logFilter, index)
+      this.markerEvents = this.board.replay.events[index].filter(e => ['kill', 'plant', 'defuse', 'explode', 'ultimate'].includes(e.kind))
+      this.logDirty = true
       input('seek').min = String(r.start)
       input('seek').max = String(r.end)
       setText('round-number', 'R' + r.number)
       setText('total', timeText(r.end - r.start))
-      const jumps = this.board.replay.data.rounds.slice(0, index + 1)
-        .filter((r, i, arr) => i && r.attack && arr[i - 1].attack && r.attack !== arr[i - 1].attack).length
-      setText('half', index >= 24 ? 'OVERTIME' : !r.attack ? 'REPLAY' : jumps > 0 ? '2ND HALF' : '1ST HALF')
       for (const node of document.querySelectorAll<HTMLElement>('[data-round]')) {
         const current = Number(node.dataset.round) === index
         node.classList.toggle('current', current)
         node.setAttribute('aria-current', String(current))
-        if (current && el('strip').scrollWidth > el('strip').clientWidth) node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       }
+      this.revealRound()
     }
     setText('attack-score', r.attack ? String(score[r.attack]).padStart(2, '0') : '–')
     setText('defend-score', r.attack ? String(score[r.attack === 'Red' ? 'Blue' : 'Red']).padStart(2, '0') : '–')
-    setText('phase', phase)
+    setText('phase', phaseName(phase))
     setText('clock', timeText(frame.clock))
     el('clock').parentElement!.classList.toggle('post', phase === 'POST-PLANT')
     setText('elapsed', timeText(frame.t - r.start))
     input('seek').value = String(frame.t)
+    input('seek').setAttribute('aria-valuetext', join(t('round', r.number), timeText(frame.t - r.start)))
     const { camera, art, layers } = this.board
-    setText('map-name', art.mapName ?? this.board.replay.data.map.name)
-    const map = layers.image && (this.board.custom ? 'Local map' : art.map ? 'Minimap' : '')
-    setText('map-mode', (map || (layers.corridors ? 'Inferred terrain' : 'World view')) + (layers.heat ? ' · Heat' : ''))
+    const mapName = art.mapName ?? labelFor('maps', this.board.replay.data.map.name, language)
+    if (el('map-name').textContent !== mapName) {
+      setText('map-name', mapName)
+      document.title = mapName + ' · vrfview'
+    }
+    const map = layers.image && (this.board.custom ? t('local') : art.map ? t('minimap') : '')
+    setText('map-mode', map || t(layers.corridors ? 'inferred' : 'world'))
     el('heat-legend').hidden = !layers.heat
     if (layers.heat) {
       const { heat, heatCount } = this.board
-      const unit = heat.mode === 'positions' ? 'samples' : heat.mode
-      const scope = heat.all ? 'Match' : 'R' + r.number
-      const who = typeof heat.who === 'number' ? this.name(heat.who) : heat.who === 'all' ? '' : label(heat.who)
-      setText('heat-count', [who, scope, heatCount.toLocaleString('en-US') + ' ' + unit].filter(Boolean).join(' · '))
+      const count = t(heat.mode === 'positions' ? 'samples' : heat.mode === 'kills' ? 'killCount' : 'deathCount', number(heatCount))
+      const scope = heat.all ? t('match') : 'R' + r.number
+      const who = typeof heat.who === 'number' ? this.name(heat.who) : heat.who === 'all' ? '' : t(heat.who)
+      setText('heat-count', join(who, scope, count))
     }
     if (this.scale !== camera.scale) {
       this.scale = camera.scale
-      const length = [100, 200, 500, 1000, 2000, 5000, 10000].find(n => camera.scale * n >= 38) ?? 10000
+      const length = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000].find(n => camera.scale * n >= 38) ?? 10000
       const bar = el('scale')
       bar.querySelector('span')!.style.width = (length * camera.scale).toFixed(1) + 'px'
       bar.querySelector('b')!.textContent = length / 100 + ' m'
@@ -332,8 +352,11 @@ export class Hud {
         ctx.fillRect(-1, -10, 2, 15)
         ctx.beginPath(); ctx.arc(0, -10, 2.5, 0, Math.PI * 2); ctx.fill()
       } else {
-        ctx.rotate(Math.PI / 4)
-        ctx.fillStyle = e.kind === 'defuse' ? palette.defend : '#ffda78'; ctx.fillRect(-5, -5, 10, 10)
+        const art = this.board.art
+        const icon = e.kind === 'ultimate' ? art.skill(e, this.players.get(e.p ?? 0)?.agent)?.image : art.spike
+        ctx.fillStyle = e.kind === 'defuse' ? palette.defend : e.kind === 'ultimate' ? '#c1aeff' : '#ffda78'
+        ctx.fillRect(-1, -5, 2, 13)
+        if (icon) ctx.drawImage(icon, -6, 6, 12, 12)
       }
       ctx.restore()
     }
@@ -353,6 +376,7 @@ export class Hud {
     const tip = el('tip')
     tip.hidden = false
     tip.textContent = timeText((event?.t ?? t) - frame.round.start) + (event ? ' · ' + this.description(event) : '')
-    tip.style.left = clamp(x, tip.offsetWidth / 2, rect.width - tip.offsetWidth / 2) + 'px'
+    tip.style.left = clamp(x, tip.offsetWidth / 2 + 8 - rect.left,
+      innerWidth - rect.left - tip.offsetWidth / 2 - 8) + 'px'
   }
 }
