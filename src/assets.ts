@@ -108,7 +108,7 @@ export function trimCatalog(result: unknown): AssetRecord[] {
 }
 
 /** Locale is in each catalogue URL. Identical, language-neutral PNGs share a cache entry. */
-async function request(url: string, signal: AbortSignal): Promise<Response> {
+async function request<T>(url: string, signal: AbortSignal, decode: (response: Response) => Promise<T>): Promise<T> {
   let cache: Cache | undefined, hit: Response | undefined
   try {
     cache = await globalThis.caches?.open(cacheName)
@@ -116,7 +116,13 @@ async function request(url: string, signal: AbortSignal): Promise<Response> {
   } catch { /* Private browsing and insecure origins may have no Cache Storage. */ }
   signal.throwIfAborted()
   const age = Date.now() - Number(hit?.headers.get('x-vrfview-cached-at'))
-  if (hit && (globalThis.navigator?.onLine === false || age >= 0 && age < maxAge)) return hit
+  if (hit && (globalThis.navigator?.onLine === false || age >= 0 && age < maxAge)) {
+    try { return await decode(hit) } catch {
+      hit = undefined
+      try { await cache?.delete(url) } catch { /* A successful fetch can replace it. */ }
+    }
+    signal.throwIfAborted()
+  }
   if (globalThis.navigator?.onLine === false) throw new Error('No cached imagery')
   try {
     const response = await fetch(url, {
@@ -129,10 +135,12 @@ async function request(url: string, signal: AbortSignal): Promise<Response> {
     const result = url.endsWith('.png') ? new Response(await response.blob(), { headers }) :
       Response.json({ data: trimCatalog(await response.json()) }, { headers })
     signal.throwIfAborted()
-    if (cache) void cache.put(url, result.clone()).catch(() => {})
-    return result
+    // Never replace a working image with a truncated response, even for HTTP 200.
+    const decoded = await decode(cache ? result.clone() : result)
+    if (cache && !signal.aborted) void cache.put(url, result).catch(() => {})
+    return decoded
   } catch (error) {
-    if (hit && !signal.aborted) return hit
+    if (hit && !signal.aborted) return decode(hit)
     throw error
   }
 }
@@ -140,8 +148,7 @@ async function request(url: string, signal: AbortSignal): Promise<Response> {
 export async function catalog(kind: keyof Catalog, signal: AbortSignal, lang: Language = language) {
   const url = new URL(BASE + paths[kind])
   url.searchParams.set('language', locales[lang])
-  const response = await request(url.href, signal)
-  return trimCatalog(await response.json())
+  return request(url.href, signal, async response => trimCatalog(await response.json()))
 }
 
 export async function decodeImage(blob: Blob) {
@@ -208,8 +215,7 @@ export class Art {
 
   private async image(url: string) {
     const signal = this.controller.signal
-    const response = await request(url, signal)
-    const image = await decodeImage(await response.blob())
+    const image = await request(url, signal, async response => decodeImage(await response.blob()))
     if (signal.aborted) { release(image); return }
     this.decoded.add(image)
     return image

@@ -111,8 +111,16 @@ test('art decodes once per URL, updates a paused board, and refreshes expired me
   replace('caches', { open: async () => ({
     match: async key => entries.get(key)?.clone(),
     put: async (key, value) => entries.set(key, value),
+    delete: async key => entries.delete(key),
   }) })
-  replace('Image', class { async decode() {} })
+  let rejectNextDecode = false
+  replace('Image', class {
+    async decode() {
+      if (!rejectNextDecode) return
+      rejectNextDecode = false
+      throw new Error('Unreadable image')
+    }
+  })
   const records = { maps: [map], agents: [agent], gear, weapons: [rifle], gamemodes: [mode] }
   t.mock.method(globalThis, 'fetch', async address => {
     requests.push(address)
@@ -146,9 +154,22 @@ test('art decodes once per URL, updates a paused board, and refreshes expired me
   requests.length = 0
   await run()
   assert.equal(requests.length, 0)
+  // A bad cache entry is evicted and fetched again. Only that PNG needs a request.
+  rejectNextDecode = true
+  await run()
+  assert.equal(requests.length, 1)
+  assert.ok(requests[0].endsWith('.png'))
+  requests.length = 0
   const now = Date.now()
   t.mock.method(Date, 'now', () => now + maxAge + 1)
   await run()
   assert.ok(requests.includes(rifle.killStreamIcon))
   assert.ok(requests.some(u => u.endsWith('/maps?language=ko-KR')))
+  const prior = new Map(entries)
+  Date.now.mock.mockImplementation(() => now + maxAge * 2 + 2)
+  rejectNextDecode = true
+  await run()
+  const retained = [...entries.keys()].filter(key => entries.get(key) === prior.get(key))
+  assert.equal(retained.length, 1)
+  assert.ok(retained[0].endsWith('.png'))
 })
