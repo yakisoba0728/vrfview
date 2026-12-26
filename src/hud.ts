@@ -231,7 +231,11 @@ export class Hud {
         <span class="kill-weapon">${this.eventImage(e) || '→'}${e.head ? '<b title="' + t('headshot') + '">HS</b>' : ''}</span>
         ${name(e.target)}</button>`
     }).join('') || '<div class="empty">' + t('noKills') + '</div>'
-    if (this.feedHTML !== feed) el('feed').innerHTML = this.feedHTML = feed
+    if (this.feedHTML !== feed) {
+      const list = el('feed')
+      list.innerHTML = this.feedHTML = feed
+      list.scrollTop = 0
+    }
     const follow = frame.players.find(p => p.id === this.board.follow)
     el('following').hidden = !follow
     if (follow) el('following').innerHTML = svg('follow', 15) + '<span>' + esc(t('following', this.name(follow.id))) + '</span>' +

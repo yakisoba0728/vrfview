@@ -149,6 +149,11 @@ export function layoutIssues() {
     if (el.scrollHeight > el.clientHeight + 1) issues.add('clipped roster or objective')
   }
   const rect = s => document.querySelector(s).getBoundingClientRect()
+  const feed = rect('#feed')
+  for (const item of document.querySelectorAll('.feed-item')) {
+    const { top, bottom } = item.getBoundingClientRect()
+    if ([feed.top, feed.bottom].some(y => top < y - 1 && bottom > y + 1)) issues.add('partially visible kill')
+  }
   const score = rect('.scoreboard'), actions = rect('.actions')
   if (score.top < actions.bottom && actions.top < score.bottom &&
       (score.right > actions.left || score.left < rect('.identity').right)) issues.add('scoreboard overlap')

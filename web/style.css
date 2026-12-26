@@ -182,9 +182,13 @@ html[lang="ko"] #language [lang="ko"], html[lang="en"] #language [lang="en"] { c
 .player.dead .weapon-image { opacity: .58; }
 .player.dead.selected { border-color: var(--team); }
 /* Objective and feed */
-.team-bottom { display: flex; flex-direction: column; min-height: 0; height: clamp(148px, 18.3vh, 204px); flex: none; margin-top: 10px; }
+.team-bottom {
+  --label-height: 34px; --kill-height: 29px; --visible-kills: 5;
+  display: flex; flex-direction: column; min-height: 0; flex: none; margin-top: 10px;
+  height: calc(var(--label-height) + var(--kill-height) * var(--visible-kills));
+}
 .section-label, .section-label small { display: flex; align-items: center; justify-content: space-between; }
-.section-label { min-height: 34px; padding: 0 3px; font-size: 13px; font-weight: 700; }
+.section-label { min-height: var(--label-height); padding: 0 3px; font-size: 13px; font-weight: 700; }
 .section-label small { color: var(--muted); gap: 2px; font-size: 11px; font-weight: 500; }
 .section-label svg { width: 14px; }
 #objective {
@@ -197,10 +201,11 @@ html[lang="ko"] #language [lang="ko"], html[lang="en"] #language [lang="en"] { c
 #objective .operator { font-size: 12px; color: var(--muted); }
 .fuse { width: 100%; flex: none; height: 5px; background: #3e3a32; border-radius: 4px; }
 .fuse i { background: var(--gold); }
-#feed { overflow-y: auto; min-height: 0; }
+#feed { overflow-y: auto; min-height: 0; scroll-snap-type: y mandatory; }
 .feed-item {
   display: grid; width: 100%; gap: 5px; grid-template-columns: 30px minmax(0, 1fr) auto minmax(0, 1fr);
-  text-align: center; min-height: 29px; padding: 3px 4px; border-radius: 5px; font-size: 12px;
+  min-height: var(--kill-height); scroll-snap-align: start;
+  text-align: center; padding: 3px 4px; border-radius: 5px; font-size: 12px;
 }
 .feed-item time { text-align: left; color: var(--subtle); font-size: 11px; font-weight: 500; }
 .feed-item > span { color: var(--team, var(--muted)); overflow: hidden; text-overflow: ellipsis; }
@@ -367,6 +372,9 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 .camera-guide { border-top: 1px solid var(--line); padding: 14px 22px; }
 
 /* Keep all ten players, the Spike and the feed in view on laptop screens. */
+@media (max-height: 899px) {
+  .team-bottom { --kill-height: 26px; }
+}
 @media (max-height: 844px) {
   :root { --header: 62px; --rounds: 46px; --footer: 64px; }
   .team { padding-bottom: 8px; }
@@ -375,14 +383,14 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
   .player { padding: 4px 9px; gap: 1px 8px; grid-template-columns: 39px minmax(0, 1fr) auto; }
   .badge { width: 39px; height: 39px; }
   .vitals { margin-top: 2px; }
-  .team-bottom { height: clamp(114px, 16vh, 134px); margin-top: 5px; }
-  .section-label { min-height: 28px; padding-block: 2px; }
+  .team-bottom { --label-height: 28px; --kill-height: 25px; --visible-kills: 4; margin-top: 5px; }
+  .section-label { padding-block: 2px; }
   #objective { gap: 4px; padding: 6px 10px; }
-  #feed button { min-height: 26px; }
 }
 @media (max-height: 700px) {
   :root { --header: 54px; --rounds: 40px; --footer: 58px; }
   .team-title { min-height: 32px; }
+  .team-bottom { --kill-height: 27px; --visible-kills: 3; }
   .player { padding-block: 2px; }
   .players { grid-auto-rows: minmax(62px, 1fr); }
   .vitals { margin-top: 0; }
@@ -453,7 +461,7 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
   .team { padding-bottom: 14px; }
   .team-title { min-height: 40px; }
   .players { grid-auto-rows: 80px; gap: 5px; flex: none; }
-  .team-bottom { height: 152px; }
+  .team-bottom { height: auto; }
   .player { padding: 6px 10px; column-gap: 9px; grid-template-columns: 40px minmax(0, 1fr) auto; }
   .badge { width: 40px; height: 40px; }
   .vitals { margin-top: 3px; }
@@ -489,7 +497,7 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
   #heat-legend { left: 5px; }
   #heat-legend:has(~ #following:not([hidden])) { top: 49px; }
   .team { padding-inline: 14px; }
-  .team-bottom { height: auto; min-height: 86px; }
+  .team-bottom { min-height: 86px; }
   .team .players { grid-auto-rows: 83px; }
   footer { grid-template-columns: 1fr; }
   .track-wrap { grid-row: 1; padding-inline: 6px; font-size: 12px; }
