@@ -210,7 +210,7 @@ export class Terrain {
   }
 
   draw(ctx: CanvasRenderingContext2D, camera: Camera, image: ImageLayer | undefined,
-       grid: boolean, corridors: boolean, markers: boolean) {
+       grid: boolean, corridors: boolean) {
     const { matrix, scale, width, height } = camera
     if (grid) drawGrid(ctx, camera)
     else { ctx.fillStyle = '#0b1118'; ctx.fillRect(0, 0, width, height) }
@@ -225,7 +225,6 @@ export class Terrain {
       ctx.restore()
     }
     ctx.restore()
-    if (markers) this.annotations(ctx, matrix, scale)
   }
 
   private floor(ctx: CanvasRenderingContext2D, scale: number) {
@@ -270,7 +269,7 @@ export class Terrain {
     ctx.stroke(rim)
   }
 
-  private annotations(ctx: CanvasRenderingContext2D, matrix: Matrix, scale: number) {
+  annotations(ctx: CanvasRenderingContext2D, matrix: Matrix, scale: number) {
     ctx.save()
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'

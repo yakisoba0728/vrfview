@@ -205,8 +205,8 @@ try {
   writeFileSync(image, '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420"><path fill="#316794" d="M0 0h640v420H0z"/><circle cx="125" cy="92" r="38" fill="pink"/></svg>')
   await file('#image-file', [image])
   await check('document.getElementById("map-mode").textContent.includes("Local")')
-  const custom = await pixels()
   await click('.dock [data-panel="map"]')
+  const custom = await pixels()
   await click('#start-cal')
   for (const selector of ['#board', '#cal-image']) {
     const q = await rect(selector)
@@ -220,13 +220,29 @@ try {
   await until(() => existsSync(saved), 'calibration JSON download')
   assert.ok(JSON.parse(readFileSync(saved)).affine.every(Number.isFinite))
   const calibrated = await pixels()
+  await js(`{const c=document.getElementById('board');window.calibratedPixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;true}`)
   await click('#image-rotate')
   await click('#image-y')
   assert.notEqual((await pixels()).digest, calibrated.digest)
   await file('#cal-file', [saved])
   await check('document.getElementById("toast").textContent.includes("Calibration applied")')
   await tick()
-  assert.equal((await pixels()).digest, calibrated.digest)
+  const restored = await js(`(async()=>{
+    const c=document.getElementById('board')
+    const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+    let changed=0,delta=0
+    for(let i=0;i<data.length;i++) {
+      const difference=Math.abs(window.calibratedPixels[i]-data[i])
+      if (difference) changed++
+      delta+=difference
+    }
+    delete window.calibratedPixels
+    const {restoreMap}=await import('/assets.js')
+    return {changed,mean:delta/data.length,transform:(await restoreMap("Foundry")).transform}
+  })()`)
+  assert.deepEqual(restored.transform, JSON.parse(readFileSync(saved)).affine)
+  // SVG rasterization can vary slightly between repaints on different Chrome versions.
+  assert.ok(restored.mean < 0.05, 'Calibration pixel mismatch ' + JSON.stringify(restored))
   await click('#close')
   await send('Page.reload')
   await check('document.getElementById("map-mode")?.textContent.includes("Local")')

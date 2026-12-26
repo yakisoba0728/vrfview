@@ -252,6 +252,13 @@ export class Hud {
     setText('map-name', art.mapName ?? this.board.replay.data.map.name)
     const map = layers.image && (this.board.custom ? 'Local map' : art.map ? 'Minimap' : '')
     setText('map-mode', (map || (layers.corridors ? 'Inferred terrain' : 'World view')) + (layers.heat ? ' · Heat' : ''))
+    el('heat-legend').hidden = !layers.heat
+    if (layers.heat) {
+      const { heat, heatCount } = this.board
+      const unit = heat.mode === 'positions' ? 'samples' : heat.mode
+      const scope = heat.all ? 'Match' : 'R' + r.number
+      setText('heat-count', scope + ' · ' + heatCount.toLocaleString('en-US') + ' ' + unit)
+    }
     const length = [100, 200, 500, 1000, 2000, 5000, 10000].find(n => camera.scale * n >= 38) ?? 10000
     const bar = el('scale')
     bar.querySelector('span')!.style.width = (length * camera.scale).toFixed(1) + 'px'

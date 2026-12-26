@@ -6,6 +6,7 @@ import { boundsOf } from '../dist/geometry.js'
 import { boundaries, density, landmarks } from '../dist/terrain.js'
 import { validate, side } from '../dist/model.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from '../dist/demo.js'
+import { heatRaster } from '../dist/heat.js'
 
 const close = (a, b) => assert.ok(distance(a, b) < 1e-6, `${a} != ${b}`)
 const data = demo()
@@ -150,4 +151,16 @@ test('movement footprint yields closed corridors and robust spawns and plant sit
   assert.ok(outlines.length > 2)
   for (const outline of outlines) assert.deepEqual(outline.at(-1), outline[0])
   assert.deepEqual(landmarks(replay).map(m => m.label).sort(), ['A', 'B', 'C', 'attack', 'defend'])
+})
+
+test('heat uses a bounded, camera-independent raster with transparent empty bins', () => {
+  const bounds = { minX: 0, maxX: 9000, minY: 0, maxY: 1200 }
+  const blank = heatRaster([], bounds, 150)
+  assert.ok(blank.pixels.every(n => n === 0))
+  const grid = heatRaster([{ point: [1500, 600], count: 1 }, { point: [4500, 600], count: 100 }], bounds, 150)
+  const pixel = x => grid.pixels.slice(4 * (20 * grid.width + x), 4 * (20 * grid.width + x + 1))
+  assert.ok(pixel(50)[2] > pixel(50)[0])
+  assert.ok(pixel(150)[0] > pixel(150)[2])
+  assert.ok(pixel(150)[3] > pixel(50)[3])
+  assert.equal(pixel(230)[3], 0)
 })

@@ -85,6 +85,7 @@ export function twoPoint(a: Point, b: Point, pixelA: Point, pixelB: Point,
 }
 
 export function orientImage(m: Matrix, o: Orientation, w: number, h: number): Matrix {
+  if (!o.flipX && !o.flipY && o.rotation % 360 === 0) return m
   const fromCenter = compose(translation(0.5, 0.5), scaling(1 / w, 1 / h))
   return compose(fromCenter, compose(inverse(orientation(o)), compose(inverse(fromCenter), m)))
 }

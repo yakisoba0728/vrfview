@@ -3,6 +3,7 @@ import type { ImageLayer } from './assets.js'
 import { Sketch } from './drawing.js'
 import { apply, boundsOf, Camera, clamp, distance, radians } from './geometry.js'
 import type { Matrix } from './geometry.js'
+import { heatRaster } from './heat.js'
 import { glyphs, roleIcon } from './glyphs.js'
 import type { Icon } from './glyphs.js'
 import { side, STRIDE } from './model.js'
@@ -98,7 +99,9 @@ export class Board {
   private redraw = true
   private previousIndex = -1
   private heatKey = ''
-  private bins: ReturnType<typeof heatmap> = []
+  private heatImage = document.createElement('canvas')
+  private heatCell = 1
+  heatCount = 0
   private lastMatrix = ''
   private pixelRatio = 1
   private ctx: Ctx
@@ -134,8 +137,9 @@ export class Board {
       const bg = this.background.getContext('2d', { alpha: false })!
       bg.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0)
       const image = layers.image ? this.custom ?? this.art.map : undefined
-      this.terrain.draw(bg, camera, image, layers.grid, layers.corridors, layers.markers)
+      this.terrain.draw(bg, camera, image, layers.grid, layers.corridors)
       if (layers.heat) this.paintHeat(bg, frame, matrix)
+      if (layers.markers) this.terrain.annotations(bg, matrix, camera.scale)
       this.redraw = false
       this.lastMatrix = key
       this.previousIndex = frame.index
@@ -191,26 +195,22 @@ export class Board {
   }
 
   private paintHeat(ctx: Ctx, frame: Frame, matrix: Matrix) {
-    const key = JSON.stringify([frame.index, this.heat])
+    const key = JSON.stringify([this.heat.all ? -1 : frame.index, this.heat])
+    const image = this.heatImage
+    const bounds = this.camera.bounds
     if (key !== this.heatKey) {
-      this.bins = heatmap(this.replay, frame.round, this.heat)
+      const bins = heatmap(this.replay, frame.round, this.heat)
+      this.heatCount = bins.reduce((n, bin) => n + bin.count, 0)
+      const { pixels, width, height, size } = heatRaster(bins, bounds, this.heat.mode === 'positions' ? 185 : 320)
+      image.width = width
+      image.height = height
+      this.heatCell = size
+      image.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0)
       this.heatKey = key
     }
-    const max = this.bins.reduce((n, b) => Math.max(n, b.count), 1)
-    const radius = clamp(this.camera.scale * (this.heat.mode === 'positions' ? 570 : 850), 15, 265)
     ctx.save()
-    ctx.globalCompositeOperation = 'screen'
-    for (const bin of this.bins) {
-      const [x, y] = apply(matrix, ...bin.point)
-      const intensity = Math.sqrt(bin.count / max)
-      const g = ctx.createRadialGradient(x, y, 0, x, y, radius)
-      g.addColorStop(0, intensity > 0.55 ? '#ff415b' : '#ffa333')
-      g.addColorStop(0.5, '#fb794264')
-      g.addColorStop(1, '#893bff00')
-      ctx.globalAlpha = intensity * 0.94
-      ctx.fillStyle = g
-      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
-    }
+    ctx.transform(...matrix)
+    ctx.drawImage(image, bounds.minX, bounds.minY, image.width * this.heatCell, image.height * this.heatCell)
     ctx.restore()
   }
 
