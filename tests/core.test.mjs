@@ -1,0 +1,220 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Camera, apply, calibration, compose, distance, inverse, twoPoint } from '../dist/geometry.js'
+import { Replay, angleDelta, interpolate, positionAt, sampleAfter, heatmap } from '../dist/playback.js'
+import { boundsOf } from '../dist/geometry.js'
+import { boundaries, density, landmarks } from '../dist/terrain.js'
+import { validate, side } from '../dist/model.js'
+import { demo, DEMO_ROUND, DEMO_TIME } from '../dist/demo.js'
+import { heatRaster } from '../dist/heat.js'
+
+const close = (a, b) => assert.ok(distance(a, b) < 1e-6, `${a} != ${b}`)
+const data = demo()
+const replay = new Replay(data)
+const initial = data.rounds[DEMO_ROUND]
+
+test('camera inverts all 16 orientations and preserves the world point under the cursor', () => {
+  const camera = new Camera({ minX: -1100, maxX: 2400, minY: -3300, maxY: 2100 })
+  camera.width = 1044; camera.height = 526
+  for (const rotation of [0, 90, 180, 270]) {
+    for (const flipX of [false, true]) for (const flipY of [false, true]) {
+      camera.reset()
+      camera.orientation = { rotation, flipX, flipY }
+      const screen = apply(camera.matrix, 343, 261)
+      close(camera.world(screen), [343, 261])
+      camera.zoomAt(screen, 1.9)
+      close(camera.world(screen), [343, 261])
+      camera.pan(15, -82)
+      close(apply(camera.matrix, 343, 261), [screen[0] + 15, screen[1] - 82])
+    }
+  }
+})
+
+test('world Y is minimap U, world X is V, with signed scale and offset', () => {
+  const m = calibration({ xMultiplier: 0.0001, yMultiplier: -0.0002, xScalarToAdd: 0.45, yScalarToAdd: 0.53 })
+  close(apply(m, 1000, -500), [0.4, 0.33])
+  close(apply(compose(inverse(m), m), 900, -500), [900, -500])
+  close(apply(calibration({ bounds: { minX: 0, minY: 0, maxX: 10, maxY: 20 } }), 10, 0), [0, 0])
+  assert.throws(() => calibration({ affine: [0, 0, 0, 0, 1, 1] }))
+})
+
+test('two point similarity retains anchors on a non-square image and supports mirroring', () => {
+  for (const mirrored of [false, true]) {
+    const m = twoPoint([-50, 220], [100, -200], [320, 200], [900, 800], 1280, 960, mirrored)
+    close(apply(m, -50, 220), [0.25, 200 / 960])
+    close(apply(m, 100, -200), [900 / 1280, 800 / 960])
+    assert.ok((m[0] * m[3] - m[1] * m[2] < 0) === mirrored)
+  }
+  assert.throws(() => twoPoint([1, 1], [1, 1], [0, 0], [90, 90], 100, 100))
+})
+
+test('binary search, yaw wrap, downward pitch, teleports and sparse intervals', () => {
+  const a = new Float64Array([1, 0, 0, 20, 350, 2, 101, 100, 200, 80, 10, 358, 2200, 3000, 0, 30, 1, 0])
+  assert.equal(angleDelta(359, 1), 2)
+  assert.equal(angleDelta(1, 359), -2)
+  assert.equal(sampleAfter(a, 0), 0)
+  assert.equal(sampleAfter(a, 101), 12)
+  assert.equal(interpolate(a, 0), undefined)
+  assert.deepEqual(interpolate(a, 51), { x: 50, y: 100, z: 50, yaw: 0, pitch: 0 })
+  assert.equal(interpolate(a, 1200).x, 100)
+  assert.equal(interpolate(a, 3000).x, 3000)
+})
+
+test('schema rejects duplicate identities, clocks, malformed geometry and non-finite tracks', () => {
+  assert.equal(validate(data), data)
+  assert.throws(() => validate({ ...data, format: 'other' }))
+  assert.throws(() => validate({ ...data, version: 0 }))
+  assert.throws(() => validate({ ...data, players: [data.players[0], data.players[0]] }))
+  assert.throws(() => validate({ ...data, rounds: [{ ...initial, number: 1, live: initial.end + 10 }] }))
+  for (const samples of [[1], [1, 0, 0, NaN, 0, 0], [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0]]) {
+    assert.throws(() => validate({ ...data, tracks: [{ p: 1, samples }] }))
+  }
+  for (const e of [{ t: 1, kind: 'wall', points: [[1, 2, 3]] }, { t: 1, kind: 'kill', p: 99 },
+    { t: 1, kind: 'smoke', end: 0 }, { t: 4, kind: 'invalid' }]) {
+    assert.throws(() => validate({ ...data, events: [e] }))
+  }
+})
+
+test('range checks cover event geometry, nested diagnostics and extreme camera scales', () => {
+  const minimal = { ...data, tracks: [{ p: 1, samples: [0, 0, 1, 1, 0, 0] }], events: [], states: [] }
+  const metadata = manifest => ({ ...minimal, provenance: { ...data.provenance, manifest } })
+  assert.throws(() => validate(metadata(JSON.parse('{"quality":{"count":1e400}}'))), /metadata/)
+  assert.throws(() => validate(metadata(Array.from({ length: 64 }).reduce(child => ({ child }), {}))), /metadata/)
+  assert.throws(() => validate({ ...minimal, events: [{ kind: 'smoke', t: 0, at: [0, 0, 0], radius: 1e120 }] }), /radius/)
+  assert.throws(() => validate({ ...minimal, tracks: [{ p: 1, samples: [1, 0, 1e120, 1, 0, 0] }] }), /range/)
+  const camera = new Camera({ minX: -1e14, minY: -1e14, maxX: 1e14, maxY: 1e14 })
+  camera.width = 1000; camera.height = 500
+  close(camera.world([500, 250]), [0, 0])
+  assert.throws(() => calibration({ affine: [1, 0, 1e200, 1, 1, 1e200] }), /range/)
+})
+
+test('extra roster members cannot override observed state and event-derived counters', () => {
+  const player = { ...data.players[0], hp: 7, armorType: 'extra', weapon: 'extra', kills: 4 }
+  const replay = new Replay(validate({ ...data, players: [player], tracks: [data.tracks[0]],
+    events: [], states: [{ p: player.id, t: 0, hp: 99, armorType: 'Light' }] }))
+  const p = replay.frame(1).players[0]
+  assert.equal(p.hp, 99)
+  assert.equal(p.armorType, 'Light')
+  assert.equal(p.weapon, undefined)
+  assert.equal(p.kills, 0)
+})
+
+test('round playback restores life, side, score, feed and spike on backward seeks', () => {
+  const at = delta => replay.frame(initial.start + delta)
+  assert.equal(at(1500).phase, 'BUY')
+  assert.equal(at(22000).phase, 'LIVE')
+  assert.equal(at(22000).spike.status, 'carried')
+  const hero = at(DEMO_TIME)
+  assert.equal(hero.phase, 'POST-PLANT')
+  assert.equal(hero.clock, 41150)
+  assert.equal(hero.spike.site, 'B')
+  assert.equal(hero.feed.length, 2)
+  assert.equal(hero.players.filter(p => p.deadAt !== undefined).length, 2)
+  assert.equal(at(30000).feed.length, 0)
+  assert.ok(at(30000).players.every(p => p.deadAt === undefined))
+  assert.equal(at(95001).spike.status, 'exploded')
+  assert.equal(at(95001).phase, 'POST-ROUND')
+  assert.equal(replay.frame(initial.end).index, DEMO_ROUND + 1)
+  assert.notEqual(side('Red', data.rounds[11]), side('Red', data.rounds[12]))
+  assert.deepEqual(replay.frame(data.rounds.at(-1).end).score, { Red: 14, Blue: 12 })
+  assert.equal(replay.advance(initial.end - 1, 8, true), initial.start + 7)
+  assert.ok(replay.step(initial.start, 1) > initial.start)
+  assert.ok(replay.step(initial.start, -1) < initial.start)
+})
+
+test('Foundry interactions hold at the objective and each scripted death and revival is seekable', () => {
+  for (const events of replay.events) {
+    const plant = events.find(e => e.kind === 'plant')
+    for (const e of events) {
+      const actor = t => replay.frame(t).players.find(p => p.id === e.p)
+      if (e.kind === 'revive') {
+        assert.ok(actor(e.t - 1).deadAt)
+        assert.equal(actor(e.t).deadAt, undefined)
+        assert.equal(actor(e.t).hp, 100)
+      }
+      if (e.kind === 'kill') {
+        const victim = replay.frame(e.t).players.find(p => p.id === e.target)
+        assert.equal(victim.deadAt, e.t)
+        assert.equal(victim.hp, 0)
+        assert.equal(actor(e.t).deadAt, undefined)
+      }
+      if (e.kind === 'planting' || e.kind === 'defusing') {
+        assert.ok(plant.at)
+        const p = actor(e.t).pose
+        assert.ok(distance(plant.at, [p.x, p.y]) < 200)
+        for (let t = e.t; t < e.end; t += 50) {
+          assert.equal(replay.frame(t).spike.status, e.kind)
+          const q = actor(t).pose
+          assert.ok(distance([p.x, p.y], [q.x, q.y]) < 2)
+        }
+      }
+    }
+  }
+})
+
+test('heat bins count observed positions and distinguish kill from death coordinates', () => {
+  const sum = bins => bins.reduce((n, b) => n + b.count, 0)
+  const heat = (mode, who = 'all', all = false) => heatmap(replay, initial, { mode, who, all })
+  assert.equal(sum(heat('positions', 'all', true)), data.provenance.counts.movement)
+  assert.equal(sum(heat('kills')), replay.kills[DEMO_ROUND].length)
+  assert.equal(sum(heat('kills', 'attack')) + sum(heat('kills', 'defend')), sum(heat('deaths')))
+  assert.equal(sum(heat('kills', 4)), 0)
+  assert.notDeepEqual(heat('kills'), heat('deaths'))
+})
+
+test('effect motion respects observed timestamps and rejects malformed coordinates', () => {
+  const event = { t: 100, kind: 'smoke', at: [1, 2, 3], motion: [200, 4, 5, 6, 500, 7, 8, 9] }
+  assert.deepEqual(positionAt(event, 150), [1, 2, 3])
+  assert.deepEqual(positionAt(event, 200), [4, 5, 6])
+  assert.deepEqual(positionAt(event, 499), [4, 5, 6])
+  assert.deepEqual(positionAt(event, 500), [7, 8, 9])
+  for (const motion of [[1, 1, 2], [200, 0, NaN, 2], [200, 0, 1, 2, 150, 0, 1, 2]]) {
+    assert.throws(() => validate({ ...data, events: [{ ...event, motion }] }))
+  }
+})
+
+test('spike attempts expire at observed ends and remain seekable after restarts', () => {
+  const events = [
+    { t: 100, kind: 'carry', p: 1, end: 400 },
+    { t: 200, kind: 'planting', p: 1, end: 260, outcome: 'cancelled' },
+    { t: 500, kind: 'drop', at: [20, 20, 0], motion: [520, 30, 30, 0] },
+    { t: 1000, kind: 'plant', at: [100, 10, 0], seconds: 45 },
+    { t: 1100, kind: 'defusing', p: 9, end: 1500, outcome: 'cancelled' },
+    { t: 1200, kind: 'progress', seconds: 0.1 },
+    { t: 1400, kind: 'fuse', seconds: 44.6 },
+    { t: 2000, kind: 'defusing', p: 9, end: 9000, outcome: 'completed' },
+    { t: 9000, kind: 'defuse', p: 9 },
+  ]
+  const match = new Replay(validate({ ...data, events }))
+  const spike = t => match.frame(t).spike
+  assert.equal(spike(202).status, 'planting')
+  assert.equal(spike(260).status, 'carried')
+  assert.equal(spike(400), undefined)
+  assert.deepEqual(spike(530).at, [30, 30, 0])
+  assert.equal(spike(1400).status, 'defusing')
+  assert.equal(spike(1500).status, 'planted')
+  assert.equal(spike(8500).status, 'defusing')
+  assert.equal(spike(9000).status, 'defused')
+  assert.equal(spike(1200).progress, 0.1)
+})
+
+test('movement footprint yields closed corridors and robust spawns and plant sites', () => {
+  const field = density(replay, boundsOf(data.tracks))
+  assert.ok(field.cells.length > 100)
+  const outlines = boundaries(field)
+  assert.ok(outlines.length > 2)
+  for (const outline of outlines) assert.deepEqual(outline.at(-1), outline[0])
+  assert.deepEqual(landmarks(replay).map(m => m.label).sort(), ['A', 'B', 'C', 'attack', 'defend'])
+})
+
+test('heat uses a bounded, camera-independent raster with transparent empty bins', () => {
+  const bounds = { minX: 0, maxX: 9000, minY: 0, maxY: 1200 }
+  const blank = heatRaster([], bounds, 150)
+  assert.ok(blank.pixels.every(n => n === 0))
+  const grid = heatRaster([{ point: [1500, 600], count: 1 }, { point: [4500, 600], count: 100 }], bounds, 150)
+  const pixel = x => grid.pixels.slice(4 * (20 * grid.width + x), 4 * (20 * grid.width + x + 1))
+  assert.ok(pixel(50)[2] > pixel(50)[0])
+  assert.ok(pixel(150)[0] > pixel(150)[2])
+  assert.ok(pixel(150)[3] > pixel(50)[3])
+  assert.equal(pixel(230)[3], 0)
+})

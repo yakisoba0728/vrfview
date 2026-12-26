@@ -1,0 +1,400 @@
+/* A compact broadcast desk. All display type and symbols resolve locally. */
+:root {
+  color-scheme: dark;
+  --base: #0b1118;
+  --surface: #10171f;
+  --raised: #17212b;
+  --line: #27323e;
+  --muted: #8e9dae;
+  --text: #e9eef4;
+  --accent: #5de5c5;
+  --attack: #ff786e;
+  --defend: #50dfdb;
+  --gold: #ffd36b;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --card: clamp(63px, 9.4vh, 110px);
+  --rail: clamp(195px, 16.3vw, 270px);
+  font: 14px Lato, "Segoe UI", system-ui, sans-serif;
+  background: var(--base);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #364654 transparent }
+[hidden] { display: none !important }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 608px;
+  display: grid;
+  grid-template-rows: 72px 49px minmax(0, 1fr) 118px;
+  overflow-x: hidden;
+}
+button, input, select { font: inherit; color: inherit; accent-color: var(--accent) }
+button, select, input[type=range], input[type=checkbox] { cursor: pointer }
+button, select {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  height: 34px;
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+  transition: background .12s, color .12s, border-color .12s;
+}
+button { color: #b1c0ce }
+button:hover { background: #23303c; color: white }
+button:focus-visible, input:focus-visible, canvas:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px }
+button:disabled { opacity: .45; cursor: default }
+button.active, button[aria-pressed=true] { color: var(--accent); background: #17352f }
+select { border-color: #30404e; background: var(--raised); padding: 0 7px; max-width: 180px }
+i[data-icon], svg { display: inline-flex; flex-shrink: 0; vertical-align: middle }
+h1, h2, h3, p, dl, dd { margin: 0 }
+h2 { font-size: 16px; letter-spacing: -.2px }
+h3 { font-size: 13px; margin: 20px 0 10px }
+a { color: var(--accent) }
+p { color: var(--muted); font-size: 12px; line-height: 1.55; margin-top: 8px }
+.primary { background: var(--accent); border-color: transparent; color: #042820; font-weight: 900 }
+.primary:hover, #play:hover { background: #8af8df; color: #071d1d }
+.attack { --team: var(--attack) }
+.defend { --team: var(--defend) }
+.unknown { --team: #a7b6cc }
+.match, .deck {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  padding: 0 22px;
+}
+.match { background: var(--surface); border-bottom: 1px solid var(--line) }
+.identity, .actions, .scoreboard, .score, .source, .rounds, .team-title, .team-bottom .section-label,
+.player-top, .player-line, .line, .tabs, .track-wrap, .deck > div, .filters, .mode-label {
+  display: flex;
+  align-items: center;
+}
+h1 { display: flex; align-items: center; gap: 8px; font-size: 27px; letter-spacing: -1.25px; font-weight: 900 }
+h1 span span { color: var(--accent) }
+.identity { gap: 24px; min-width: 0 }
+.match-name {
+  position: relative; flex-direction: column; align-items: start; gap: 4px;
+  padding: 1px 10px 1px 23px; min-width: 0; height: 48px;
+}
+.match-name::before { content: ""; position: absolute; width: 1px; height: 34px; background: var(--line); left: 0 }
+.match-name strong, #source { max-width: 100%; overflow: hidden; text-overflow: ellipsis }
+.match-name strong { font-weight: 900; font-size: 17px; color: var(--text) }
+.source { font: 700 10px var(--mono); gap: 5px; letter-spacing: .2px; color: #98a8b9; text-transform: uppercase; max-width: 100% }
+.source i { height: 6px; width: 6px; background: var(--accent); border-radius: 50%; flex-shrink: 0 }
+.source.partial i { background: var(--gold) }
+.actions { justify-self: end; gap: 6px }
+.actions .square { width: 34px; padding: 0 }
+.actions #demo { padding: 0 10px }
+.actions #open { padding: 0 15px; margin-right: 4px }
+.scoreboard { gap: 18px }
+.score {
+  min-width: 112px; color: var(--team); gap: 14px; font-size: 12px;
+  font-weight: 900; text-transform: uppercase; letter-spacing: 1.2px;
+}
+.score.attack { justify-content: end }
+.score b { font-size: 32px; letter-spacing: -1px; line-height: 1; min-width: 36px; text-align: center }
+.clock {
+  display: grid; justify-items: center; width: 143px; padding: 1px 8px;
+  border-inline: 1px solid #30404d;
+}
+.clock > span { font-size: 10px; line-height: 16px; letter-spacing: 1px; font-weight: 900; color: var(--muted) }
+#round-number { color: #e3ebf3; margin-right: 4px }
+#phase { color: var(--accent) }
+.clock.post #phase, .clock.post strong { color: var(--gold) }
+.clock strong { font: 700 25px/28px var(--mono); letter-spacing: -.9px }
+.rounds { background: #0e151d; padding: 0 22px; border-bottom: 1px solid var(--line); gap: 18px }
+.round-caption { flex: none; display: grid; font-size: 10px; letter-spacing: 1px; gap: 3px }
+.round-caption strong { color: #b9c5d0 }
+#half { color: #8393a4 }
+#strip { display: flex; flex: 1; overflow-x: auto; gap: 5px; align-items: center; scrollbar-width: none }
+.round {
+  position: relative; flex: 1; flex-basis: 0; min-width: 33px; height: 27px; border-radius: 4px;
+  padding: 0 2px; font: 700 11px var(--mono); gap: 4px;
+  background: color-mix(in srgb, var(--team) 10%, #10171f);
+  color: var(--team); border-bottom-color: color-mix(in srgb, var(--team) 46%, transparent);
+}
+.round:hover { background: color-mix(in srgb, var(--team) 22%, #10171f); color: #fff }
+.round.current { background: #e3eaf1; color: #101923; border-color: #fff; font-weight: 900 }
+.break { flex: none; width: 1px; height: 21px; margin: 0 5px; background: #46505c }
+.overtime { font: 700 10px var(--mono); color: var(--muted); margin-left: 4px }
+#workspace { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr) var(--rail); position: relative; min-height: 0 }
+.team { background: #10171f; display: flex; flex-direction: column; overflow: hidden; min-width: 0 }
+.team.attack { border-right: 1px solid var(--line) }
+.team.defend { border-left: 1px solid var(--line) }
+.team-title { flex: none; height: 47px; padding: 0 16px; gap: 8px; color: var(--team); border-bottom: 1px solid var(--line) }
+.team-title h2 { font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .95px }
+.team-title span { margin-left: auto; font: 700 11px var(--mono); background: color-mix(in srgb, var(--team) 11%, transparent); padding: 4px 7px; border-radius: 4px }
+.players { overflow-y: auto; flex: 0 1 auto; min-height: 0; scrollbar-width: thin }
+.player {
+  width: 100%; height: var(--card); border: 0; border-radius: 0; border-bottom: 1px solid #26303a;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--team) 5%, transparent), transparent 70%);
+  position: relative; justify-content: start; gap: 11px; padding: 0 15px; text-align: left;
+}
+.player:hover, .player.selected { background: color-mix(in srgb, var(--team) 10%, var(--surface)) }
+.player.selected { box-shadow: inset 3px 0 0 var(--team) }
+.player.dead { background: #0d141c; opacity: .56 }
+.player.dead:hover { opacity: .95 }
+.badge {
+  width: clamp(33px, 2.9vw, 46px); aspect-ratio: 1; flex: none; position: relative;
+  color: var(--team); display: grid; place-items: center; border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--team) 65%, transparent);
+  background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--team) 26%, #192330), #131d28);
+}
+.badge img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover }
+.badge > b {
+  position: absolute; bottom: -2px; left: -3px; background: var(--surface); border: 1px solid #526070;
+  font: 700 9px/14px var(--mono); color: #e4ebf1; width: 15px; border-radius: 4px; text-align: center;
+}
+.dead .badge { filter: grayscale(.8) }
+.player-body { flex: 1; min-width: 0; display: grid; gap: 4px }
+.player-top, .player-line { gap: 5px; font-size: 11px; min-width: 0 }
+.player-top strong { font-size: 14px; color: #fff; font-weight: 900; overflow: hidden; text-overflow: ellipsis }
+.player-top > span { overflow: hidden; text-overflow: ellipsis; color: #a8bac9 }
+.player-top .carry { color: var(--gold); flex-shrink: 0 }
+.player-top .flash { color: #fff }
+.player-top small { color: #a8bac9; margin-left: auto; font: 10px var(--mono) }
+.player-line { color: #99a9b9; font-weight: 600 }
+.player-line b { font: 700 11px var(--mono); color: #dde7f0 }
+.player-line .gun-name { flex: 1; overflow: hidden; text-overflow: ellipsis; color: #c6d1db }
+.weapon-image { width: 38px; height: 14px; object-fit: contain }
+.player-line .credits { margin-left: auto; color: #b7c4d0; font: 10.5px var(--mono) }
+.vitals { display: flex; align-items: center; font: 700 10px/12px var(--mono); gap: 5px; min-width: 0 }
+.vitals .hp { height: 4px; flex: 1; border-radius: 2px; background: #30404e; overflow: hidden }
+.hp i { display: block; background: var(--team); height: 100% }
+.vitals b { color: #cdd9e5 }
+.vitals .armor { color: #9bbcdd; display: inline-flex; align-items: center; gap: 2px }
+.vitals .ult { font-size: 9.5px; color: #b6adc9; margin-left: 3px }
+.team-bottom { padding: 12px 15px; flex: 1 1 auto; min-height: 79px; overflow-y: auto }
+.team-bottom .section-label {
+  padding: 0; width: 100%; justify-content: space-between; color: var(--muted); font-size: 10px; line-height: 22px;
+  height: 22px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase;
+}
+#objective { margin-top: 6px }
+#objective strong { font-size: 13px; color: var(--gold); display: flex; align-items: center; gap: 6px }
+#objective span { color: var(--muted); display: block; font-size: 11px; margin-top: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.fuse { height: 4px; margin: 11px 0; background-color: #38362f; border-radius: 3px; overflow: hidden }
+.fuse i { display: block; height: 100%; background: var(--gold) }
+#objective .operator { font-size: 11px; color: #b9c9d6 }
+#feed { display: grid; margin-top: 3px; gap: 2px }
+.feed-item { display: flex; padding: 0; gap: 6px; height: 25px; justify-content: space-between; width: 100%; min-width: 0; font-size: 11.5px }
+.feed-item span { flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; text-align: left; color: var(--team) }
+.feed-item span:last-child { text-align: right }
+.feed-item time { font: 10px var(--mono); color: #8d9bab }
+.feed-item img { width: 32px; height: 12px; object-fit: contain }
+.empty { color: var(--muted); font-size: 12px; margin: 8px 0 }
+#stage { position: relative; min-width: 0; min-height: 0; isolation: isolate; overflow: hidden }
+#board, #cal-image { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none }
+#board:active { cursor: grabbing }
+#board.draw, #cal-image { cursor: crosshair }
+.floating, .mode-label, #following, #coordinates, #scale {
+  position: absolute; z-index: 1; font: 10px var(--mono); color: #98aabd;
+}
+.mode-label { left: 15px; top: 14px; text-transform: uppercase; gap: 7px; font-size: 10px; letter-spacing: 1px; pointer-events: none }
+.mode-label::before { content: ""; width: 6px; height: 6px; border: 1px solid #7c91a5; transform: rotate(45deg) }
+#heat-legend {
+  position: absolute; right: 14px; top: 12px; z-index: 1; pointer-events: none;
+  padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; color: #a2b3c1;
+  background: #0e161eed; font: 10px var(--mono);
+}
+#heat-legend b { display: block; max-width: 218px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-align: right; margin-bottom: 6px; font-weight: 500 }
+#heat-legend div { display: flex; align-items: center; gap: 6px }
+#heat-legend i { flex: 1; min-width: 86px; border-radius: 2px; height: 5px; background: linear-gradient(90deg, #3261e7, #1ebee0, #43e6a3, #fdd64d, #ff842c, #ff364c) }
+.floating {
+  display: flex; flex-direction: column; gap: 2px; padding: 4px; background: #111b25ed;
+  border: 1px solid #30404f; border-radius: 8px; box-shadow: 0 3px 12px #03080f30;
+}
+#tools { top: 50%; left: 14px; transform: translateY(-50%) }
+#zoom { bottom: 46px; right: 14px }
+.floating button { height: 32px; width: 32px; padding: 0; border-radius: 4px }
+.floating hr { width: 80%; border: 0; border-bottom: 1px solid #344451; margin: 2px auto }
+#following { bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--raised); color: var(--accent); border-color: #396558; height: 28px }
+#coordinates { right: 16px; bottom: 16px; pointer-events: none }
+#scale { left: 16px; bottom: 15px; display: flex; align-items: center; gap: 7px; pointer-events: none }
+#scale span { height: 6px; border: 1.5px solid #8ea3b3; border-top: 0 }
+#scale b { font-weight: 500 }
+#calibration { position: absolute; z-index: 3; inset: 0; pointer-events: none }
+#cal-image, #cancel-cal { pointer-events: auto }
+#cal-caption, #cancel-cal { position: absolute; top: 10px; background: var(--raised); border-radius: 6px; border: 1px solid #425062 }
+#cal-caption { left: 50%; transform: translateX(-50%); padding: 10px; color: var(--gold); text-align: center; font-size: 13px }
+#cancel-cal { right: 10px }
+#inspector {
+  position: absolute; inset: 0 0 0 auto; z-index: 6; width: min(370px, 100vw);
+  border-left: 1px solid #354556; background: #111a23; display: grid;
+  grid-template-rows: 58px minmax(0, 1fr); box-shadow: -12px 0 34px #050b1166;
+}
+@media (min-width: 960px) {
+  #workspace:has(#inspector:not([hidden])) {
+    grid-template-columns: var(--rail) minmax(0, 1fr) clamp(306px, 24vw, 370px);
+  }
+  #workspace:has(#inspector:not([hidden])) .team.defend { display: none }
+  #inspector { position: static; width: auto; min-width: 0; min-height: 0; box-shadow: none }
+}
+.tabs { border-bottom: 1px solid var(--line); justify-content: space-around; gap: 2px; padding: 0 8px }
+.tabs button { height: 58px; border-radius: 0; border: 0; flex: 1; font-size: 11px; flex-direction: column; gap: 4px; padding: 0 }
+.tabs button.active { background: transparent; box-shadow: inset 0 -2px var(--accent) }
+.tabs #close { flex: 0 0 30px }
+.panel { padding: 18px; overflow: auto; min-height: 0; overscroll-behavior: contain }
+.panel h2 { font-size: 18px; margin: 0 0 5px }
+.panel .line, dialog .line { gap: 8px; justify-content: space-between; margin: 5px 0; min-height: 28px; font-size: 13px }
+.group { padding: 11px 13px; background: var(--raised); border: 1px solid #293745; border-radius: 7px; margin: 12px 0 }
+.group .line { margin: 1px 0 }
+.panel button:not(.log-row) { border-color: #314151; height: 32px; padding: 0 9px; font-size: 12px }
+.panel .wide, #map-open { width: 100%; margin: 6px 0 }
+.panel .danger { color: var(--attack); margin-top: 13px }
+input[type=checkbox] {
+  appearance: none; width: 30px; height: 17px; flex-shrink: 0; background: #3b4958; border-radius: 12px; position: relative; margin: 0;
+}
+input[type=checkbox]::after { content: ""; position: absolute; background: #bbc9d6; width: 11px; height: 11px; border-radius: 50%; left: 3px; top: 3px; transition: transform .12s }
+input[type=checkbox]:checked { background: #318572 }
+input[type=checkbox]:checked::after { transform: translateX(13px); background: #d1fff4 }
+.filters { gap: 4px; margin: 12px 0 }
+#events-panel { display: flex; flex-direction: column }
+#log { min-height: 0; overflow-y: auto }
+.panel .filters button { font-size: 11px; font-weight: 600; padding: 0 3px; flex: 1 0 auto; height: 28px }
+.log-row { width: 100%; min-height: 38px; height: auto; padding: 7px 4px; justify-content: start; border-bottom: 1px solid var(--line); border-radius: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: 12px }
+.log-row.past { color: #ecf2f6 }
+.log-row time { font: 10px var(--mono); color: var(--muted); margin-right: 4px; white-space: nowrap }
+.log-row svg { color: var(--team, var(--gold)) }
+.log-row.now { box-shadow: inset 2px 0 var(--accent); background: #1c3435 }
+.metric { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.metric b { font: 11px var(--mono); color: var(--accent); text-align: right }
+.metric .partial, .metric .unavailable { color: var(--gold) }
+.metric .empty { margin: 0; color: var(--muted) }
+details { margin: 15px 0; cursor: pointer; font-size: 12px }
+pre { font: 11px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: #c0cddb }
+footer { display: grid; grid-template-rows: 48px 1fr; background: #10171f; border-top: 1px solid #2a3744 }
+.track-wrap { padding: 8px 23px 0; gap: 15px }
+.track-wrap time { font: 700 12px var(--mono); min-width: 38px }
+#elapsed { color: var(--accent) }
+#total { color: #a2afbe; text-align: right }
+#scrubber { flex: 1; position: relative; height: 100% }
+#timeline, #seek { position: absolute; inset: 0; margin: 0; width: 100%; height: 100% }
+#seek { opacity: 0 }
+#scrubber:focus-within { outline: 1px solid #4a716f; border-radius: 3px }
+#tip, #toast { z-index: 8; padding: 8px 11px; font-size: 12px; color: #edf3fa; background: #20303e; border-radius: 6px; border: 1px solid #405264; box-shadow: 0 5px 20px #0004 }
+#tip { position: absolute; bottom: 105%; transform: translateX(-50%); pointer-events: none; white-space: nowrap }
+.deck { padding-bottom: 6px }
+.segmented { justify-self: start; background: #0c131b; padding: 3px; border-radius: 7px; border: 1px solid var(--line) }
+.segmented button { border-radius: 4px; font: 700 11.5px var(--mono); padding: 0 10px; height: 27px }
+#transport { gap: 6px }
+#transport button { position: relative; width: 36px; height: 36px; padding: 0; color: #c4d0dd }
+#transport #play { background: var(--accent); color: #08251f; width: 44px; height: 44px; border-radius: 50%; margin: 0 7px }
+#transport #play:hover { background: #94f9df }
+#transport #play svg { width: 22px; height: 22px }
+#transport button b { position: absolute; font: 700 10px var(--mono); top: 13px }
+#back svg, #forward svg { width: 24px; height: 24px }
+#transport #loop { color: var(--muted); margin-left: 6px }
+#transport #loop.active { color: var(--accent) }
+.dock { justify-self: end; gap: 3px }
+.dock button { height: 32px; padding: 0 9px; gap: 5px; font-size: 12px }
+#toast { position: fixed; bottom: 135px; left: 50%; transform: translateX(-50%); text-align: center; max-width: min(540px, 86vw); pointer-events: none }
+#drop { position: fixed; inset: 10px; z-index: 10; pointer-events: none; display: grid; place-items: center; font-size: 19px; font-weight: 800; color: var(--accent); background: #102121eb; border: 2px dashed var(--accent); border-radius: 12px }
+dialog { color: var(--text); padding: 20px 25px 24px; background: var(--surface); border: 1px solid #2f4252; width: min(410px, 95vw); border-radius: 12px; box-shadow: 0 20px 80px #0008 }
+dialog::backdrop { background: #03070dbc; backdrop-filter: blur(3px) }
+dialog h2 { font-size: 19px }
+dialog dl { display: grid; grid-template-columns: auto auto; align-items: center; gap: 11px; margin: 20px 0 22px; font-size: 13px }
+dialog dd { justify-self: end }
+kbd { padding: 3px 7px; background: var(--raised); border: 1px solid #374453; border-radius: 4px; font: 12px var(--mono); color: var(--accent) }
+
+@media (max-height: 780px) {
+  body { grid-template-rows: 61px 42px minmax(0, 1fr) 101px }
+  footer { grid-template-rows: 42px 1fr }
+  .team-title { height: 39px }
+  .team-bottom { min-height: 72px; padding-block: 6px }
+  #objective .operator { display: none }
+  .fuse { margin-top: 7px }
+  .deck { padding-bottom: 3px }
+  .player-body { gap: 3px }
+  #toast { bottom: 110px }
+}
+@media (max-height: 692px) {
+  :root { --card: 59px }
+  .team-bottom { min-height: 57px; padding-top: 4px }
+  #objective { margin-top: 2px }
+  #objective span { display: none }
+  #feed { margin-top: 0 }
+}
+@media (max-width: 1300px) {
+  .match, .rounds, .deck { padding-inline: 15px }
+  .identity { gap: 12px }
+  .match-name { padding-left: 14px }
+  .actions { gap: 2px }
+  .actions #open { padding-inline: 11px }
+  .scoreboard { gap: 12px }
+  .score { min-width: 98px; gap: 9px }
+  .rounds { gap: 12px }
+  #strip { gap: 4px }
+  .player, .team-title, .team-bottom { padding-inline: 10px }
+  .player { gap: 8px }
+  .player-line { font-size: 10px }
+  .player-top strong { font-size: 13px }
+  .player-top > span { font-size: 10px }
+  .segmented button { padding-inline: 7px }
+  .dock button { padding-inline: 6px }
+  #transport { gap: 3px }
+}
+@media (max-width: 1110px) {
+  :root { --rail: 176px }
+  .score { min-width: 76px; font-size: 10px }
+  .score b { font-size: 27px }
+  .clock { width: 122px }
+  .actions #demo span, .round-caption, .player-line .weapon-image { display: none }
+  .round { min-width: 28px; gap: 2px }
+  .player-top small { font-size: 9px }
+  #strip { gap: 3px }
+  #transport button { width: 30px }
+  #transport #play { margin: 0 3px }
+  .dock button { flex-direction: column; font-size: 10px; height: 40px; gap: 1px }
+  .vitals { gap: 3px }
+  .feed-item time { display: none }
+}
+@media (max-width: 930px) {
+  :root { --rail: 143px }
+  .score span, .actions #open span, .actions #data-button, .player-top > span:not(.carry), .player-line .credits, .vitals .ult { display: none }
+  .score { min-width: auto }
+  .player { padding-inline: 7px; gap: 6px }
+  .team-title { gap: 4px; padding-inline: 8px }
+  .team-title h2 { font-size: 10px }
+  .team-title > i { display: none }
+  .actions #open { width: 36px }
+  .identity { gap: 7px }
+  .match-name { padding-inline: 9px }
+  h1 { font-size: 23px }
+  .segmented button { padding-inline: 4px; font-size: 10px }
+  #transport #previous, #transport #next { display: none }
+  .dock button { padding-inline: 5px }
+  .team-bottom { padding-inline: 6px }
+  #tools { left: 6px }
+  #zoom { right: 6px }
+}
+@media (max-width: 740px) {
+  body { min-height: 660px; grid-template-rows: 60px 40px minmax(0, 1fr) 122px }
+  .match, .rounds, .deck { padding-inline: 8px }
+  .identity h1 span, .match-name, .actions #demo, .team-title, .player-body, .team-bottom { display: none }
+  .scoreboard { gap: 5px }
+  .score b { font-size: 23px; min-width: 24px }
+  .clock { width: 110px }
+  .clock > span { font-size: 9px }
+  #workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) 56px }
+  #stage { grid-column: 1/-1; grid-row: 1 }
+  .team .players { display: flex; overflow-x: auto; height: 56px }
+  .player { padding: 0; justify-content: center; flex: 1 0 30px; height: auto }
+  .badge { width: min(8vw, 36px) }
+  .badge > b { font-size: 8px; width: 13px; line-height: 12px }
+  .deck { display: flex; flex-wrap: wrap; justify-content: space-between; padding-bottom: 5px }
+  #transport { order: -1; width: 100%; justify-content: center }
+  .dock button { height: 30px }
+  .dock button span { display: none }
+  .track-wrap { padding: 0 10px; gap: 8px }
+  footer { grid-template-rows: 35px auto }
+  #transport #play { width: 36px; height: 36px }
+  .floating button { width: 27px; height: 27px }
+  .mode-label { left: 8px }
+}

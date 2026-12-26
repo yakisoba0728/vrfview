@@ -8,3 +8,14 @@ out/
 *.vrf
 *.vrfview.json
 *.vrfview.json.gz
+*.parquet
+*.ndjson
+*.jsonl
+manifest.json
+*.egg-info/
+build/
+*.png
+*.webp
+*.jpg
+*.jpeg
+.ruff_cache/

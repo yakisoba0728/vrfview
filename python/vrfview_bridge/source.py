@@ -1,0 +1,243 @@
+"""Bounded Arrow readers and the allow-list for anonymous provenance."""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+
+MOVEMENT = ("time_ms", "pos_x", "pos_y", "pos_z", "yaw", "pitch", "character_net_guid")
+COLUMNS = (
+    "time_ms",
+    "packet_id",
+    "actor_net_guid",
+    "object_net_guid",
+    "group_path",
+    "field_name",
+    "value_i64",
+    "value_f64",
+    "value_bool",
+    "value_str",
+    "compatible_checksum",
+    "bit_count",
+    "raw_bits",
+)
+# Filter dictionary *values*, before Arrow expands millions of rows to Python.
+FIELDS = (
+    r"^(241|Money|NumUltimatePoints|AggregateAssists|CurrentEquippable|NewCurrentEquippable|"
+    r"SpawnedCharacter|bUltimateActive|MulticastSetPhase\.NewPhase|RoundResults\[\d+\]\."
+    r"(WinningTeam|WinningTeamRole|RoundResult|RoundNumber)|"
+    r"Owner|Instigator|CurrentDefuser|TimeRemainingToExplode|DefuseProgress|PlantedAtSite|"
+    r"Bomb(PlantedRPC(\.(BombPlanter|PlantSite|PlantLocation))?|PlantStartRPC\.Planter|"
+    r"PlantStopRPC.*|DefuseStartRPC\.Defuser|DefusedRPC.DefusingCharacter)|"
+    r"MulticastReceivePlayerResurrectEvent\.ResurrectedPlayer|"
+    r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageDealt|"
+    r"DamageImpactLocation|DamageOrigin|bDamageKilledTarget|bIsWallPenetration|DamagedBone)|"
+    r"Multicast(NotifyDamage_(Point|Base)|SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
+    r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
+    r"MulticastAddSmokeScreenPoint\.Translation|"
+    r"AbilityCastsThisRound\[\d+\]\.(Player|Round|Slot|CastTime|CastLocation)(_.+)?|"
+    r"ReplayPlayContinuousEffectAtLocation\.(248|ObjectValues|VectorValues|FloatValues))$"
+)
+
+# No source filenames, account or match identifiers, opaque fields or user-authored strings.
+PUBLIC_NUMBERS = (
+    "source_size_bytes",
+    "duration_ms",
+    "replay_changelist",
+    "elapsed_ms",
+    "is_live",
+    "compressed",
+    "encrypted",
+    "info_network_version",
+    "header_network_version",
+    "engine_network_protocol_version",
+    "network_checksum",
+    "game_network_protocol_version",
+    "custom_version_count",
+    "info_custom_version_count",
+    "ue4_version",
+    "ue5_version",
+    "flags",
+    "header_trailing_bytes",
+    "min_record_hz",
+    "max_record_hz",
+    "frame_limit_in_ms",
+    "checkpoint_limit_in_ms",
+    "dropped_field_exports",
+    "replaced_export_groups",
+    "renamed_field_exports",
+)
+
+
+def finite(value) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def counters(data: dict) -> dict:
+    """Keep only numeric leaves of metric trees, including real zeroes."""
+    result = {}
+    for key, value in data.items():
+        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_ ]{0,95}", key):
+            continue
+        # A future manifest can add numeric identifiers next to counters.
+        # Apply the same exclusion inside nested quality and receipt sections.
+        normalized = key.replace("_", "").replace(" ", "").lower()
+        if re.fullmatch(
+            r"(?:subject|puuid|guid|(?:account|player|match|user|replay|subject)(?:id|guid)?)", normalized
+        ):
+            continue
+        if re.search(r"[0-9a-fA-F]{32}", key):
+            continue
+        if isinstance(value, dict):
+            result[key] = counters(value)
+        elif finite(value) or isinstance(value, bool):
+            result[key] = value
+    return result
+
+
+def public(data: dict) -> tuple[dict, dict]:
+    safe = counters({key: data[key] for key in PUBLIC_NUMBERS if key in data})
+    for key in ("quality", "counts", "stats"):
+        if isinstance(data.get(key), dict):
+            safe[key] = counters(data[key])
+    for key in ("replay_version", "vrfkit_version"):
+        value = data.get(key)
+        if isinstance(value, str) and re.fullmatch(r"\d{1,6}(?:\.\d{1,6}){1,3}", value):
+            safe[key] = value
+    build = data.get("replay_build")
+    if isinstance(build, str) and re.fullmatch(
+        r"(?:\+\+Ares-Core\+release-(?:china-)?)?\d{1,3}\.\d{1,3}", build
+    ):
+        safe["replay_build"] = build
+    for item in data.get("level_names_and_times") or ():
+        url = item.get("name") if isinstance(item, dict) else None
+        if isinstance(url, str) and re.fullmatch(
+            r"/Game/Maps/(?:[A-Za-z0-9_]{1,48}/){0,4}[A-Za-z0-9_]{1,48}", url
+        ):
+            return safe, {"name": url.rsplit("/", 1)[-1], "url": url}
+    return safe, {"name": "Unknown map"}
+
+
+def rows(path: Path, columns: tuple, *, pattern: str | None = None):
+    """Select known columns from a completed table. Never read raw event payloads."""
+    if not path.is_file():
+        return
+    with pq.ParquetFile(path, pre_buffer=False) as source:
+        names = [c for c in columns if c in source.schema_arrow.names]
+        for batch in source.iter_batches(columns=names, use_threads=False, batch_size=32768):
+            if pattern:
+                col = batch.column("field_name")
+                if pa.types.is_dictionary(col.type):
+                    mask = pc.take(pc.match_substring_regex(col.dictionary, pattern), col.indices)
+                else:
+                    mask = pc.match_substring_regex(col, pattern)
+                batch = batch.filter(mask)
+            yield from batch.to_pylist()
+
+
+class Export:
+    def __init__(self, root: Path):
+        self.root = root
+        self.manifest = json.loads((root / "manifest.json").read_bytes())
+        if not isinstance(self.manifest, dict):
+            raise TypeError("Export manifest must be an object")
+        self.diag = Counter(nonFinite=0, parked=0, unknownPawn=0, duplicateTimes=0)
+        self.tables = {}
+        for table in ("actors", "fields", "net_guids", "events", "movement"):
+            file = root / f"{table}.parquet"
+            if file.exists():
+                with pq.ParquetFile(file) as source:
+                    self.tables[table] = source.metadata.num_rows
+        if not self.tables.get("movement"):
+            raise ValueError("Export requires non-empty movement.parquet")
+        self.actors = list(
+            rows(
+                root / "actors.parquet",
+                ("time_ms", "actor_net_guid", "event", "class_path", "spawn_x", "spawn_y", "spawn_z"),
+            )
+        )
+        self.registry = {
+            r["net_guid"]: (r.get("path"), r.get("outer_net_guid"))
+            for r in rows(root / "net_guids.parquet", ("net_guid", "path", "outer_net_guid"))
+        }
+        self.classes = {
+            r["actor_net_guid"]: r["class_path"]
+            for r in self.actors
+            if r.get("class_path") and r.get("event") == "open"
+        }
+        self.timeline = sorted(
+            rows(root / "events.parquet", ("group", "time1", "word0", "word1", "payload_name")),
+            key=lambda r: r["time1"],
+        )
+
+    def fields(self):
+        for row in rows(self.root / "fields.parquet", COLUMNS, pattern=FIELDS):
+            value = next(
+                (
+                    row.get(k)
+                    for k in ("value_i64", "value_f64", "value_bool", "value_str")
+                    if row.get(k) is not None
+                ),
+                None,
+            )
+            if isinstance(value, float) and not math.isfinite(value):
+                self.diag["nonFinite"] += 1
+                continue
+            yield row, value
+
+    def tracks(self, pawns: dict[int, int], hz: int) -> list[dict]:
+        """Keep observed samples, including the endpoints of each body and exact f32 values."""
+        pieces = defaultdict(list)
+        with pq.ParquetFile(self.root / "movement.parquet", pre_buffer=False) as source:
+            if not set(MOVEMENT) <= set(source.schema_arrow.names):
+                raise ValueError("Export movement schema needs time, character, position and rotation")
+            for batch in source.iter_batches(columns=list(MOVEMENT), use_threads=False):
+                cols = [batch.column(c).to_numpy(zero_copy_only=False) for c in MOVEMENT]
+                t, x, _, z, _, _, guid = cols
+                bad = np.zeros(len(t), dtype=bool)
+                for column in cols:
+                    invalid = ~np.isfinite(column)
+                    self.diag["nonFinite"] += int(invalid.sum())
+                    bad |= invalid
+                # vrfkit's park slot. A low Z alone can also indicate a real fall.
+                parked = (np.abs(x + 50000) <= 2000) & (np.abs(z + 49900) <= 2000)
+                self.diag["parked"] += int(parked.sum())
+                valid = ~(bad | parked) & (t >= 0)
+                for body in np.unique(guid[valid]):
+                    mask = valid & (guid == body)
+                    player = pawns.get(int(body))
+                    if not player:
+                        self.diag["unknownPawn"] += int(mask.sum())
+                        continue
+                    data = np.column_stack([c[mask] for c in cols[:-1]])
+                    pieces[player].append(data)
+        tracks = []
+        for player, segments in sorted(pieces.items()):
+            frames = np.concatenate(segments)
+            if (np.diff(frames[:, 0]) < 0).any():
+                frames = frames[np.argsort(frames[:, 0], kind="stable")]
+            unique = np.r_[np.diff(frames[:, 0]) != 0, True]
+            self.diag["duplicateTimes"] += int((~unique).sum())
+            frames = frames[unique]
+            if hz:
+                bins = frames[:, 0] * hz // 1000
+                keep = np.r_[True, np.diff(bins) != 0]
+                # Preserve both sides of gaps regardless of sample density.
+                gaps = np.flatnonzero(np.diff(frames[:, 0]) > 1000)
+                keep[gaps] = True
+                keep[-1] = True
+                frames = frames[keep]
+            samples = frames.ravel().tolist()
+            samples[::6] = frames[:, 0].astype("int64").tolist()
+            tracks.append({"p": player, "samples": samples})
+        if not tracks:
+            raise ValueError("Export has no finite movement for known player bodies")
+        return tracks

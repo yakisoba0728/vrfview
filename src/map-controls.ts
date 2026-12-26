@@ -1,0 +1,247 @@
+import { decodeImage, release, restoreMap, saveMap } from './assets.js'
+import type { LocalMap } from './assets.js'
+import type { Board } from './board.js'
+import { download } from './download.js'
+import { boundTransform, calibration, determinant, neutral, orientImage, twoPoint } from './geometry.js'
+import { active, button, el, input, select } from './hud.js'
+import type { Point } from './model.js'
+
+type Callbacks = {
+  refresh: () => void
+  message: (text: string) => void
+  begin: () => void
+  done: () => void
+}
+
+export class MapControls {
+  private layer?: LocalMap
+  private anchors: Point[] = []
+  private clicks: Point[] = []
+  private active = false
+  private priorImage = true
+  private priorMarkers = true
+  private generation = 0
+  private key: string
+  private disposed = false
+
+  constructor(private board: Board, private callbacks: Callbacks) {
+    const level = board.replay.data.map
+    this.key = level.url || level.name
+    const anchors = select('anchors')
+    anchors.replaceChildren(new Option('Pick on board', 'manual'))
+    const points = this.board.terrain.markers
+    for (let i = 0; i < points.length; i++) {
+      for (let j = i + 1; j < points.length; j++) {
+        anchors.add(new Option(points[i].label + ' → ' + points[j].label, i + ',' + j))
+      }
+    }
+    select('rotation').value = '0°'
+    select('rotation').onchange = () => {
+      board.camera.orientation.rotation = parseInt(select('rotation').value, 10)
+      this.refresh()
+    }
+    for (const axis of ['x', 'y'] as const) {
+      const k = axis === 'x' ? 'flipX' : 'flipY'
+      active(button('flip-' + axis), false)
+      button('flip-' + axis).onclick = () => {
+        const o = board.camera.orientation
+        o[k] = !o[k]
+        active(button('flip-' + axis), o[k])
+        this.refresh()
+      }
+      button('image-' + axis).onclick = () => {
+        const o = this.layer!.orientation
+        o[k] = !o[k]
+        this.sync(true)
+      }
+    }
+    button('image-rotate').onclick = () => {
+      const o = this.layer!.orientation
+      o.rotation = (o.rotation + 90) % 360
+      this.sync(true)
+    }
+    input('opacity').oninput = () => {
+      this.layer!.opacity = Number(input('opacity').value) / 100
+      this.sync()
+    }
+    input('opacity').onchange = () => this.sync(true)
+    button('map-remove').onclick = () => {
+      this.cancel()
+      this.generation++
+      release(this.layer?.image)
+      this.layer = undefined
+      this.sync(true)
+    }
+    button('cal-save').onclick = () => {
+      if (!this.board.custom) return
+      const data = JSON.stringify({ affine: this.board.custom.transform }, null, 2)
+      download(new Blob([data], { type: 'application/json' }), 'map-calibration.json')
+    }
+    button('start-cal').onclick = () => this.begin()
+    button('cancel-cal').onclick = () => this.cancel()
+    el('cal-image').onclick = (e) => this.clickImage(e)
+    this.sync()
+    if (this.key !== 'Unknown map') {
+      void restoreMap(this.key).then(layer => {
+        if (this.generation || this.disposed) { release(layer?.image); return }
+        this.layer = layer
+        this.sync()
+      }).catch(() => {})
+    }
+  }
+
+  dispose() {
+    this.disposed = true
+    this.cancel(false)
+    release(this.layer?.image)
+  }
+  private refresh() { this.board.invalidate(); this.callbacks.refresh() }
+
+  private sync(persist = false) {
+    const layer = this.layer
+    el('local-tools').hidden = !layer
+    if (layer) {
+      const { image, opacity, orientation } = layer
+      this.board.custom = { image, opacity, transform: orientImage(layer.transform, orientation, image.naturalWidth, image.naturalHeight) }
+      input('opacity').value = String(Math.round(layer.opacity * 100))
+      button('image-rotate').querySelector('span')!.textContent = orientation.rotation + '°'
+      active(button('image-x'), orientation.flipX)
+      active(button('image-y'), orientation.flipY)
+    } else this.board.custom = undefined
+    if (persist) {
+      if (this.key !== 'Unknown map') {
+        void saveMap(this.key, layer).catch(() => this.callbacks.message('Storage unavailable. Map applies to this session only.'))
+      } else this.callbacks.message('Map name unavailable. Using session-only calibration.')
+    }
+    this.refresh()
+  }
+
+  async open(file: File) {
+    if (!/\.(png|webp|svg)$/i.test(file.name)) throw new Error('Choose a PNG, SVG or WebP minimap.')
+    this.cancel()
+    const generation = ++this.generation
+    const image = await decodeImage(file)
+    if (generation !== this.generation || this.disposed) { release(image); return }
+    release(this.layer?.image)
+    this.layer = { image, blob: file, opacity: 0.82, orientation: neutral(),
+      transform: boundTransform(this.board.camera.bounds) }
+    this.board.layers.image = true
+    this.sync(true)
+    this.callbacks.message('Local map loaded. Use Map → Calibrate image to align anchors.')
+  }
+
+  async import(file: File) {
+    if (!this.layer) throw new Error('Load a local image before importing calibration.')
+    const layer = this.layer, generation = this.generation
+    const transform = calibration(JSON.parse(await file.text()))
+    if (this.disposed || generation !== this.generation || layer !== this.layer) return
+    this.cancel()
+    layer.transform = transform
+    layer.orientation = neutral()
+    this.sync(true)
+    this.callbacks.message('Calibration applied.')
+  }
+
+  get calibrating() { return this.active }
+  private begin() {
+    if (this.active || !this.layer) return
+    this.active = true
+    this.callbacks.begin()
+    this.board.follow = undefined
+    this.board.camera.reset()
+    this.priorImage = this.board.layers.image
+    this.priorMarkers = this.board.layers.markers
+    this.board.layers.image = false
+    this.board.layers.markers = true
+    this.anchors = []; this.clicks = []
+    const choice = select('anchors').value
+    if (choice !== 'manual') this.anchors = choice.split(',').map(i => this.board.terrain.markers[Number(i)].point)
+    el('calibration').hidden = false
+    this.instructions()
+    this.refresh()
+  }
+
+  cancel(reopen = true) {
+    if (!this.active) return
+    this.active = false
+    this.board.layers.image = this.priorImage
+    this.board.layers.markers = this.priorMarkers
+    el('calibration').hidden = true
+    el('cal-image').hidden = true
+    if (reopen) { this.callbacks.done(); this.refresh() }
+  }
+
+  private instructions() {
+    const onImage = this.anchors.length === 2
+    el('cal-image').hidden = !onImage
+    const choice = select('anchors')
+    const names = choice.value === 'manual' ? [] : choice.selectedOptions[0].text.split(' → ')
+    const caption = onImage ? 'Image · click ' + (names[this.clicks.length] ?? 'point ' + (this.clicks.length + 1)) :
+      'Board · pick world point ' + (this.anchors.length + 1) + ' of 2'
+    el('cal-caption').textContent = caption
+    if (onImage) this.resize()
+  }
+
+  worldPoint(screen: Point) {
+    if (!this.active || this.anchors.length >= 2) return
+    this.anchors.push(this.board.camera.world(screen))
+    this.instructions()
+    this.refresh()
+  }
+
+  private fit() {
+    const canvas = el<HTMLCanvasElement>('cal-image'), image = this.layer!.image
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    const s = Math.max(0.0001, Math.min((w - 20) / image.naturalWidth, (h - 70) / image.naturalHeight))
+    const width = image.naturalWidth * s, height = image.naturalHeight * s
+    return { w, h, s, x: (w - width) / 2, y: (h - height) / 2 + 23, width, height }
+  }
+
+  resize() {
+    if (!this.active || this.anchors.length < 2) return
+    const canvas = el<HTMLCanvasElement>('cal-image')
+    const { x, y, w, h, width, height, s } = this.fit()
+    canvas.width = w * devicePixelRatio
+    canvas.height = h * devicePixelRatio
+    const ctx = canvas.getContext('2d')!
+    ctx.scale(devicePixelRatio, devicePixelRatio)
+    ctx.fillStyle = '#0b1118'; ctx.fillRect(0, 0, w, h)
+    ctx.drawImage(this.layer!.image, x, y, width, height)
+    ctx.strokeStyle = '#46576a'
+    ctx.strokeRect(x, y, width, height)
+    for (const [u, v] of this.clicks) this.pin(ctx, x + u * s, y + v * s)
+  }
+
+  private pin(ctx: CanvasRenderingContext2D, x: number, y: number) {
+    ctx.save()
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2)
+    ctx.fillStyle = '#161d24'; ctx.fill()
+    ctx.strokeStyle = '#ffce65'; ctx.lineWidth = 2; ctx.stroke()
+    ctx.restore()
+  }
+
+  annotate() {
+    if (!this.active || this.anchors.length !== 1) return
+    const ctx = this.board.canvas.getContext('2d')!
+    const [a, b, c, d, e, f] = this.board.camera.matrix, [x, y] = this.anchors[0]
+    this.pin(ctx, a * x + c * y + e, b * x + d * y + f)
+  }
+
+  private clickImage(e: MouseEvent) {
+    if (!this.layer || !this.active) return
+    const { x, y, s, width, height } = this.fit()
+    if (e.offsetX < x || e.offsetX > x + width || e.offsetY < y || e.offsetY > y + height) return
+    this.clicks.push([(e.offsetX - x) / s, (e.offsetY - y) / s])
+    if (this.clicks.length < 2) { this.instructions(); return }
+    try {
+      const { image } = this.layer
+      this.layer.transform = twoPoint(this.anchors[0], this.anchors[1], this.clicks[0], this.clicks[1],
+        image.naturalWidth, image.naturalHeight, determinant(this.board.custom!.transform) < 0)
+      this.layer.orientation = neutral()
+      this.priorImage = true
+      this.sync(true)
+      this.callbacks.message('Two-point calibration saved.')
+    } catch { this.callbacks.message('Choose two distinct points on both surfaces.') }
+    this.cancel()
+  }
+}
