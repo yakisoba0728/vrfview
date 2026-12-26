@@ -105,7 +105,7 @@ export async function indexArtwork(cacheName, locale) {
 
 export async function inspectPaint() {
   const qa = window.paintQA, map = qa.catalog
-  const images = [...document.images].filter(img => img.checkVisibility())
+  const images = [...document.images].filter(img => img.checkVisibility({ visibilityProperty: true }))
   const board = document.getElementById('board'), viewport = board.getBoundingClientRect()
   const metrics = { visible: images.length, broken: 0, unverified: 0, untranslated: 0, overlaps: 0,
     miniatures: 0, map: 0, labels: 0, projected: 0, canvas: {}, roster: {}, feed: {}, log: {}, icons: {} }
@@ -183,4 +183,21 @@ export function layoutIssues() {
     issues.add('off-screen controls')
   }
   return [...issues]
+}
+
+/** Pick a recorded death from its painted CSS-pixel portrait, without an app test hook. */
+export function ghostPoint(id) {
+  const q = window.paintQA, board = document.getElementById('board'), rect = board.getBoundingClientRect()
+  const photo = document.querySelector('.player[data-player="' + id + '"] .portrait-image')?.src
+  const ghost = q.marks.find(m => m.source.src === photo && m.alpha < 0.8 && m.width >= 14)
+  if (!ghost || !q.text.some(m => m.text === '×' && Math.hypot(m.x - ghost.x, m.y - ghost.y) < 23)) return
+  return [rect.left + ghost.x, rect.top + ghost.y]
+}
+
+export function badgeDetails() {
+  const card = document.querySelector('.player.selected')
+  const name = card?.querySelector('.player-top strong')?.textContent
+  const agent = card?.querySelector('.agent')?.textContent
+  const pill = document.getElementById('following')
+  return !!card && !!name && !!agent && !pill.hidden && [name, agent.trim(), 'K/D/A'].every(s => pill.textContent.includes(s))
 }

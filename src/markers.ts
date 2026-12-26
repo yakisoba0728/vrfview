@@ -109,7 +109,7 @@ export function drawSpike(board: Board, frame: Frame, m: Matrix) {
   const at = project(m, s.at)
   if (at[0] < 0 || at[1] < 0 || at[0] > board.camera.width || at[1] > board.camera.height) return
   const p = board.labels.reserve(at, 44, 44) ? at : board.labels.site(at, 44, 44) ?? at
-  const active = s.status === 'planted' || s.status === 'defusing'
+  const active = frame.phase === 'POST-PLANT' && (s.status === 'planted' || s.status === 'defusing')
   const tint = s.status === 'defused' ? palette.defend : '#ffd36b'
   ctx.save()
   if (p !== at) {
@@ -129,7 +129,7 @@ export function drawSpike(board: Board, frame: Frame, m: Matrix) {
       ctx.globalAlpha = 1
     }
     disc(ctx, p, 16, '#1e1d18', '#302e2a', 4)
-    if (s.duration && frame.phase === 'POST-PLANT') ring(ctx, p, 16, frame.clock / 1000 / s.duration, tint, 2.8)
+    if (s.duration) ring(ctx, p, 16, frame.clock / 1000 / s.duration, tint, 2.8)
     if (s.status === 'defusing' && s.attemptStart !== undefined && s.attemptEnd !== undefined &&
       s.attemptEnd > s.attemptStart) {
       ring(ctx, p, 21, (frame.t - s.attemptStart) / (s.attemptEnd - s.attemptStart), palette.defend, 3)

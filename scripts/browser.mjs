@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { cacheName } from '../dist/assets.js'
 import { demo } from '../dist/demo.js'
+import { Replay } from '../dist/playback.js'
+import { reviewChecks } from './review-checks.mjs'
 import { chromium, until } from './chrome.mjs'
 
 const work = mkdtempSync(join(tmpdir(), 'vrfview-browser-'))
@@ -447,6 +449,13 @@ try {
   assert.equal(await js('document.getElementById("map-name").textContent'), 'Test grid')
   await file('#file', [exported])
   await check('document.getElementById("map-name").textContent==="Foundry" && document.getElementById("round-number").textContent==="R1"')
+  const interaction = {}
+  for (const lang of ['ko', 'en']) {
+    await send('Page.navigate', { url: base + '/?assets=on&lang=' + lang + '&bundle=sample.vrfview.json.gz' })
+    await check(`document.documentElement.lang==="${lang}" && !document.body?.classList.contains("pending") &&
+      document.getElementById("asset-state")?.dataset.state==="ready"`)
+    interaction[lang] = await reviewChecks({ client, replay: new Replay(sample), lang, synthetic: true })
+  }
   // Optional local-only packer smoke. No screenshots after the synthetic section.
   const inputs = JSON.parse(process.env.VRFVIEW_SMOKE_INPUTS || '[]')
   for (const files of inputs) {
@@ -462,7 +471,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ consoleAndPageErrors: errors.length, variance: [initial.variance, early.variance, late.variance],
-    fps, demoGzipBytes: fileBytes.length, mockCacheEntries: cached, localInputSets: inputs.length, checks: 'ok' }))
+    fps, interaction, demoGzipBytes: fileBytes.length, mockCacheEntries: cached, localInputSets: inputs.length, checks: 'ok' }))
 } finally {
   if (client) await client.close()
   server.close()

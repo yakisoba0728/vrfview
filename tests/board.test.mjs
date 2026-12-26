@@ -129,3 +129,11 @@ test('an unknown smoke, trap or area radius gets a hollow locator', () => {
     assert.ok(!b.paint.some(([key]) => key === 'fill'))
   }
 })
+
+test('a plant observed after elimination remains visible without a live pulse or attempt arc', () => {
+  const b = scene()
+  const spike = { status: 'planted', at: [200, 180, 0], duration: 45 }
+  drawSpike(b, { phase: 'POST-ROUND', clock: 2100, t: 7400, spike }, m)
+  assert.ok(b.paint.some(([key, image]) => key === 'drawImage' && image === b.art.spike))
+  assert.equal(b.paint.filter(([key]) => key === 'arc').length, 1)
+})

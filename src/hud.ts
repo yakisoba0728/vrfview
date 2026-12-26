@@ -85,8 +85,8 @@ export class Hud {
     const attack = round.attack ?? 'Red'
     setText('attack-score', hasTeams ? String(score[attack]).padStart(2, '0') : '–')
     setText('defend-score', hasTeams ? String(score[attack === 'Red' ? 'Blue' : 'Red']).padStart(2, '0') : '–')
-    const action = spike && (spike.status === 'planting' || spike.status === 'defusing' ||
-      spike.status === 'exploded' || spike.status === 'defused') ? t(spike.status) : phaseName(phase)
+    const attempt = phase !== 'POST-ROUND' && (spike?.status === 'planting' || spike?.status === 'defusing')
+    const action = spike && (attempt || spike.status === 'exploded' || spike.status === 'defused') ? t(spike.status) : phaseName(phase)
     setText('phase', action)
     setText('clock', clock.text)
     const node = el('clock')

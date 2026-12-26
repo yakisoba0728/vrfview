@@ -17,6 +17,7 @@ export class RoundStrip {
   private prices: Economy[] = []
   private last = ''
   private nodes: HTMLButtonElement[] = []
+  private previewed?: HTMLElement
 
   constructor(private board: Board) {}
 
@@ -37,17 +38,24 @@ export class RoundStrip {
       node.dataset.round = String(i)
       node.textContent = String(round.number)
       node.onpointerenter = () => this.preview(node)
+      node.onpointermove = () => { if (this.previewed !== node) this.preview(node) }
       node.onfocus = () => { if (node.matches(':focus-visible')) this.preview(node) }
-      node.onpointerleave = node.onblur = () => { el('round-tip').hidden = true }
+      node.onpointerleave = node.onblur = () => { if (this.previewed === node) this.hide() }
       strip.append(node)
       return node
     })
-    strip.onscroll = () => { el('round-tip').hidden = true }
-    el('round-tip').hidden = true
+    strip.onscroll = () => this.hide()
+    this.hide()
     this.invalidate()
   }
 
+  private hide() {
+    this.previewed = undefined
+    el('round-tip').hidden = true
+  }
+
   private preview(node: HTMLElement) {
+    this.previewed = node
     const tip = el('round-tip'), rect = node.getBoundingClientRect()
     tip.hidden = false
     tip.textContent = node.getAttribute('aria-label') ?? ''
@@ -117,5 +125,6 @@ export class RoundStrip {
     button('previous').disabled = index === 0
     button('next').disabled = index + 1 === this.nodes.length
     this.reveal()
+    if (this.previewed) this.preview(this.previewed)
   }
 }

@@ -61,3 +61,23 @@ test('observed environmental Spike damage never replaces the first player hit', 
   const events = [{ ...hit, t: time, weapon: 'Spike' }, { ...hit, t: time + 1, weapon: '스파이크' }, hit]
   assert.equal(new Replay({ ...data, events }).firstHits[0], hit)
 })
+
+test('a post-round plant is still seekable without replacing the segment end countdown', () => {
+  const data = demo()
+  const round = data.rounds[0]
+  const plant = { t: round.post + 1000, kind: 'plant', seconds: 45 }
+  const replay = new Replay({ ...data, events: [plant] })
+  const frame = replay.frame(plant.t + 801)
+  assert.equal(replay.plants[0], plant)
+  assert.equal(frame.phase, 'POST-ROUND')
+  assert.deepEqual(frameClock(frame), { text: '0:05', hint: 'roundEndCountdown' })
+})
+
+test('first hit falls back to an attributed live enemy kill only when recorded damage is absent', () => {
+  const data = demo(), t = data.rounds[0].live + 400, victim = { t, kind: 'kill', p: 1, target: 6 }
+  const match = events => new Replay({ ...data, events })
+  assert.equal(match([victim]).firstAction(0), victim)
+  assert.equal(match([{ ...victim, target: 2 }]).firstAction(0), undefined)
+  assert.equal(match([{ ...victim, estimate: true }]).firstAction(0), undefined)
+  assert.equal(match([{ ...victim, t: data.rounds[0].post + 10 }]).firstAction(0), undefined)
+})

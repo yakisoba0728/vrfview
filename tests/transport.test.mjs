@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { EventLog } from '../dist/event-log.js'
+import { Inspector } from '../dist/controls.js'
+import { demo, DEMO_ROUND } from '../dist/demo.js'
+import { Replay } from '../dist/playback.js'
+import { markerX, timelineTarget } from '../dist/timeline.js'
+import { Transport } from '../dist/transport.js'
+
+const replay = new Replay(demo('Bind')), round = replay.data.rounds[DEMO_ROUND]
+const first = replay.kills[DEMO_ROUND][0]
+
+/** Exercise controller state transitions independently of the browser animation cadence. */
+function setup(t) {
+  const nodes = new Map()
+  const get = id => {
+    if (!nodes.has(id)) nodes.set(id, {
+      id, dataset: {}, attributes: {}, classList: { toggle() {} }, hidden: true,
+      setAttribute(key, value) { this.attributes[key] = value },
+      focus() { document.activeElement = this },
+      blur() { document.activeElement = null },
+      setPointerCapture() {},
+    })
+    return nodes.get(id)
+  }
+  const panels = ['events', 'layers', 'map', 'heat'].map(key => get(key + '-panel'))
+  const toggles = panels.map(node => {
+    const key = node.id.split('-')[0], button = get(key + '-button')
+    button.dataset.panel = key
+    return button
+  })
+  const saved = [globalThis.window, globalThis.document]
+  t.after(() => {
+    for (const [i, key] of ['window', 'document'].entries()) {
+      if (saved[i]) globalThis[key] = saved[i]
+      else delete globalThis[key]
+    }
+  })
+  globalThis.document = { getElementById: get, querySelectorAll: selector => selector === '.panel' ? panels : toggles }
+  globalThis.window = { setTimeout: () => 0 }
+  const board = { replay }, summary = { stage: 0, refresh: 0, cancel: 0 }
+  const inspector = new Inspector(() => { summary.refresh++ })
+  const timeline = {
+    hide() {},
+    target: (x, frame, snap) => timelineTarget(x, 390, frame.round, [first], snap),
+    preview(x, frame, snap) { summary.preview = this.target(x, frame, snap).time },
+  }
+  const log = { filter: (_, i) => { summary.index = i }, resume: i => { summary.index = i } }
+  const transport = new Transport(board, { timeline, log }, {
+    showStage() { summary.stage++ }, refresh() { summary.refresh++ },
+    cancel() { summary.cancel++ }, blocked: () => !!summary.blocked,
+  }, round.start)
+  return { transport, get, board, inspector, summary }
+}
+
+test('keyboard panels protect the board and return focus to the correct trigger', t => {
+  const { get, inspector } = setup(t)
+  for (const key of ['events', 'layers', 'map', 'heat']) {
+    const opener = get(key + '-button')
+    get('workspace').scrollTop = 122
+    inspector.show(key, opener)
+    if (key === 'events') assert.equal(get('workspace').scrollTop, 0)
+    assert.ok(inspector.open && !get('inspector').hidden && !get(key + '-panel').hidden)
+    assert.equal(opener.attributes['aria-expanded'], 'true')
+    assert.equal(document.activeElement, get('close'))
+    inspector.close()
+    assert.ok(!inspector.open && get('inspector').hidden)
+    assert.equal(opener.attributes['aria-expanded'], 'false')
+    assert.equal(document.activeElement, opener)
+  }
+})
+
+test('all four action buttons jump exactly and pre-roll stops once at the selected kill', t => {
+  const { transport, get, board, summary } = setup(t)
+  const current = () => transport.frame().t
+  for (const [id, time] of [['live', round.live], ['first-hit', replay.firstHits[DEMO_ROUND].t],
+    ['plant', replay.plants[DEMO_ROUND].t], ['next-kill', first.t]]) {
+    transport.round(DEMO_ROUND)
+    transport.play(true)
+    get(id).onclick()
+    assert.equal(current(), time)
+    assert.equal(summary.index, DEMO_ROUND)
+    assert.equal(transport.running, false)
+  }
+  assert.equal(board.spotlight, first)
+  get('speeds').value = '8'
+  get('speeds').onchange()
+  get('lead-in').onclick()
+  assert.equal(current(), first.t - 3000)
+  assert.ok(transport.running)
+  transport.tick(5)
+  transport.tick(379)
+  assert.equal(current(), first.t - 8)
+  transport.tick(450)
+  assert.equal(current(), first.t)
+  assert.equal(transport.running, false)
+  assert.equal(board.selectedEvent, first)
+  assert.equal(board.spotlight, first)
+  transport.jump(round.start + 12)
+  get('lead-in').onclick()
+  assert.equal(current(), round.start)
+  transport.tick(100)
+  transport.tick(225)
+  assert.equal(current(), round.start + 12)
+  summary.blocked = true
+  transport.play(true)
+  get('plant').onclick()
+  assert.ok(!transport.running && current() === round.start + 12)
+})
+
+test('a click seeks the previewed ms, a drag scrubs freely and lost capture restores playing time once', t => {
+  const { transport, get, board, summary } = setup(t)
+  const x = markerX(first.t, round, 390), slider = get('seek')
+  const mouse = clientX => ({ clientX, pointerId: 1, button: 0, pointerType: 'mouse', preventDefault() {} })
+  for (const offset of [-8, 0, 8]) {
+    const event = mouse(x + offset)
+    slider.onpointermove(event)
+    slider.onpointerdown(event)
+    slider.onpointerup(event)
+    assert.equal(summary.preview, first.t)
+    assert.equal(transport.frame().t, summary.preview)
+    assert.equal(board.selectedEvent, first)
+    assert.ok(!transport.running)
+  }
+  transport.play(true)
+  slider.onpointerdown(mouse(x - 30))
+  slider.onpointermove(mouse(x + 6))
+  assert.equal(transport.frame().t, summary.preview)
+  assert.notEqual(transport.frame().t, first.t)
+  assert.ok(!transport.running)
+  slider.onpointercancel()
+  const calls = summary.cancel
+  slider.onlostpointercapture()
+  assert.equal(summary.cancel, calls)
+  assert.equal(transport.frame().t, first.t)
+  assert.ok(transport.running)
+  slider.onpointerdown(mouse(x - 24))
+  slider.onpointermove(mouse(x + 1))
+  slider.onpointerup(mouse(x + 1))
+  assert.ok(transport.running)
+  assert.equal(transport.frame().t, timelineTarget(x + 1, 390, round, [], false).time)
+})
+
+test('focused range commands cannot leak into another round or consume native edit modifiers', t => {
+  const { transport, get } = setup(t)
+  const keys = (key, options = {}) => {
+    let handled = false
+    get('seek').onkeydown({ key, ...options, preventDefault() { handled = true } })
+    return handled
+  }
+  assert.ok(keys('ArrowRight'))
+  assert.ok(keys('ArrowLeft', { shiftKey: true }))
+  assert.equal(transport.frame().t, round.start + 900)
+  assert.ok(!keys('ArrowRight', { ctrlKey: true }))
+  assert.ok(!keys('ArrowRight', { isComposing: true }))
+  assert.ok(keys('PageUp'))
+  assert.equal(transport.frame().t, round.start + 5900)
+  assert.ok(keys('End') && keys('ArrowRight'))
+  assert.equal(transport.frame().t, round.end - 1)
+  assert.ok(keys('Home') && keys('PageDown'))
+  assert.equal(transport.frame().t, round.start)
+})
+
+test('the event log reveals a full active row, yields to manual scrolling and resumes on Now', t => {
+  const { get } = setup(t)
+  const log = get('log'), rowHeight = 44, viewport = 154
+  log.scrollTop = 0
+  log.clientHeight = viewport
+  log.getBoundingClientRect = () => ({ top: 0, height: viewport, bottom: viewport })
+  log.replaceChildren = () => {}
+  log.contains = () => false
+  get('event-player').value = '0'
+  get('events-panel').hidden = get('inspector').hidden = false
+  const name = () => ''
+  const view = new EventLog({ replay, info: { players: new Map(), detail: name, icon: name, describe: name, badges: name } })
+  let rows
+  log.querySelectorAll = () => {
+    rows = Array.from(log.innerHTML.matchAll(/data-time="(\d+)"/g), ([, time], i) => {
+      const node = get('row' + i)
+      node.attributes = {}
+      node.offsetHeight = rowHeight
+      node.time = Number(time)
+      node.getBoundingClientRect = () => {
+        const top = rowHeight * i - log.scrollTop
+        return { top, height: rowHeight, bottom: top + rowHeight }
+      }
+      return node
+    })
+    return rows
+  }
+  const update = (ms, change = false) => view.update(replay.frame(round.start + ms), change)
+  const visible = () => {
+    const row = rows.find(r => r.attributes['aria-current'] === 'true')
+    const { top, bottom } = row.getBoundingClientRect()
+    return top >= 0 && bottom <= viewport
+  }
+  update(53850, true)
+  assert.ok(visible() && log.scrollTop > 0)
+  log.onscroll()
+  assert.equal(get('current-event').attributes['aria-pressed'], 'true')
+  log.scrollTop = 0
+  log.onscroll()
+  update(85600)
+  assert.ok(!visible() && log.scrollTop === 0)
+  assert.equal(get('current-event').attributes['aria-pressed'], 'false')
+  view.resume(DEMO_ROUND)
+  update(85600)
+  assert.ok(visible())
+  view.filter('kill', DEMO_ROUND - 1)
+  update(85600)
+  assert.equal(get('browsing').hidden, false)
+  view.resume(DEMO_ROUND)
+  update(85600)
+  assert.ok(get('browsing').hidden && visible())
+  view.filter('kill', DEMO_ROUND)
+  update(500)
+  assert.equal(log.scrollTop, 0)
+  assert.ok(rows.every(r => r.attributes['aria-current'] !== 'true'))
+})

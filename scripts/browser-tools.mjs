@@ -1,4 +1,5 @@
 /** Shared local origin and Chromium controls for offline and live verification. */
+import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
@@ -34,13 +35,16 @@ export function controls({ send, evaluate: js }) {
     await js(`{const s=${node(selector)};s.value=${JSON.stringify(value)};s.dispatchEvent(new Event("change"))}`)
     await tick()
   }
-  const resize = async (width, height) => {
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+  const resize = async (width, height, deviceScaleFactor = 1) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false })
     await tick()
   }
-  const key = async key => {
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key })
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key })
+  const codes = { ' ': 32, Tab: 9, Escape: 27, Enter: 13, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35,
+    ArrowUp: 38, ArrowDown: 40, PageUp: 33, PageDown: 34 }
+  const key = async (key, modifiers = 0) => {
+    const init = { key, modifiers, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key] }
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...init, text: key === ' ' ? key : undefined })
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...init })
     await tick()
   }
   const file = async (selector, files) => {
@@ -49,14 +53,37 @@ export function controls({ send, evaluate: js }) {
     // Chromium will report a size but refuse reads for non-canonical paths containing "..".
     await send('DOM.setFileInputFiles', { nodeId, files: files.map(path => realpathSync(path)) })
   }
+  let pressed = false
   const mouse = async (type, x, y) => {
-    await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
+    if (type !== 'mouseMoved') pressed = type === 'mousePressed'
+    await send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !pressed ? 'none' : 'left',
+      buttons: pressed ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 })
   }
   const clickAt = async (x, y) => { await mouse('mousePressed', x, y); await mouse('mouseReleased', x, y); await tick() }
+  const point = async selector => {
+    const xy = await js(`(() => {
+      const el = ${node(selector)}
+      if (!el || el.disabled) return null
+      el.scrollIntoView({ block: "nearest", inline: "nearest" })
+      const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+      return r.width && r.height && el.contains(document.elementFromPoint(x, y)) ? [x, y] : null
+    })()`)
+    assert.ok(xy, 'Unavailable control ' + selector)
+    return xy
+  }
+  const pointerClick = async selector => clickAt(...await point(selector))
+  const touch = async (x, y) => {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true })
+    try {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await tick()
+    } finally { await send('Emulation.setTouchEmulationEnabled', { enabled: false }) }
+  }
   const rect = selector => js(`${node(selector)}.getBoundingClientRect().toJSON()`)
   const seek = async fraction => {
     await js(`{const s=document.getElementById('seek');s.value=Number(s.min)+(Number(s.max)-Number(s.min))*${fraction};s.dispatchEvent(new Event('input'))}`)
     await tick()
   }
-  return { check, tick, node, click, select, resize, key, file, mouse, clickAt, rect, seek }
+  return { check, tick, node, click, select, resize, key, file, mouse, clickAt, point, pointerClick, touch, rect, seek }
 }
