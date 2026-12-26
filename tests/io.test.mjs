@@ -151,6 +151,27 @@ test('browser projections suppress contradictory site evidence and duplicate ult
   assert.equal(b.provenance.diagnostics.ultimateMarkers, 2)
 })
 
+test('projected effects keep only a public agent name and observed ability differences', async () => {
+  const effect = (guid, leaf) => ({
+    type: 'actor_spawned', time_ms: 5, actor_net_guid: guid,
+    replication_class_path: '/Game/Characters/Gumshoe/PrivateLocation/' + leaf, location: [40, 60, 100],
+  })
+  const events = file('events.ndjson', [
+    effect(10, 'Zone_CyberCage'), effect(11, 'GameObject_Tripwire'),
+    { type: 'actor_closed', time_ms: 50, actor_net_guid: 10 },
+  ])
+  const movement = file('movement.ndjson', [{ time_ms: 1, shooter_character_net_guid: 2,
+    position: { x: 3, y: 5, z: 0 }, yaw: 0, pitch: 0 }])
+  const b = await loadFiles([movement, events])
+  const traps = b.events.filter(e => e.kind === 'trap')
+  assert.equal(traps.length, 2)
+  assert.equal(traps[0].effectAgent, 'Gumshoe')
+  assert.equal(traps[0].slot, 4)
+  assert.equal(traps[0].end, 50)
+  assert.equal(traps[1].slot, undefined)
+  assert.doesNotMatch(JSON.stringify(b), /PrivateLocation/)
+})
+
 test('local bundle URL stays on the static origin', () => {
   const base = 'http://127.0.0.1:4173/viewer/'
   assert.equal(bundleUrl('data/demo.json', base).pathname, '/viewer/data/demo.json')

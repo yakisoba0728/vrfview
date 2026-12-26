@@ -20,6 +20,9 @@ const labels = {
     ['Sunset', '선셋', 'Juliett'], ['Abyss', '어비스', 'Infinity'], ['Corrode', '코로드', 'Rook'],
     ['Summit', '서밋', 'Plummet'], ['District', '디스트릭트', 'HURM_Alley'], ['Kasbah', '카즈바', 'HURM_Bowl'],
     ['Drift', '드리프트', 'HURM_Helix'], ['Glitch', '글리치', 'HURM_HighTide'], ['Piazza', '피아자', 'HURM_Yard'],
+    ['Gauntlet', '건틀릿', 'AbilityDraft'], ['Basic Training', '기초 훈련', 'NPEV2'],
+    ['Skirmish A', '난투 A'], ['Skirmish B', '난투 B'], ['Skirmish C', '난투 C'],
+    ['Skirmish D', '난투 D'], ['Skirmish E', '난투 E'],
     ['The Range', '사격장', 'Range', 'RangeV2'], ['Foundry', '파운드리'], ['Unknown map', '맵 정보 없음'],
   ]),
   agents: index([
@@ -68,6 +71,8 @@ const byInventory: Record<number, AbilitySlot> = { 3: 'Grenade', 4: 'Ability1', 
 // In particular, Chamber's slow can come from two different abilities.
 const effects: Record<string, Partial<Record<ReplayEvent['kind'], AbilitySlot>>> = {
   Jett: { smoke: 'Grenade' },
+  Hush: { blind: 'Ability1' },
+  Miks: { smoke: 'Ability2' },
   Clove: { smoke: 'Ability2', ground: 'Ability1' },
   Omen: { smoke: 'Ability2', blind: 'Ability1' },
   Brimstone: { smoke: 'Ability2', ground: 'Ability1' },
@@ -99,7 +104,7 @@ export function eventSlot(event: ReplayEvent, agent: string): AbilitySlot | unde
 
 // Damage reports can use an ability name in the weapon field.
 export const skillWeapons: [string, AbilitySlot, string, string][] = [
-  ['Chamber', 'Ability1', 'Headhunter', '헤드헌터'], ['Chamber', 'Ultimate', 'Tour de Force', '역작'],
+  ['Chamber', 'Ability1', 'Headhunter', '헤드헌터'], ['Chamber', 'Ultimate', 'Tour De Force', '역작'],
   ['Sova', 'Ultimate', "Hunter's Fury", '사냥꾼의 분노'], ['Sova', 'Ability1', 'Shock Bolt', '충격 화살'],
   ['Phoenix', 'Ability1', 'Hot Hands', '뜨거운 손'], ['Gekko', 'Grenade', 'Mosh Pit', '폭파봇 지옥'],
   ['Tejo', 'Ability2', 'Guided Salvo', '유도 일제 사격'], ['Tejo', 'Ability1', 'Special Delivery', '특별 배송'],

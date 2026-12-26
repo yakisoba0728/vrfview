@@ -256,6 +256,25 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(effects.inherit(33, 2600), {"effectAgent": "Wushu"})
         self.assertNotIn("class_path", json.dumps(effects.zones))
 
+    def test_slow_owner_and_cage_class_can_disambiguate_an_ability(self):
+        effects = Effects(Export(self.export), {})
+        effects.classes.update({
+            70: "/Game/Characters/Deadeye/Gun_Deadeye_X_Giantslayer_C",
+            71: "/Game/Characters/Deadeye/GameObject_Deadeye_E_Trap_C",
+        })
+        for guid, owners, expected in ((81, [70], 9), (82, [71], 3), (83, [], None), (84, [70, 71], None)):
+            for owner in owners:
+                effects.observe(guid, 550, "Owner", owner)
+            effects.observe(guid, 750, "Owner", 71)
+            event = {"t": 500, "end": 700, "kind": "ground"}
+            effects.hint(guid, event, {}, [{"agent": "Deadeye"}], "/Game/Characters/Deadeye/Zone_Slow")
+            self.assertEqual(event.get("slot"), expected)
+            self.assertEqual(event["effectAgent"], "Deadeye")
+            self.assertNotIn("p", event)
+        trap = {"t": 500, "kind": "trap"}
+        effects.hint(85, trap, {}, [{"agent": "Gumshoe"}], "/Game/Characters/Gumshoe/Zone_CyberCage")
+        self.assertEqual(trap["slot"], 4)
+
     def test_blind_source_keeps_only_local_actor_and_observed_slot(self):
         row = {"source": {"instigator_net_guid": 10, "inventory": {"slot": 5}, "body": "private-host"}}
         result = _project("blinds", row)

@@ -80,7 +80,7 @@ function placed(path: string): Kind | undefined {
   const leaf = path.split('/').at(-1) ?? ''
   if (!/^(zone|gameobject|patch|pawn)_/i.test(leaf)) return undefined
   if (/wall|screen|barrier/i.test(leaf)) return 'wall'
-  if (/smoke|dome|nebula/i.test(leaf)) return 'smoke'
+  if (/smoke|dome|nebula|darkcover/i.test(leaf)) return 'smoke'
   if (/cage|trap|tripwire|alarmbot/i.test(leaf)) return 'trap'
   if (/^patch_|molotov|nanoswarm|slowfield/i.test(leaf)) return 'ground'
   return undefined
@@ -200,7 +200,8 @@ class Projection {
       const kind = placed(path)
       if (kind && at && !this.effects.has(guid)) {
         const effectAgent = path.match(/\/Characters\/([a-z]{2,24})\//i)?.[1]
-        const event = { t, kind, at, effectAgent }
+        const event: ReplayEvent = { t, kind, at, effectAgent }
+        if (effectAgent === 'Gumshoe' && kind === 'trap' && /cage/i.test(path.split('/').at(-1)!)) event.slot = 4
         this.effects.set(guid, event)
         this.references.push({ event })
       }

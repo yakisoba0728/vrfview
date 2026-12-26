@@ -67,7 +67,8 @@ class Effects:
 
     def hint(self, guid, event, pawns, players, path=None):
         """Keep only a public codename and an unambiguous roster index, never an actor ID."""
-        name = agent(path or self.classes.get(guid))
+        source = path or self.classes.get(guid, "")
+        name = agent(source)
         if not name:
             return
         start, end = event["t"], event.get("end")
@@ -82,6 +83,9 @@ class Effects:
             event["p"] = p
         elif any(player["agent"] == name for player in players):
             event["effectAgent"] = name
+        # Both Cyber Cage and Trapwire arrive in the trap family. Only the former uses Q.
+        if name == "Gumshoe" and event["kind"] == "trap" and "cage" in source.rsplit("/", 1)[-1].lower():
+            event["slot"] = 4
         # Chamber's slow field can come from either a trap or an ultimate kill.
         # Never disambiguate it using the letter in the field's class name.
         if name == "Deadeye" and event["kind"] == "ground":
