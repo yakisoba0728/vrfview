@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib'
 import { parseBundle, loadFiles, bundleUrl } from '../dist/importers.js'
 import { catalog, findAgent, findWeapon, findMap, mediaURL } from '../dist/assets.js'
 import { demo } from '../dist/demo.js'
+import { errorNotice } from '../dist/i18n.js'
 import { Replay } from '../dist/playback.js'
 
 const file = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\r\n')], name)
@@ -15,6 +16,9 @@ test('native gzip magic detection rejects malformed input and accepts a v1 bundl
   assert.equal((await loadFiles([new File([raw], 'game.vrfview.json')])).version, 1)
   await assert.rejects(() => parseBundle(new Blob([new Uint8Array([31, 139, 0])])))
   await assert.rejects(() => parseBundle(new Blob(['{}'])))
+  const gone = { slice() { throw new DOMException('file changed', 'NotReadableError') } }
+  await assert.rejects(() => parseBundle(gone), err => errorNotice(err).key === 'fileReadError')
+  await assert.rejects(() => parseBundle(new Blob(['bad'])), err => errorNotice(err).key === 'jsonError')
 })
 
 test('Valplay actor, property, RPC, shot and server timeline rows resolve with no account metadata', async () => {

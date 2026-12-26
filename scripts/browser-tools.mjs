@@ -1,7 +1,7 @@
 /** Shared local origin and Chromium controls for offline and live verification. */
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { until } from './chrome.mjs'
 
@@ -46,7 +46,8 @@ export function controls({ send, evaluate: js }) {
   const file = async (selector, files) => {
     const root = await send('DOM.getDocument')
     const { nodeId } = await send('DOM.querySelector', { nodeId: root.root.nodeId, selector })
-    await send('DOM.setFileInputFiles', { nodeId, files })
+    // Chromium will report a size but refuse reads for non-canonical paths containing "..".
+    await send('DOM.setFileInputFiles', { nodeId, files: files.map(path => realpathSync(path)) })
   }
   const mouse = async (type, x, y) => {
     await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })

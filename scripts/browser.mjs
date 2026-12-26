@@ -394,7 +394,8 @@ try {
   for (const files of inputs) {
     await click('#demo')
     await file('#file', files)
-    await check('!document.getElementById("source").textContent.includes("Demo")', 120000)
+    await check('document.getElementById("save-demo").hidden || (!document.getElementById("toast").hidden && document.getElementById("workspace").ariaBusy==="false")', 120000)
+    assert.ok(await js('document.getElementById("save-demo").hidden'), 'Could not import a supplied local replay')
     await tick()
     assert.ok((await pixels()).variance > 50)
     assert.ok(await js('document.querySelectorAll(".round").length>1 && document.querySelectorAll(".player").length>=10'))

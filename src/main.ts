@@ -37,6 +37,7 @@ function message(key?: MessageKey, hold = false, ...values: InlineValue[]) {
   const toast = el('toast')
   clearTimeout(toastTimeout)
   notice = key ? { key, values } : undefined
+  el('workspace').setAttribute('aria-busy', String(hold))
   toast.hidden = !key
   toast.textContent = key ? tr(key, ...values) : ''
   if (key && !hold) toastTimeout = window.setTimeout(() => { toast.hidden = true; notice = undefined }, 3800)

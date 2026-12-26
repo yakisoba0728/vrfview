@@ -194,6 +194,7 @@ export const messages = {
   noImage: ['Open a local image before importing alignment.', '맞춤 설정을 불러오기 전에 내 맵 이미지를 여세요.'],
   alignmentError: ['Invalid map alignment. Check the JSON file and both reference points.', '맵 이미지를 맞출 수 없습니다. JSON 파일과 두 기준점을 확인하세요.'],
   gzipError: ['This browser cannot open gzip files.', '이 브라우저에서는 gzip 파일을 열 수 없습니다.'],
+  fileReadError: ['Cannot access this file. Choose it again from a local folder.', '파일에 접근할 수 없습니다. 이 기기에 저장된 파일을 다시 선택하세요.'],
   jsonError: ['Cannot read replay JSON. Check the file and gzip stream.', '리플레이 JSON을 읽을 수 없습니다. 파일과 압축 상태를 확인하세요.'],
   invalidLine: ['Invalid JSON at line {0}.', '{0}번째 줄의 JSON 형식이 올바르지 않습니다.'],
   objectLine: ['Expected an object at line {0}.', '{0}번째 줄에 JSON 객체가 필요합니다.'],
@@ -264,6 +265,7 @@ export class ViewerError extends Error {
 }
 export function errorNotice(reason: unknown): Notice {
   if (reason instanceof ViewerError) return reason.notice
+  if (reason instanceof DOMException && reason.name === 'NotReadableError') return { key: 'fileReadError', values: [] }
   if (reason instanceof Error && reason.message.startsWith('Invalid vrfview v1 bundle')) return { key: 'bundleError', values: [] }
   return { key: 'error', values: [] }
 }

@@ -28,7 +28,10 @@ async function stream(blob: Blob) {
 export async function parseBundle(blob: Blob): Promise<Bundle> {
   let data: unknown
   try { data = await new Response(await stream(blob)).json() }
-  catch (error) { throw error instanceof ViewerError ? error : new ViewerError('jsonError') }
+  catch (error) {
+    if (error instanceof ViewerError || error instanceof DOMException && error.name === 'NotReadableError') throw error
+    throw new ViewerError('jsonError')
+  }
   return validate(data)
 }
 
