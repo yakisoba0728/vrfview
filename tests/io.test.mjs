@@ -161,7 +161,7 @@ test('runtime catalog fetch is mocked, omits credentials and matches developer n
   const request = t.mock.method(globalThis, 'fetch', async (url, config) => {
     assert.equal(config.credentials, 'omit')
     assert.equal(config.referrerPolicy, 'no-referrer')
-    assert.ok(url.endsWith('/agents?isPlayableCharacter=true'))
+    assert.ok(url.endsWith('/agents?isPlayableCharacter=true&language=en-US'))
     return Response.json({ data: [{ displayName: 'Jett', developerName: 'Wushu', role: { displayName: 'Duelist' } },
       { displayName: 'Sova', developerName: 'Hunter' }, { displayName: 'Clove', developerName: 'Smonk' }] })
   })

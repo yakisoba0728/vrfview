@@ -403,7 +403,7 @@ window.onkeydown = e => {
 // A URL-selected match should not trigger any requests for the demo's portraits.
 install(demo(), true, !!query.get('bundle'))
 window.addEventListener('online', () => {
-  if (assetsEnabled && board.art.status === 'Vector fallback') loadAssets()
+  if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })
 new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(el('stage'))
 window.addEventListener('resize', () => { board.resize(); maps.resize(); refresh() })
