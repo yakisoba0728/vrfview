@@ -447,10 +447,22 @@ try {
   const local = join(work, 'packed.vrfview.json.gz')
   writeFileSync(local, packed)
   await click('#demo')
+  // Supersede a real worker while it is decompressing an earlier file.
+  await file('#file', [exported])
   await file('#file', [local])
-  await check('document.getElementById("map-name").textContent==="Test grid"')
+  await check('document.getElementById("map-name").textContent==="Test grid" && document.getElementById("workspace").ariaBusy==="false"')
   const unsupported = join(work, 'unsupported.json')
   writeFileSync(unsupported, JSON.stringify({ format: 'vrfview', version: 7 }))
+  await file('#image-file', [unsupported])
+  await check('document.getElementById("toast").textContent.includes("PNG, SVG or WebP")')
+  assert.ok(await js(`(() => {
+    const files = new DataTransfer()
+    files.items.add(new File(['{}'], 'sample.json'))
+    window.dispatchEvent(new DragEvent('dragenter', { dataTransfer: files }))
+    if (document.getElementById('drop').hidden) return false
+    window.dispatchEvent(new DragEvent('dragend', { dataTransfer: files }))
+    return document.getElementById('drop').hidden
+  })()`))
   await file('#file', [unsupported])
   await check('document.getElementById("toast").textContent.includes("Invalid vrfview")')
   assert.equal(await js('document.getElementById("map-name").textContent'), 'Test grid')

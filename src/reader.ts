@@ -1,13 +1,24 @@
 /** A file selection supersedes both an initial URL request and any worker. */
-import { errorNotice } from './i18n.js'
+import { errorNotice, ViewerError } from './i18n.js'
 import type { Notice } from './i18n.js'
 import type { Bundle } from './model.js'
 
 type Reply = { progress?: number, error?: Notice, bundle?: Bundle }
 type ReaderEvents = {
+  loading: (step: 'opening' | 'reading') => void
   progress: (rows: number) => void
   ready: (data: Bundle) => void
   fail: (error: Notice) => void
+}
+
+/** The only request derived from the query string is an explicit same-origin replay URL. */
+export function bundleUrl(raw: string, base: string) {
+  let url: URL
+  try { url = new URL(raw, base) } catch { throw new ViewerError('urlError') }
+  if (url.origin !== new URL(base).origin || !/^https?:$/.test(url.protocol) || url.username || url.password) {
+    throw new ViewerError('urlError')
+  }
+  return url
 }
 
 export class ReplayReader {
@@ -24,14 +35,27 @@ export class ReplayReader {
     this.worker = undefined
   }
 
-  begin() {
+  async open(raw: string, base: string) {
     this.cancel()
     this.request = new AbortController()
-    return this.request.signal
+    const { signal } = this.request
+    try {
+      const address = bundleUrl(raw, base)
+      this.events.loading('opening')
+      const response = await fetch(address, { redirect: 'error', signal })
+      if (!response.ok) throw new ViewerError('serverError', response.status)
+      const blob = await response.blob()
+      if (!signal.aborted) this.read([new File([blob], 'replay.vrfview.json')])
+    } catch (reason) {
+      if (signal.aborted) return
+      this.cancel()
+      this.events.fail(errorNotice(reason))
+    }
   }
 
   read(files: File[]) {
     this.cancel()
+    this.events.loading('reading')
     const fail = (notice: Notice = { key: 'workerError', values: [] }) => {
       this.cancel()
       this.events.fail(notice)

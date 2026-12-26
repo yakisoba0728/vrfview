@@ -2,10 +2,11 @@
 import { ViewerError } from './i18n.js'
 import { record, timestamp, validate } from './model.js'
 import type { Bundle } from './model.js'
-
 import { Projection } from './projection.js'
 import type { Row } from './interchange.js'
 import { str } from './interchange.js'
+
+export { bundleUrl } from './reader.js'
 
 type Progress = (rows: number) => void
 
@@ -94,14 +95,4 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
     projection.tables[table] = observations
   }
   return projection.finish()
-}
-
-/** The only request derived from the query string is an explicit same-origin replay URL. */
-export function bundleUrl(raw: string, base: string) {
-  let url: URL
-  try { url = new URL(raw, base) } catch { throw new ViewerError('urlError') }
-  if (url.origin !== new URL(base).origin || !/^https?:$/.test(url.protocol) || url.username || url.password) {
-    throw new ViewerError('urlError')
-  }
-  return url
 }

@@ -9,9 +9,9 @@ import type { Panel } from './controls.js'
 import type { Tool } from './drawing.js'
 import { Hud } from './hud.js'
 import { active, button, el, input, select } from './ui.js'
-import { errorNotice, initialLanguage, language, number, setLanguage, t as tr, ViewerError } from './i18n.js'
+import { errorNotice, initialLanguage, language, number, setLanguage, t as tr } from './i18n.js'
 import type { InlineValue, MessageKey, Notice } from './i18n.js'
-import { bundleUrl } from './importers.js'
+import { fileControls } from './file-controls.js'
 import { MapControls } from './map-controls.js'
 import type { Bundle } from './model.js'
 import { ReplayReader } from './reader.js'
@@ -20,6 +20,7 @@ import { Replay } from './playback.js'
 import type { Heat } from './playback.js'
 
 const query = new URL(location.href).searchParams
+const requested = query.get('bundle')
 const canvas = el<HTMLCanvasElement>('board')
 const inspector = new Inspector(refresh), dialog = el<HTMLDialogElement>('shortcuts')
 let resumeAfterHelp: Transport | undefined
@@ -209,23 +210,18 @@ function showAfterLoadError() {
 }
 
 const reader = new ReplayReader({
+  loading: step => { transport.play(false); message(step, true) },
   ready: bundle => install(bundle),
   progress: rows => message('readingRows', true, number(rows)),
   fail: notice => { showAfterLoadError(); message(notice.key, false, ...notice.values) },
 })
 
-function readReplay(files: File[]) {
-  transport.play(false)
-  message('reading', true)
-  reader.read(files)
-}
-
-function openFiles(files: File[]) {
-  if (!files.length) return
-  if (files.length === 1 && /\.(svg|png|webp)$/i.test(files[0].name)) {
-    void maps.open(files[0]).then(syncLayers).catch(error)
-  } else readReplay(files)
-}
+fileControls({
+  replay: files => reader.read(files),
+  image: file => maps.open(file).then(syncLayers),
+  calibration: file => maps.import(file),
+  error,
+})
 
 function showDemo(map: typeof demoMap) {
   reader.cancel()
@@ -242,33 +238,6 @@ button('save-demo').onclick = async () => {
   try { await downloadDemo(demoMap) } catch (reason) { error(reason) }
   finally { save.disabled = false }
 }
-button('open').onclick = () => input('file').click()
-button('map-open').onclick = () => input('image-file').click()
-button('cal-open').onclick = () => input('cal-file').click()
-for (const id of ['file', 'image-file', 'cal-file']) {
-  input(id).onchange = () => {
-    const files = Array.from(input(id).files ?? [])
-    if (id === 'cal-file' && files[0]) void maps.import(files[0]).catch(error)
-    else openFiles(files)
-    input(id).value = ''
-  }
-}
-let drag = 0
-window.addEventListener('dragenter', e => {
-  if (!e.dataTransfer?.types.includes('Files')) return
-  e.preventDefault()
-  drag++
-  el('drop').hidden = false
-})
-window.addEventListener('dragover', e => e.preventDefault())
-window.addEventListener('dragleave', () => { drag = Math.max(0, drag - 1); if (!drag) el('drop').hidden = true })
-window.addEventListener('drop', e => {
-  e.preventDefault()
-  drag = 0
-  el('drop').hidden = true
-  openFiles(Array.from(e.dataTransfer?.files ?? []))
-})
-
 button('zoom-in').onclick = () => centerZoom(1.25)
 button('zoom-out').onclick = () => centerZoom(0.8)
 button('reset').onclick = reset
@@ -400,8 +369,8 @@ window.onkeydown = e => {
 }
 
 // A URL-selected match should not trigger any requests for the demo's portraits.
-document.body.classList.toggle('pending', !!query.get('bundle'))
-install(demo(demoMap), true, !!query.get('bundle'))
+document.body.classList.toggle('pending', !!requested)
+install(demo(demoMap), true, !!requested)
 document.addEventListener('visibilitychange', () => transport.resumeClock())
 window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
@@ -426,17 +395,4 @@ function resize() {
 }
 trackResolution()
 window.addEventListener('resize', resize)
-if (query.get('bundle')) {
-  try {
-    const address = bundleUrl(query.get('bundle')!, location.href)
-    message('opening', true)
-    const signal = reader.begin()
-    void fetch(address, { redirect: 'error', signal }).then(async response => {
-      if (!response.ok) throw new ViewerError('serverError', response.status)
-      const blob = await response.blob()
-      if (!signal.aborted) readReplay([new File([blob], 'replay.vrfview.json')])
-    }).catch(reason => {
-      if (!signal.aborted) { showAfterLoadError(); error(reason) }
-    })
-  } catch (reason) { showAfterLoadError(); error(reason) }
-}
+if (requested) void reader.open(requested, location.href)

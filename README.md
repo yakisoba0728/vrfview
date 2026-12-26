@@ -154,7 +154,7 @@ The original viewer controls, code and fictional scenarios are [Apache-2.0](LICE
 | Area | Responsibility |
 | --- | --- |
 | `python/vrfview_bridge/` | Bounded Parquet reads, selected upstream reports, redaction and atomic packing |
-| `src/model.ts`, `src/reader.ts`, `src/importers.ts`, `src/interchange.ts`, `src/projection.ts` | Wire validation, cancellable loading, gzip and streamed interchange imports |
+| `src/model.ts`, `src/file-controls.ts`, `src/reader.ts`, `src/importers.ts`, `src/interchange.ts`, `src/projection.ts` | Wire validation, cancellable loading, gzip and streamed interchange imports |
 | `src/playback.ts`, `src/motion.ts`, `src/spike.ts`, `src/time.ts` | Typed movement buffers, binary search and seekable round state |
 | `src/rounds.ts`, `src/economy.ts`, `src/tactics.ts` | Round results, observed equipment values, engagements and tactical tags |
 | `src/geometry.ts`, `src/terrain.ts`, `src/heat.ts` | World transforms, occupancy contours, elevation and density |
