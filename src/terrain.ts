@@ -1,5 +1,6 @@
 /** Build a multiscale occupancy field once, independently of the current camera. */
 import { apply, clamp, distance, inverse } from './geometry.js'
+import { foundryFloor } from './foundry.js'
 import type { Bounds, Camera, Matrix } from './geometry.js'
 import { side, STRIDE } from './model.js'
 import type { Point } from './model.js'
@@ -118,6 +119,27 @@ function simplify(line: Point[], epsilon: number): Point[] {
   return line.filter((_, i) => keep[i])
 }
 
+/** Align near-axial edges at their midpoint. Keep the measured corner when
+ * snapping would displace it by more than two occupancy cells. */
+export function alignEdges(loop: Point[], size: number) {
+  const lines = loop.slice(1).map(([x, y], i) => {
+    const [x0, y0] = loop[i]
+    const theta = Math.atan2(y - y0, x - x0)
+    const aligned = Math.round(theta * 4 / Math.PI) * Math.PI / 4
+    const angle = Math.abs(aligned - theta) < 0.25 ? aligned : theta
+    return { x: (x0 + x) / 2, y: (y0 + y) / 2, u: Math.cos(angle), v: Math.sin(angle) }
+  })
+  const points = lines.map((a, i) => {
+    const b = lines[(i + lines.length - 1) % lines.length]
+    const det = a.u * b.v - a.v * b.u
+    if (Math.abs(det) < 0.1) return loop[i]
+    const t = ((b.x - a.x) * b.v - (b.y - a.y) * b.u) / det
+    const point: Point = [a.x + a.u * t, a.y + a.v * t]
+    return distance(point, loop[i]) <= size * 2 ? point : loop[i]
+  })
+  return [...points, points[0]]
+}
+
 /** Trace directed edges so holes remain holes even at diagonal contacts. */
 export function boundaries(field: ReturnType<typeof density>) {
   const { width: w, height: h, point, occupied, size } = field
@@ -146,7 +168,7 @@ export function boundaries(field: ReturnType<typeof density>) {
       if (points.length > 6) {
         points.push(points[0])
         const simple = simplify(points, size * 1.32)
-        if (simple.length >= 4) result.push(simple)
+        if (simple.length >= 4) result.push(alignEdges(simple, size))
       }
     }
   }
@@ -165,7 +187,8 @@ function drawGrid(ctx: CanvasRenderingContext2D, camera: Camera) {
   ctx.fillStyle = '#0b1118'
   ctx.fillRect(0, 0, width, height)
   const origin = apply(matrix, 0, 0)
-  const size = scale * (scale < 0.04 ? 1000 : scale > 0.12 ? 200 : 500)
+  const step = scale < 0.04 ? 1000 : scale > 0.12 ? 200 : 500
+  const size = Math.max(12, scale * step)
   ctx.beginPath()
   for (let x = origin[0] % size; x < width; x += size) {
     ctx.moveTo(Math.floor(x) + 0.5, 0); ctx.lineTo(Math.floor(x) + 0.5, height)
@@ -191,8 +214,10 @@ export class Terrain {
   readonly middleZ: number
   readonly markers: Landmark[]
   readonly bounds: Bounds
+  private readonly foundry: boolean
   constructor(replay: Replay, bounds: Bounds) {
     this.bounds = bounds
+    this.foundry = replay.data.provenance.source === 'synthetic' && replay.data.map.name === 'Foundry'
     const field = density(replay, bounds)
     this.middleZ = field.middleZ
     this.markers = landmarks(replay)
@@ -231,19 +256,20 @@ export class Terrain {
     const b = this.bounds
     const pixel = 1 / scale
     const rim = this.footprint
-    ctx.lineJoin = 'bevel'
+    ctx.lineJoin = 'miter'
+    ctx.miterLimit = 2.5
     ctx.lineWidth = 16 * pixel
-    ctx.strokeStyle = '#15232c'
+    ctx.strokeStyle = '#14232d'
     ctx.stroke(rim)
     ctx.lineWidth = 10 * pixel
-    ctx.strokeStyle = '#263744'
+    ctx.strokeStyle = '#334656'
     ctx.stroke(rim)
     ctx.lineWidth = 7 * pixel
     ctx.strokeStyle = '#111b23'
     ctx.stroke(rim)
     const gradient = ctx.createLinearGradient(b.maxX, b.minY, b.minX, b.maxY)
-    gradient.addColorStop(0, '#3b505f')
-    gradient.addColorStop(1, '#293845')
+    gradient.addColorStop(0, '#405461')
+    gradient.addColorStop(1, '#293c49')
     ctx.fillStyle = gradient
     ctx.fill(rim, 'evenodd')
     ctx.save()
@@ -253,13 +279,15 @@ export class Terrain {
     ctx.lineWidth = pixel
     ctx.strokeStyle = '#d4eeff0d'
     ctx.beginPath()
-    for (let x = Math.floor(b.minX / 400) * 400; x < b.maxX; x += 400) {
+    const spacing = Math.max(400, (b.maxX - b.minX) / 400, (b.maxY - b.minY) / 400)
+    for (let x = Math.floor(b.minX / spacing) * spacing; x < b.maxX; x += spacing) {
       ctx.moveTo(x, b.minY); ctx.lineTo(x, b.maxY)
     }
-    for (let y = Math.floor(b.minY / 400) * 400; y < b.maxY; y += 400) {
+    for (let y = Math.floor(b.minY / spacing) * spacing; y < b.maxY; y += spacing) {
       ctx.moveTo(b.minX, y); ctx.lineTo(b.maxX, y)
     }
     ctx.stroke()
+    if (this.foundry) foundryFloor(ctx, scale)
     ctx.strokeStyle = '#080f1938'
     ctx.lineWidth = 10 * pixel
     ctx.stroke(rim)

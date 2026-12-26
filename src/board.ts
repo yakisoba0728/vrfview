@@ -326,6 +326,11 @@ export class Board {
       }
     } else disc(ctx, p, 13, '#161a20', tint)
     icon(ctx, s.status === 'exploded' ? 'burst' : s.status === 'defused' ? 'check' : 'spike', p, 20, tint)
+    if (this.layers.markers && s.site) {
+      const label: Point = [p[0] + 22, p[1] - 23]
+      disc(ctx, label, 10, '#28241a', '#eebc59')
+      text(ctx, s.site.slice(0, 2), ...label, 12, '#ffe09d')
+    }
     ctx.restore()
   }
 
