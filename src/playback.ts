@@ -20,6 +20,7 @@ export interface PlayerFrame extends Player, Partial<Omit<State, 't' | 'p'>> {
   deaths: number
   deadAt?: number
   death?: ReplayEvent
+  deathPosition?: Vec
   roundKills: number
   roundDamage?: number
   clutch?: number
@@ -27,6 +28,7 @@ export interface PlayerFrame extends Player, Partial<Omit<State, 't' | 'p'>> {
   ultimateActive: boolean
   carrier: boolean
 }
+const location = (pose?: Pose): Vec | undefined => pose && [pose.x, pose.y, pose.z]
 type Stats = { kills: number, deaths: number, death?: ReplayEvent }
 
 export const utility = new Set(['smoke', 'wall', 'ground', 'trap', 'patch', 'cells', 'blind'])
@@ -130,10 +132,7 @@ export class Replay {
   nextKill(t: number) { return this.killList[upperBound(this.killList, t)] as ReplayEvent | undefined }
 
   engagement(e: ReplayEvent) {
-    const position = (id?: number): Vec | undefined => {
-      const pose = id && this.pose(id, e.t, true)
-      return pose ? [pose.x, pose.y, pose.z] : undefined
-    }
+    const position = (id?: number) => id ? location(this.pose(id, e.t, true)) : undefined
     const from = position(e.p), to = position(e.target) ?? e.at
     const meters = from && to && e.p !== e.target ?
       Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2]) / 100 : undefined
@@ -160,8 +159,10 @@ export class Replay {
       const change = lastAt(this.changes.get(p.id)!, t)
       // Identity metadata cannot supply or override time-indexed state.
       const { id, team, agent, label, role } = p
+      const pose = this.pose(id, death?.t ?? t, !!death)
       return {
-        ...change, id, team, agent, label, role, pose: this.pose(id, death?.t ?? t, !!death), deadAt: death?.t, death,
+        ...change, id, team, agent, label, role, pose, deadAt: death?.t, death,
+        deathPosition: death && (location(pose) ?? death.at),
         roundKills: tally.kills, roundDamage: tally.damage, clutch: clutch?.against,
         kills: stats?.kills ?? 0, deaths: stats?.deaths ?? 0,
         blind: effects.some(e => e.kind === 'blind' && (e.target ?? e.p) === p.id),

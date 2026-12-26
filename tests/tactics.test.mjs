@@ -184,3 +184,33 @@ test('quick kill jumps distinguish entries at the same tick and do not include u
   assert.equal(match.step(11100, 1), 15100)
   assert.equal(match.step(15100, -1), 11100)
 })
+
+test('reviving a victim clears that loss before another teammate could trade it', () => {
+  const trade = kill(1100, 7, 1)
+  const match = replay([kill(600, 1, 6), revive(900, 6), trade])
+  assert.equal(tags(match, trade).trade, undefined)
+})
+
+test('death markers fall back to recorded event coordinates, and only for that life', () => {
+  const event = kill(9900, 1, 6, { at: [1000, 1500, -80] })
+  const match = replay([event, revive(10000, 6)], { tracks: tracks.filter(t => t.p !== 6) })
+  assert.equal(at(match, 9899, 6).pose, undefined)
+  assert.deepEqual(at(match, 9900, 6).deathPosition, event.at)
+  assert.equal(at(match, 9910, 6).pose, undefined)
+  assert.equal(at(match, 10000, 6).deathPosition, undefined)
+})
+
+test('defuse arcs follow only the recorded attempt and ignore interrupted or open-ended attempts', () => {
+  const match = replay([{ t: 800, kind: 'plant', seconds: 45, p: 1 },
+    { t: 1000, kind: 'defusing', p: 7, end: 1800 }, { t: 1300, kind: 'progress', seconds: 0.3 },
+    { t: 1900, kind: 'defusing', p: 8 }, { t: 2000, kind: 'defusing', active: false },
+    { t: 2100, kind: 'defusing', p: 7, end: 2700 }, { t: 2500, kind: 'defuse', p: 7 }])
+  assert.equal(match.frame(1000).spike.attemptStart, 1000)
+  assert.equal(match.frame(1400).spike.attemptStart, 1000)
+  assert.equal(match.frame(1800).spike.attemptStart, undefined)
+  assert.equal(match.frame(1900).spike.attemptEnd, undefined)
+  assert.equal(match.frame(2000).spike.attemptStart, undefined)
+  assert.equal(match.frame(2200).spike.attemptStart, 2100)
+  assert.equal(match.frame(2500).spike.attemptStart, undefined)
+  assert.equal(match.frame(1400).spike.attemptEnd, 1800)
+})

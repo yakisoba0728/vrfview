@@ -76,7 +76,7 @@ export class Roster {
   update(frame: Frame) {
     const key = [this.board.follow, frame.index, ...frame.players.flatMap(p =>
       [p.hp, p.armor, p.armorType, p.credits, p.ult, p.ultReady, p.ultimateActive, p.weapon, p.kills, p.deaths,
-        p.assists, p.deadAt, p.carrier, p.blind, p.clutch, p.roundDamage]), this.board.selectedEvent && this.board.replay.killIndex.get(this.board.selectedEvent), ...frame.feed.map(e => this.board.replay.killIndex.get(e))].join(',')
+        p.assists, p.deadAt, p.carrier, p.blind, p.clutch, p.roundDamage, p.roundKills, !!p.pose]), this.board.selectedEvent && this.board.replay.killIndex.get(this.board.selectedEvent), ...frame.feed.map(e => this.board.replay.killIndex.get(e))].join(',')
     if (key === this.rosterKey) return
     this.rosterKey = key
     const sets: PlayerFrame[][] = [[], []]
@@ -144,7 +144,7 @@ export class Roster {
     const details = join(agent, gun, hp, shield)
     pill.title = join(title, details, stats, t('unfollow'))
     pill.setAttribute('aria-label', pill.title)
-    pill.innerHTML = `<span class="focus-info"><b>${esc(join(title, !p.pose && t('noPosition'), p.clutch && t('clutch', p.clutch)))}</b>
+    pill.innerHTML = `<span class="focus-info"><b>${esc(join(title, !p.pose && !p.deathPosition && t('noPosition'), p.clutch && t('clutch', p.clutch)))}</b>
         <span>${esc(details)}</span><span>${esc(stats)}</span></span><strong>${t('unfollow')}</strong>`
   }
 }

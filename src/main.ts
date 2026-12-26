@@ -1,18 +1,18 @@
 import { Art } from './assets.js'
 import { Board, defaultLayers } from './board.js'
+import { BoardInput } from './board-input.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
 import { guide, initializeControls, translateControls } from './controls.js'
 import type { Tool } from './drawing.js'
-import { clamp, distance } from './geometry.js'
 import { Hud } from './hud.js'
 import { active, button, el, input, select } from './ui.js'
 import { errorNotice, initialLanguage, language, number, setLanguage, t as tr, ViewerError } from './i18n.js'
 import type { InlineValue, MessageKey, Notice } from './i18n.js'
 import { bundleUrl } from './importers.js'
 import { MapControls } from './map-controls.js'
-import type { Bundle, Point } from './model.js'
+import type { Bundle } from './model.js'
 import { ReplayReader } from './reader.js'
 import { Transport } from './transport.js'
 import { Replay } from './playback.js'
@@ -24,7 +24,7 @@ const inspector = el('inspector'), dialog = el<HTMLDialogElement>('shortcuts')
 let board!: Board, hud: Hud, maps: MapControls
 let transport: Transport
 let animation = 0, toastTimeout = 0
-let pointer: { id: number, start: Point, previous: Point, moved: boolean } | undefined
+let pointer: BoardInput
 const assetKey = 'vrfview:runtime-imagery'
 let assetsEnabled = query.get('assets') !== 'off'
 try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
@@ -55,16 +55,16 @@ function refresh() {
 function render(now: number) {
   animation = 0
   const frame = transport.tick(now)
-  board.draw(frame)
+  board.draw(frame, now)
   maps.annotate()
   hud.update(frame)
   canvas.classList.toggle('zoomed', board.camera.zoom > 1)
   button('undo').disabled = button('clear').disabled = !board.sketch.count(frame.index)
-  if (transport.running) refresh()
+  if (transport.running || board.animating) refresh()
 }
 const frame = () => transport.frame()
 function setTool(tool: Tool) {
-  board.sketch.cancel()
+  pointer.cancel()
   board.sketch.tool = tool
   if (tool !== 'pan') { board.layers.drawings = true; syncLayers() }
   canvas.classList.toggle('draw', tool !== 'pan')
@@ -76,21 +76,14 @@ function showStage() {
   el('workspace').scrollTop = 0
 }
 function follow(id?: number) {
-  board.follow = board.follow === id ? undefined : id
-  if (board.follow) {
-    board.camera.zoom = Math.max(board.camera.zoom, 1.55)
-    showStage()
-  } else board.camera.reset()
+  pointer.hide()
+  board.focus(board.follow === id ? undefined : id)
+  if (board.follow) showStage()
   refresh()
 }
-function reset() {
-  board.follow = undefined
-  board.camera.reset()
-  refresh()
-}
+function reset() { follow() }
 function centerZoom(ratio: number) {
-  const { camera } = board
-  camera.zoomAt([camera.width / 2, camera.height / 2], ratio)
+  board.zoom(ratio)
   refresh()
 }
 function syncLayers() {
@@ -149,7 +142,7 @@ function switchLanguage() {
   button('play').setAttribute('aria-label', tr(transport.running ? 'pause' : 'play'))
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
   el('tip').hidden = true
-  canvas.title = ''
+  pointer.hide()
   if (currentPanel) panel(currentPanel)
   loadAssets(document.body.classList.contains('pending'))
 }
@@ -175,18 +168,19 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   const next = new Board(canvas, new Replay(data))
   transport?.dispose()
   maps?.dispose()
-  board?.art.dispose()
+  pointer?.dispose()
+  board?.dispose()
   board = next
   const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : data.rounds[0].live ?? data.rounds[0].start
   board.hideResults = input('hide-results').checked
   hud = new Hud(board)
-  transport = new Transport(board, hud, { refresh, showStage, blocked: () => maps?.calibrating || dialog.open }, start)
+  transport = new Transport(board, hud, { refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open }, start)
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { panel(); transport.play(false); drawing(false); canvas.classList.add('draw') },
     done: () => { canvas.classList.remove('draw'); panel('map'); syncLayers() },
   })
-  pointer = undefined
+  pointer = new BoardInput(board, maps, transport, { refresh, follow })
   showStage()
   panel()
   button('save-demo').hidden = !synthetic
@@ -339,64 +333,10 @@ document.addEventListener('click', event => {
   if (d.filter) { hud.log.filter(d.filter, Number(select('event-round').value)); refresh() }
 })
 
-function local(e: MouseEvent): Point {
-  const rect = canvas.getBoundingClientRect()
-  return [e.clientX - rect.left, e.clientY - rect.top]
-}
-function coordinates(q: Point) {
-  const [x, y] = board.camera.world(q)
-  canvas.title = board.sketch.tool === 'pan' ? board.tooltip(q) : ''
-  el('coordinates').textContent = `X ${Math.round(x)}   Y ${Math.round(y)} cm`
-}
-canvas.addEventListener('wheel', e => {
-  e.preventDefault()
-  const q = local(e)
-  board.follow = undefined
-  board.camera.zoomAt(q, Math.exp(-clamp(e.deltaY * (e.deltaMode ? 16 : 1), -300, 300) * 0.0016))
-  coordinates(q)
-  refresh()
-}, { passive: false })
-canvas.ondblclick = () => { if (!maps.calibrating && board.sketch.tool === 'pan') reset() }
-canvas.onpointerdown = e => {
-  if (e.button !== 0 || pointer) return
-  const q = local(e)
-  if (maps.calibrating) { maps.worldPoint(q); return }
-  canvas.setPointerCapture(e.pointerId)
-  pointer = { id: e.pointerId, start: q, previous: q, moved: false }
-  if (board.sketch.tool !== 'pan') {
-    transport.play(false)
-    board.sketch.begin(frame().index, board.camera.world(q))
-  }
-}
-canvas.onpointermove = e => {
-  const q = local(e)
-  coordinates(q)
-  if (!pointer || pointer.id !== e.pointerId) return
-  pointer.moved ||= distance(q, pointer.start) > 3
-  if (board.sketch.tool !== 'pan') board.sketch.move(board.camera.world(q))
-  else if (pointer.moved) {
-    board.follow = undefined
-    board.camera.pan(q[0] - pointer.previous[0], q[1] - pointer.previous[1])
-  }
-  pointer.previous = q
-  refresh()
-}
-canvas.onpointerup = e => {
-  if (!pointer || pointer.id !== e.pointerId) return
-  if (board.sketch.tool !== 'pan') board.sketch.finish()
-  else if (!pointer.moved) {
-    const id = board.pick(local(e))
-    if (id) follow(id)
-  }
-  pointer = undefined
-  refresh()
-}
-canvas.onpointercancel = () => { pointer = undefined; board.sketch.cancel(); refresh() }
-canvas.onpointerleave = () => { el('coordinates').textContent = '' }
-
 window.onkeydown = e => {
   if (dialog.open || e.defaultPrevented || e.isComposing) return
   if (e.key === 'Escape') {
+    if (pointer.dismiss()) return
     if (maps.calibrating) maps.cancel()
     else if (!inspector.hidden) panel()
     else if (!el('tools').hidden) drawing(false)
@@ -444,12 +384,20 @@ window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })
 new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(el('stage'))
-window.addEventListener('resize', () => {
+// Moving between displays can change the backing resolution without a CSS resize.
+function trackResolution() {
+  const query = matchMedia('(resolution: ' + devicePixelRatio + 'dppx)')
+  query.addEventListener('change', () => { trackResolution(); resize() }, { once: true })
+}
+function resize() {
+  pointer.hide()
   board.resize()
   maps.resize()
   hud.strip.reveal()
   refresh()
-})
+}
+trackResolution()
+window.addEventListener('resize', resize)
 if (query.get('bundle')) {
   try {
     const address = bundleUrl(query.get('bundle')!, location.href)

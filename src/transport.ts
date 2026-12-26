@@ -7,7 +7,7 @@ import type { ReplayEvent } from './model.js'
 import { roundIndex } from './time.js'
 import { active, button, el, input, select } from './ui.js'
 
-type Controls = { refresh: () => void, showStage: () => void, blocked: () => boolean }
+type Controls = { refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean }
 type Selection = { time: number, event?: ReplayEvent }
 
 export class Transport {
@@ -58,10 +58,9 @@ export class Transport {
 
   private seek(time: number) {
     const { rounds } = this.board.replay.data
-    const old = this.index
     this.clear()
     this.time = clamp(time, rounds[0].start, rounds.at(-1)!.end)
-    if (old !== this.index) this.board.sketch.cancel()
+    this.ui.cancel()
     this.last = 0
     this.ui.refresh()
   }
@@ -69,6 +68,7 @@ export class Transport {
   round(index: number) {
     const round = this.board.replay.data.rounds[index]
     if (!round || this.ui.blocked()) return
+    this.play(false)
     this.seek(round.start)
     this.hud.log.filter(undefined, index)
     this.ui.showStage()
@@ -141,7 +141,7 @@ export class Transport {
         if (this.board.selectedEvent) this.clear()
         this.time = replay.advance(this.time, delta, this.loop)
         if (this.index !== prior) {
-          this.board.sketch.cancel()
+          this.ui.cancel()
           const round = replay.data.rounds[this.index]
           if (input('skip-buy').checked && round.live !== undefined) {
             this.time = Math.min(round.end - 1, round.live + (this.time - round.start))

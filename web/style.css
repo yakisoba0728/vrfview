@@ -611,6 +611,7 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 #board-tip { max-width: min(308px, calc(100% - 16px)); line-height: 1.55; overflow-wrap: anywhere; z-index: 2; }
 #round-banner { left: 50%; transform: translateX(-50%); top: calc(var(--header) + 5px); color: var(--mint); font-weight: 750; }
 #player-choices { display: grid; z-index: 3; min-width: 152px; max-height: min(70%, 268px); max-width: 88%; overflow-y: auto; }
+#player-choices > strong { padding: 5px 9px; font-size: 12px; color: var(--muted); }
 #player-choices button { justify-content: flex-start; min-height: 37px; color: var(--team); }
 #player-choices button span { overflow: hidden; text-overflow: ellipsis; }
 #player-choices .portrait-image { width: 22px; height: 22px; }

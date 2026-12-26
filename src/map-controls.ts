@@ -192,8 +192,7 @@ export class MapControls {
     this.generation++
     this.active = image
     this.callbacks.begin()
-    this.board.follow = undefined
-    this.board.camera.reset()
+    this.board.focus()
     this.priorImage = this.board.layers.image
     this.priorMarkers = this.board.layers.markers
     this.board.layers.image = false

@@ -294,8 +294,10 @@ try {
       delta+=difference
     }
     delete window.calibratedPixels
-    const {restoreMap}=await import('/assets.js')
-    return {changed,mean:delta/data.length,transform:(await restoreMap("Foundry")).transform}
+    const {restoreMap}=await import('/local-map.js')
+    const {image, transform}=await restoreMap('Foundry')
+    URL.revokeObjectURL(image.src)
+    return {changed,mean:delta/data.length,transform}
   })()`)
   assert.deepEqual(restored.transform, JSON.parse(readFileSync(saved)).affine)
   // SVG rasterization can vary slightly between repaints on different Chrome versions.

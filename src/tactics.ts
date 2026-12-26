@@ -93,6 +93,7 @@ export class RoundAnalysis {
         if (e.kind === 'revive') {
           if (!dead.delete(id)) confident = false
           recent.delete(id)
+          for (const [killer, loss] of recent) if (loss.target === id) recent.delete(killer)
           continue
         }
         if (dead.has(id)) { confident = false; continue }
