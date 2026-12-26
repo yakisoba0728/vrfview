@@ -255,10 +255,12 @@ input[type=checkbox]::after { content: ""; position: absolute; background: #bbc9
 input[type=checkbox]:checked { background: #318572 }
 input[type=checkbox]:checked::after { transform: translateX(13px); background: #d1fff4 }
 .filters { gap: 4px; margin: 12px 0 }
-.panel .filters button { font-size: 11px; font-weight: 600; padding: 0; flex: 1; height: 28px }
-.log-row { width: 100%; min-height: 38px; height: auto; padding: 7px 4px; justify-content: start; border-bottom: 1px solid var(--line); border-radius: 0; white-space: normal; text-align: left; font-size: 12px }
+#events-panel { display: flex; flex-direction: column }
+#log { min-height: 0; overflow-y: auto }
+.panel .filters button { font-size: 11px; font-weight: 600; padding: 0 3px; flex: 1 0 auto; height: 28px }
+.log-row { width: 100%; min-height: 38px; height: auto; padding: 7px 4px; justify-content: start; border-bottom: 1px solid var(--line); border-radius: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: 12px }
 .log-row.past { color: #ecf2f6 }
-.log-row time { font: 10px var(--mono); color: var(--muted); margin-right: 4px }
+.log-row time { font: 10px var(--mono); color: var(--muted); margin-right: 4px; white-space: nowrap }
 .log-row svg { color: var(--team, var(--gold)) }
 .log-row.now { box-shadow: inset 2px 0 var(--accent); background: #1c3435 }
 .metric { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }

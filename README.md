@@ -77,6 +77,7 @@ python "$VRFKIT/tools/export_jsonl.py" --export "$WORK/export" \
 ## Review a round
 
 - **Round strip** shows the winner's side and result. The divider marks a side change. Attack is coral and defense is teal. Click an event, feed item or round to seek. Hover over the timeline to inspect a marker.
+- **Events** opens with a summary of key moments. Filter by kills, spike, utility or round. Choose **Combat** to seek to a specific shot or hit with millisecond precision. Damage, ammunition, headshots and wall penetration appear when recorded.
 - **Clock** counts down the buy interval, shows elapsed live time and uses the recorded fuse after planting. Without a fuse sample, the post-plant clock shows elapsed time. The post-round clock counts down to the segment end.
 - **Player cards** show agent, callsign, kills/deaths/assists, weapon, credits, observed health, armor and ultimate points. A dash means unknown. An H, L or P beside the shield means Heavy, Light or Plasma ownership without a reported balance. Click a card or marker to follow. Dragging or zooming releases the camera.
 - **Layers** controls trails, view cones, labels, utility, firing, damage, objectives, deaths and drawings. Heatmaps count position samples, killer positions or victim positions. Filter by player or side and compare the current round with the whole match. Colors are relative to the selected data. These are sample counts, not exact dwell times.

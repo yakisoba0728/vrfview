@@ -5,7 +5,7 @@ import { roleIcon, svg } from './glyphs.js'
 import type { Icon } from './glyphs.js'
 import { side } from './model.js'
 import type { Player, ReplayEvent, Round, Side } from './model.js'
-import { objective, timeText, utility } from './playback.js'
+import { objective, timeText, upperBound, utility } from './playback.js'
 import type { Frame, PlayerFrame } from './playback.js'
 
 export function el<T extends HTMLElement = HTMLElement>(id: string) {
@@ -40,6 +40,7 @@ function outcome(r: Round): Icon {
 
 function iconFor(e: ReplayEvent): Icon {
   if (e.kind === 'kill') return 'kill'
+  if (e.kind === 'shot') return 'gun'
   if (objective.has(e.kind)) return 'spike'
   if (e.kind === 'smoke') return 'circle'
   if (e.kind === 'revive') return 'plus'
@@ -57,6 +58,7 @@ export class Hud {
   private logIndex = -1
   private logFilter = 'all'
   private logNodes: HTMLButtonElement[] = []
+  private logTimes: { t: number }[] = []
   private nearLog = -1
   private players: Map<number, Player>
   private events: ReplayEvent[] = []
@@ -101,7 +103,17 @@ export class Hud {
   }
 
   private description(e: ReplayEvent) {
-    if (e.kind === 'kill') return `${this.name(e.p)} → ${this.name(e.target)}${e.weapon ? ' · ' + e.weapon : ''}`
+    const who = this.name(e.p)
+    if (e.kind === 'kill' || e.kind === 'damage') {
+      const hit = e.amount === undefined ? 'Hit' : e.amount + ' damage'
+      return [e.kind === 'damage' && hit, who + ' → ' + this.name(e.target), e.weapon, e.head && 'Headshot',
+        e.wallbang && 'Wallbang', e.lethal && 'Lethal'].filter(Boolean).join(' · ')
+    }
+    if (e.kind === 'shot') {
+      return ['Shot', who, e.weapon, e.burst !== undefined && 'Burst ' + e.burst,
+        e.ammo !== undefined && e.ammo + ' ammo'].filter(Boolean).join(' · ')
+    }
+    if (e.kind === 'ability' && e.slot !== undefined) return 'Ability slot ' + e.slot + ' · ' + who
     if (e.kind === 'plant') return 'Planted' + (e.site ? ' at ' + e.site : '') + (e.p ? ' · ' + this.name(e.p) : '')
     if (e.kind === 'defusing' && e.active === false) return 'Defuse stopped'
     if (e.outcome) return [label(e.kind), e.p ? this.name(e.p) : '', label(e.outcome)].filter(Boolean).join(' · ')
@@ -116,13 +128,18 @@ export class Hud {
     const { replay } = this.board, round = replay.data.rounds[index]
     const events = replay.events[index]
     document.querySelectorAll<HTMLElement>('[data-filter]').forEach(b => active(b, b.dataset.filter === mode))
-    const option = (t: number, description: string, ico: Icon, who: Side = 'unknown', base = round.start) =>
-      `<button class="log-row ${who}" data-time="${t}"><time>${timeText(t - base)}</time>${svg(ico, 14)}${esc(description)}</button>`
+    this.logTimes = []
+    const option = (t: number, description: string, ico: Icon, who: Side = 'unknown', base = round.start) => {
+      this.logTimes.push({ t })
+      const exact = mode === 'combat' ? '.' + String((t - base) % 1000).padStart(3, '0') : ''
+      return `<button class="log-row ${who}" data-time="${t}"><time>${timeText(t - base)}${exact}</time>${svg(ico, 14)}${esc(description)}</button>`
+    }
     select('event-round').value = String(index)
     el('log').innerHTML = (mode === 'rounds' ? replay.data.rounds.map(r =>
       option(r.start, `Round ${r.number} · ${r.result ? label(r.result) : 'Result unavailable'}`, outcome(r), side(r.winner, r), 0)) :
       events.filter(e => {
         if (mode === 'kill') return e.kind === 'kill'
+        if (mode === 'combat') return e.kind === 'damage' || e.kind === 'shot'
         if (mode === 'spike') return objective.has(e.kind)
         if (mode === 'utility') return utility.has(e.kind) || e.kind === 'ability' || e.kind === 'ultimate'
         return !['fuse', 'progress', 'shot', 'damage', 'patch'].includes(e.kind)
@@ -130,22 +147,22 @@ export class Hud {
       '<div class="empty">No matching events recorded.</div>'
     this.logNodes = Array.from(el('log').querySelectorAll<HTMLButtonElement>('[data-time]'))
     this.nearLog = -1
+    el('log').scrollTop = 0
   }
 
   private log(frame: Frame) {
     if (el('events-panel').hidden || el('inspector').hidden) return
     if (this.logIndex < 0) this.filter(this.logFilter, frame.index)
-    let index = -1
-    for (const node of this.logNodes) {
-      if (Number(node.dataset.time) <= frame.t) index++
-      else break
-    }
+    const index = upperBound(this.logTimes, frame.t) - 1
     if (this.nearLog === index) return
+    const first = Math.max(0, Math.min(this.nearLog, index))
+    const last = Math.max(this.nearLog, index)
     this.nearLog = index
-    this.logNodes.forEach((node, i) => {
+    for (let i = first; i <= last; i++) {
+      const node = this.logNodes[i]
       node.classList.toggle('past', i <= index)
       node.classList.toggle('now', i === index)
-    })
+    }
   }
 
   private playerCard(player: PlayerFrame) {
