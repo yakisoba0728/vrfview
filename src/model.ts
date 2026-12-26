@@ -1,0 +1,187 @@
+/** Portable v1 wire types. Coordinates are Unreal centimetres, time is replay milliseconds. */
+export type Team = 'Red' | 'Blue'
+export type Side = 'attack' | 'defend' | 'unknown'
+export type Point = [number, number]
+export type Vec = [number, number, number]
+export type Player = {
+  id: number
+  team: Team | null
+  label: string
+  agent: string | null
+  role?: string
+}
+export type Round = {
+  number: number
+  sourceNumber?: number
+  start: number
+  live?: number
+  post?: number
+  end: number
+  attack?: Team
+  winner?: Team
+  result?: string
+}
+export type State = {
+  t: number
+  p: number
+  hp?: number
+  armor?: number
+  credits?: number
+  weapon?: string | null
+  ult?: number
+  assists?: number
+}
+export const KINDS = [
+  'kill', 'revive', 'damage', 'shot', 'smoke', 'ground', 'trap', 'wall', 'patch', 'cells',
+  'blind', 'ability', 'ultimate', 'carry', 'drop', 'planting', 'plant', 'fuse', 'progress',
+  'defusing', 'defuse', 'explode', 'switch',
+] as const
+export type Kind = typeof KINDS[number]
+export type ReplayEvent = {
+  t: number
+  kind: Kind
+  p?: number
+  target?: number
+  end?: number
+  at?: Vec
+  vector?: Vec
+  points?: Point[]
+  times?: number[]
+  radius?: number
+  site?: string
+  weapon?: string
+  amount?: number
+  seconds?: number
+  ammo?: number
+  burst?: number
+  slot?: number
+  active?: boolean
+  lethal?: boolean
+  head?: boolean
+  wallbang?: boolean
+  estimate?: boolean
+}
+export const STRIDE = 6
+export type Track = { p: number, samples: number[] }
+export type Status = 'present' | 'partial' | 'empty' | 'unavailable'
+export type Provenance = {
+  source: string
+  build: string | null
+  vrfkitVersion: string | null
+  redacted: boolean
+  notes: string[]
+  counts: Record<string, number>
+  layers: Record<string, Status>
+  diagnostics: Record<string, number>
+  manifest: Record<string, unknown>
+  tables?: Record<string, number>
+  sampleHz?: number
+  extractors?: Record<string, unknown>
+}
+export type Bundle = {
+  format: 'vrfview'
+  version: 1
+  map: { name: string, url?: string }
+  players: Player[]
+  rounds: Round[]
+  tracks: Track[]
+  events: ReplayEvent[]
+  states: State[]
+  provenance: Provenance
+}
+
+export function side(team: Team | null | undefined, round: Round): Side {
+  return !team || !round.attack ? 'unknown' : team === round.attack ? 'attack' : 'defend'
+}
+
+export const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+export const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+const team = (v: unknown): v is Team => v === 'Red' || v === 'Blue'
+const label = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256
+const timestamp = (v: unknown): v is number => finite(v) && Number.isSafeInteger(v) && v >= 0
+const point = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(finite)
+const kinds = new Set<string>(KINDS)
+function check(ok: unknown, field: string): asserts ok {
+  if (!ok) throw new Error('Invalid vrfview v1 bundle · ' + field)
+}
+
+/** Validate once before constructing indices. Never render unknown HTML from a replay. */
+export function validate(value: unknown): Bundle {
+  check(record(value) && value.format === 'vrfview' && value.version === 1, 'expected format vrfview and version 1')
+  check(record(value.map) && label(value.map.name), 'map name')
+  check(value.map.url === undefined || label(value.map.url), 'map reference')
+  const ids = new Set<number>()
+  const id = (v: unknown) => finite(v) && ids.has(v)
+  check(Array.isArray(value.players) && value.players.length > 0, 'empty roster')
+  for (const player of value.players) {
+    check(record(player) && timestamp(player.id) && player.id > 0 && !ids.has(player.id), 'duplicate or invalid player')
+    check((team(player.team) || player.team === null) && label(player.label) &&
+      (player.agent === null || label(player.agent)) && (player.role === undefined || label(player.role)), 'player fields')
+    ids.add(player.id)
+  }
+  check(Array.isArray(value.rounds) && value.rounds.length, 'empty rounds')
+  let end = 0
+  for (let i = 0; i < value.rounds.length; i++) {
+    const r = value.rounds[i]
+    check(record(r) && r.number === i + 1 && timestamp(r.start) && timestamp(r.end) &&
+      r.start >= end && r.end > r.start, 'round order or bounds')
+    check(r.live === undefined || (timestamp(r.live) && r.live >= r.start && r.live <= r.end), 'live phase')
+    check(r.post === undefined || (timestamp(r.post) && r.post >= (r.live ?? r.start) && r.post <= r.end), 'post phase')
+    check((r.winner === undefined || team(r.winner)) && (r.attack === undefined || team(r.attack)), 'round team')
+    check(r.result === undefined || label(r.result), 'round result')
+    check(r.sourceNumber === undefined || timestamp(r.sourceNumber), 'source number')
+    end = r.end
+  }
+  const tracked = new Set<number>()
+  check(Array.isArray(value.tracks) && value.tracks.length > 0, 'no movement')
+  for (const track of value.tracks) {
+    check(record(track) && finite(track.p) && id(track.p) && !tracked.has(track.p), 'track player')
+    const a = track.samples
+    check(Array.isArray(a) && a.length > 0 && a.length % STRIDE === 0, 'track stride')
+    for (let i = 0; i < a.length; i += STRIDE) {
+      check(timestamp(a[i]) && (!i || a[i] > a[i - STRIDE]), 'movement time order')
+      for (let j = 1; j < STRIDE; j++) check(finite(a[i + j]), 'non-finite movement')
+    }
+    tracked.add(track.p)
+  }
+  for (const key of ['events', 'states'] as const) {
+    const list = value[key]
+    check(Array.isArray(list), key)
+    let prev = -1
+    for (const e of list) {
+      check(record(e) && timestamp(e.t) && e.t >= prev, key + ' time order')
+      prev = e.t
+      check((key === 'events' && e.p === undefined) || id(e.p), key + ' player')
+      check(e.weapon === undefined || (key === 'states' && e.weapon === null) || label(e.weapon), 'weapon')
+      if (key === 'events') {
+        check(label(e.kind) && kinds.has(e.kind), 'event kind')
+        check(e.target === undefined || id(e.target), 'target player')
+        check(e.end === undefined || (timestamp(e.end) && e.end >= e.t), 'effect duration')
+        check(e.at === undefined || point(e.at, 3), 'event position')
+        check(e.vector === undefined || point(e.vector, 3), 'event direction')
+        check(e.site === undefined || label(e.site), 'site')
+        check(e.points === undefined || (Array.isArray(e.points) && e.points.every(v => point(v, 2))), 'geometry')
+        check(e.times === undefined || (Array.isArray(e.times) && Array.isArray(e.points) &&
+          e.points.length === e.times.length && e.times.every(timestamp)), 'geometry clocks')
+        for (const k of ['active', 'lethal', 'head', 'wallbang', 'estimate']) {
+          check(e[k] === undefined || typeof e[k] === 'boolean', k)
+        }
+        check(e.radius === undefined || (finite(e.radius) && e.radius > 0), 'radius')
+      }
+      for (const k of ['hp', 'armor', 'credits', 'ult', 'assists', 'amount', 'ammo', 'seconds', 'burst', 'slot']) {
+        check(e[k] === undefined || finite(e[k]), 'non-finite ' + k)
+      }
+    }
+  }
+  const p = value.provenance
+  check(record(p) && label(p.source) && (p.build === null || label(p.build)) &&
+    (p.vrfkitVersion === null || label(p.vrfkitVersion)) && typeof p.redacted === 'boolean', 'provenance')
+  check(record(p.layers) && Object.values(p.layers).every(v =>
+    v === 'present' || v === 'empty' || v === 'partial' || v === 'unavailable'), 'layer coverage')
+  check(Array.isArray(p.notes) && p.notes.every(v => typeof v === 'string') && record(p.manifest), 'source metadata')
+  for (const metrics of [p.counts, p.diagnostics, p.tables ?? {}]) {
+    check(record(metrics) && Object.values(metrics).every(finite), 'source counters')
+  }
+  return value as Bundle
+}

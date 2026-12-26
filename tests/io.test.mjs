@@ -1,0 +1,91 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { gzipSync } from 'node:zlib'
+import { parseBundle, loadFiles, bundleUrl } from '../dist/importers.js'
+import { catalog, findAgent, findWeapon, findMap, mediaURL } from '../dist/assets.js'
+import { demo } from '../dist/demo.js'
+
+const file = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\r\n')], name)
+test('native gzip magic detection rejects malformed input and accepts a v1 bundle', async () => {
+  const b = demo()
+  b.tracks = [{ p: 1, samples: [0, 1, 2, 3, 4, 5] }]
+  const raw = JSON.stringify(b)
+  assert.deepEqual((await parseBundle(new Blob([gzipSync(raw)]))).tracks, b.tracks)
+  assert.equal((await loadFiles([new File([raw], 'game.vrfview.json')])).version, 1)
+  await assert.rejects(() => parseBundle(new Blob([new Uint8Array([31, 139, 0])])))
+  await assert.rejects(() => parseBundle(new Blob(['{}'])))
+})
+
+test('Valplay actor, property, RPC, shot and server timeline rows resolve with no account metadata', async () => {
+  const manifest = file('manifest.json', [{ source_file: 'discard', duration_ms: 60000,
+    level_names_and_times: [{ name: '/Game/Maps/Annex/Annex' }], quality: { lost: 0 } }])
+  const events = file('events.ndjson', [
+    { type: 'actor_spawned', time_ms: 1, actor_net_guid: 30, replication_class_path: '/Game/Characters/Wushu/Wushu_PC' },
+    { type: 'export_group_received', time_ms: 1, actor_net_guid: 10, payload: { SpawnedCharacter: 30, Subject: 'discard' } },
+    { type: 'export_group_received', time_ms: 2, actor_net_guid: 10, export_group_path: '/Script/ShooterGame.BombTeamComponent',
+      payload: { 241: { BitCount: 8, Data: 'AA==' } } },
+    { type: 'server_timeline_event', time_ms: 10, event_group: 'roundStarted', word0: 0 },
+    { type: 'rpc_received', time_ms: 400, function_name: 'MulticastSetPhase', payload: { NewPhase: 4 } },
+    { type: 'valorant_shot_received', time_ms: 500, shot: { firing_player_state: 10, equippable: { name: 'Ghost' } } },
+    { type: 'server_timeline_event', time_ms: 700, event_group: 'characterDeath', word0: 30, word1: 30 },
+    { type: 'rpc_received', time_ms: 1200, function_name: 'BombPlantedRPC', payload: { BombPlanter: 30, PlantLocation: '(1,2,3)' } },
+    { type: 'server_timeline_event', time_ms: 1204, event_group: 'spikePlanted' },
+    { type: 'export_group_received', time_ms: 1500, payload: {
+      RoundResults: [{ RoundNumber: 0, WinningTeam: 'Red', WinningTeamRole: 'defender', RoundResult: 'defuse' }] } },
+  ])
+  const movement = file('movement.ndjson', [{ time_ms: 2, shooter_character_net_guid: 30,
+    position: { x: 10, y: 20, z: 30 }, yaw: 120, pitch: 17 }])
+  const b = await loadFiles([movement, manifest, events])
+  assert.equal(b.map.name, 'Annex')
+  assert.equal(b.players[0].team, 'Red')
+  assert.equal(b.players[0].agent, 'Wushu')
+  assert.equal(b.rounds[0].live, 400)
+  assert.equal(b.rounds[0].attack, 'Blue')
+  assert.equal(b.events[0].weapon, 'Ghost')
+  assert.equal(b.events[1].target, 1)
+  assert.deepEqual(b.events[2].at, [1, 2, 3])
+  assert.ok(!JSON.stringify(b).includes('discard'))
+})
+
+test('Parquet JSONL envelope, row count, parked actors and partial coverage', async () => {
+  const header = { type: 'schema', format: 'vrfkit.parquet-jsonl', version: 1, table: 'movement.parquet', rows: 2 }
+  const row = { type: 'row', values: { time_ms: 1, character_net_guid: 72, pos_x: 2, pos_y: 3, pos_z: 4, yaw: 5, pitch: 6 } }
+  const parked = { type: 'row', values: { ...row.values, pos_x: -50000, pos_z: -49900 } }
+  const b = await loadFiles([file('m.jsonl', [header, row, parked]), file('e.jsonl', [
+    { ...header, table: 'events.parquet', rows: 1 }, { type: 'row', values: { time1: 20, group: 'characterDeath', word1: 72 } },
+  ])])
+  assert.deepEqual(b.tracks[0].samples, [1, 2, 3, 4, 5, 6])
+  assert.equal(b.events[0].target, 1)
+  assert.equal(b.provenance.diagnostics.parked, 1)
+  assert.equal(b.provenance.layers.teams, 'unavailable')
+  assert.match(b.provenance.notes[0], /Partial/)
+  await assert.rejects(() => loadFiles([file('truncated.jsonl', [header, row])]), /row count/)
+  await assert.rejects(() => loadFiles([file('unsupported.jsonl', [{ ...header, version: 2 }])]), /schema/)
+})
+
+test('local bundle URL stays on the static origin', () => {
+  const base = 'http://127.0.0.1:4173/viewer/'
+  assert.equal(bundleUrl('data/demo.json', base).pathname, '/viewer/data/demo.json')
+  assert.throws(() => bundleUrl('https://example.invalid/data', base))
+})
+
+test('runtime catalog fetch is mocked, omits credentials and matches developer names', async t => {
+  const request = t.mock.method(globalThis, 'fetch', async (url, config) => {
+    assert.equal(config.credentials, 'omit')
+    assert.equal(config.referrerPolicy, 'no-referrer')
+    assert.ok(url.endsWith('/agents?isPlayableCharacter=true'))
+    return Response.json({ data: [{ displayName: 'Jett', developerName: 'Wushu', role: { displayName: 'Duelist' } },
+      { displayName: 'Sova', developerName: 'Hunter' }, { displayName: 'Clove', developerName: 'Smonk' }] })
+  })
+  const rows = await catalog('agents', new AbortController().signal)
+  assert.equal(request.mock.callCount(), 1)
+  assert.equal(findAgent(rows, 'Wushu_PC_C').displayName, 'Jett')
+  assert.equal(findAgent(rows, 'Sova').developerName, 'Hunter')
+  assert.equal(findAgent(rows, 'Smonk').displayName, 'Clove')
+  assert.equal(findMap([{ mapUrl: '/Game/Maps/Echo/Echo', displayName: 'Harbor' }], { name: 'Echo', url: '/Game/Maps/Echo/Echo' }).displayName, 'Harbor')
+  assert.equal(findWeapon([{ displayName: 'Bandit' }], 'Compact Pistol').displayName, 'Bandit')
+  const path = 'https://media.valorant-api.com/agents/test/displayicon.png'
+  assert.equal(mediaURL(path), path)
+  assert.equal(mediaURL(path + '?q=1'), undefined)
+  assert.equal(mediaURL('https://example.invalid/agents/test/displayicon.png'), undefined)
+})
