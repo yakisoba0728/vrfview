@@ -14,7 +14,7 @@ import { validate } from '../dist/model.js'
 import { eventSlot, labelFor, skillWeapon } from '../dist/names.js'
 import { preciseTime, Replay, roundIndex } from '../dist/playback.js'
 import { controls, viewerServer } from './browser-tools.mjs'
-import { reviewChecks } from './review-checks.mjs'
+import { reviewChecks, verifyOverlays } from './review-checks.mjs'
 import { chromium } from './chrome.mjs'
 import { badgeDetails, ghostPoint, indexArtwork, inspectPaint, layoutIssues, observePaint } from './paint-probe.mjs'
 
@@ -370,6 +370,9 @@ async function verify({ name, replay }, lang, base, client) {
   assert.ok(heat.bottom <= follow.top || heat.top >= follow.bottom || heat.right <= follow.left, 'Heat legend covers follow control')
   await resize(1500, 920)
   await click('#heat')
+  await js(invoke(indexArtwork, cacheName, locales[lang]))
+  await verifyOverlays({ client, replay, lang, synthetic, inspect })
+  await seek(synthetic ? feature : roster)
   const saved = await pos(), other = lang === 'ko' ? 'en' : 'ko'
   await js('window.originalViewer = true')
   await click('#language')

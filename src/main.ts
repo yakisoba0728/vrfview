@@ -182,7 +182,7 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
-    done: () => { canvas.classList.remove('draw'); inspector.show('map'); syncLayers() },
+    done: () => { canvas.classList.remove('draw'); inspector.show('map', button('map-settings')); syncLayers() },
   })
   pointer = new BoardInput(board, maps, transport, { refresh, follow })
   showStage()
@@ -407,6 +407,10 @@ window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })
 new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(canvas)
+// The HUD measures the current frame after drawing. Repaint its newly occupied
+// areas once even if the user pauses exactly when a panel or callout appears.
+const overlays = new ResizeObserver(refresh)
+for (const node of board.overlays) overlays.observe(node)
 // Moving between displays can change the backing resolution without a CSS resize.
 function trackResolution() {
   const query = matchMedia('(resolution: ' + devicePixelRatio + 'dppx)')

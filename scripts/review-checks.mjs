@@ -40,6 +40,14 @@ function layoutState() {
   const board = box('#board'), panel = box('#inspector'), hud = box('footer')
   const overlap = (a, b) => Math.min(a.right, b.right) > Math.max(a.left, b.left) + 0.5 &&
     Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 0.5
+  const stage = box('#stage')
+  const overlays = ['#following', '#heat-legend', '#tools', '#zoom', '#spotlight', '#scale'].filter(on)
+  for (const [i, id] of overlays.entries()) {
+    const r = box(id)
+    check(r.top >= stage.top - 1 && r.bottom <= stage.bottom + 1 && r.left >= stage.left - 1 && r.right <= stage.right + 1,
+      id + ' outside stage')
+    for (const next of overlays.slice(i + 1)) check(!overlap(r, box(next)), id + ' covers ' + next)
+  }
   check(!overlap(board, panel), 'inspector covers board')
   check(board.top >= box('.rounds').bottom - 1 && board.bottom <= hud.top + 1 && board.height >= 150, 'visible board')
   for (const id of ['attack-count', 'defend-count']) {
@@ -352,18 +360,46 @@ async function verifyRounds(ctx) {
   await key('Escape')
 }
 
+async function measureLayout({ tick, js, lang, inspect }, w, h, view) {
+  await tick()
+  const state = await js('(' + layoutState + ')()')
+  const errors = [...state.faults, ...await js('(' + layoutIssues + ')()')]
+  assert.deepEqual(errors, [], lang + ' ' + w + '×' + h + ' ' + view)
+  await inspect()
+  return state
+}
+
+// Run after selecting a player, so cold-load checks can verify deferred portraits first.
+export async function verifyOverlays({ client, replay, lang, synthetic, inspect = async () => {} }) {
+  const js = client.evaluate
+  const { resize, pointerClick: click, tick } = controls(client)
+  const { i, first } = samples(replay, synthetic)
+  await click('[data-round="' + i + '"]')
+  await click('#heat')
+  await click('#next-kill')
+  assert.equal(await js(pos), first.t)
+  assert.ok(await js('["following","heat-legend","spotlight"].every(id => !document.getElementById(id).hidden)'))
+  for (const [w, h, dpr] of screenSizes) {
+    await resize(w, h, dpr)
+    await click(events)
+    await measureLayout({ tick, js, lang, inspect }, w, h, 'tracked kill with heat and events')
+    await click('#close')
+    await click('#draw')
+    await measureLayout({ tick, js, lang, inspect }, w, h, 'tracked kill with heat and drawing')
+    await click('#draw')
+  }
+  await resize(1500, 920)
+  await click('#heat')
+}
+
 async function verifyLayouts(ctx) {
-  const { resize, seek, click, js, tick, capture, key, first, round, inspect } = ctx
+  const { resize, seek, click, js, capture, key, first, round } = ctx
   const logHeights = []
   for (const [w, h, dpr] of screenSizes) {
     await resize(w, h, dpr)
     await seek(ctx.synthetic ? round.start + 53850 : Math.min(round.end - 1, Math.max(first.t + 200, ctx.plant.t + 200)))
     const measure = async view => {
-      await tick()
-      const state = await js('(' + layoutState + ')()')
-      const errors = [...state.faults, ...await js('(' + layoutIssues + ')()')]
-      assert.deepEqual(errors, [], ctx.lang + ' ' + w + '×' + h + ' ' + view)
-      await inspect()
+      const state = await measureLayout(ctx, w, h, view)
       if (view === 'events') logHeights.push(state.log)
     }
     await measure('watch')

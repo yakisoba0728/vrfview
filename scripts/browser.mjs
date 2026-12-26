@@ -8,7 +8,7 @@ import { gzipSync, gunzipSync } from 'node:zlib'
 import { cacheName } from '../dist/assets.js'
 import { demo } from '../dist/demo.js'
 import { Replay } from '../dist/playback.js'
-import { reviewChecks } from './review-checks.mjs'
+import { reviewChecks, verifyOverlays } from './review-checks.mjs'
 import { chromium, until } from './chrome.mjs'
 
 const work = mkdtempSync(join(tmpdir(), 'vrfview-browser-'))
@@ -335,8 +335,15 @@ try {
   await select('#anchors', await js('document.getElementById("anchors").options[1].value'))
   await click('#start-cal')
   assert.equal(await js('document.getElementById("cal-image").hidden'), false)
+  const beforeCalibration = await js('document.getElementById("seek").value')
+  await click('#forward')
+  assert.equal(await js('document.getElementById("seek").value'), beforeCalibration)
   await key('Escape')
   assert.equal(await js('document.getElementById("calibration").hidden'), true)
+  assert.equal(await js('document.activeElement.id'), 'close')
+  await key('Escape')
+  assert.equal(await js('document.activeElement.id'), 'map-settings')
+  await click('#map-settings')
   await click('#start-cal')
   await click('.dock [data-panel="map"]')
   await click('#map-remove')
@@ -454,7 +461,10 @@ try {
     await send('Page.navigate', { url: base + '/?assets=on&lang=' + lang + '&bundle=sample.vrfview.json.gz' })
     await check(`document.documentElement.lang==="${lang}" && !document.body?.classList.contains("pending") &&
       document.getElementById("asset-state")?.dataset.state==="ready"`)
-    interaction[lang] = await reviewChecks({ client, replay: new Replay(sample), lang, synthetic: true })
+    const input = { client, replay: new Replay(sample), lang, synthetic: true }
+    interaction[lang] = await reviewChecks(input)
+    await key('4')
+    await verifyOverlays(input)
   }
   // Optional local-only packer smoke. No screenshots after the synthetic section.
   const inputs = JSON.parse(process.env.VRFVIEW_SMOKE_INPUTS || '[]')

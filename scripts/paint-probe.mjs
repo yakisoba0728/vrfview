@@ -161,7 +161,8 @@ export async function inspectPaint() {
 export function layoutIssues() {
   const issues = new Set()
   const nodes = ['body', '.match', '.player', '.player-top strong', '.gun-name', '.vitals', '.feed-item > span',
-    '#objective', '#map-name', '#filters', '.log-row', '.panel', '#tools', '.dock', 'footer']
+    '#objective', '#map-name', '#filters', '.log-row', '.panel', '#tools', '.dock', 'footer',
+    '#following', '.focus-info', '.focus-info > span', '#heat-count', '#spotlight', '#spotlight > span']
   for (const selector of nodes) {
     for (const el of document.querySelectorAll(selector)) {
       if (el.clientWidth && el.scrollWidth > el.clientWidth + 1) issues.add(selector)

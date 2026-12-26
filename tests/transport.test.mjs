@@ -108,6 +108,25 @@ test('all four action buttons jump exactly and pre-roll stops once at the select
   assert.ok(!transport.running && current() === round.start + 12)
 })
 
+test('calibration protects transport jumps and skipping across a round restores the board', t => {
+  const { transport, get, summary } = setup(t)
+  transport.jump(round.end - 80)
+  const stage = summary.stage
+  summary.blocked = true
+  get('back').onclick()
+  assert.equal(transport.frame().t, round.end - 80)
+  transport.step(1)
+  assert.equal(transport.frame().t, round.end - 80)
+  assert.equal(summary.stage, stage)
+  summary.blocked = false
+  get('forward').onclick()
+  assert.equal(transport.frame().index, DEMO_ROUND + 1)
+  assert.equal(summary.stage, stage + 1)
+  get('back').onclick()
+  assert.equal(transport.frame().index, DEMO_ROUND)
+  assert.equal(summary.stage, stage + 2)
+})
+
 test('a click seeks the previewed ms, a drag scrubs freely and lost capture restores playing time once', t => {
   const { transport, get, board, summary } = setup(t)
   const x = markerX(first.t, round, 390), slider = get('seek')

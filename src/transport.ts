@@ -79,11 +79,20 @@ export class Transport {
     this.ui.showStage()
   }
 
-  skip(delta: number) { this.seek(this.board.replay.advance(this.time, delta, false)) }
+  private move(time: number) {
+    const index = this.index
+    this.seek(time)
+    if (index !== this.index) this.ui.showStage()
+  }
+
+  skip(delta: number) {
+    if (!this.ui.blocked()) this.move(this.board.replay.advance(this.time, delta, false))
+  }
 
   step(direction: number) {
+    if (this.ui.blocked()) return
     this.play(false)
-    this.seek(this.board.replay.step(this.time, direction))
+    this.move(this.board.replay.step(this.time, direction))
   }
 
   play(value: boolean) {

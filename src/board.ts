@@ -60,7 +60,7 @@ export class Board {
   readonly ctx: Ctx
   private hitTargets: Target[] = []
   private travel?: { start: number, zoom: number, from: Point }
-  private overlays: HTMLElement[]
+  readonly overlays: HTMLElement[]
   hotspots: { q: Point, title: string }[] = []
   labels!: Labels
   private fitted?: ImageLayer
