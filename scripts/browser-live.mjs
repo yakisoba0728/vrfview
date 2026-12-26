@@ -1,0 +1,324 @@
+/** Opt-in end-to-end verification against the live public catalogues.
+ * The optional replay is served from an ephemeral loopback origin. The only
+ * screenshots this script can save are of the built-in fictional Bind drill. */
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import { cacheName } from '../dist/assets.js'
+import { demo, DEMO_ROUND, DEMO_TIME } from '../dist/demo.js'
+import { format, locales } from '../dist/i18n.js'
+import { validate } from '../dist/model.js'
+import { eventSlot, labelFor, skillWeapon } from '../dist/names.js'
+import { Replay } from '../dist/playback.js'
+import { controls, viewerServer } from './browser-tools.mjs'
+import { chromium } from './chrome.mjs'
+import { indexArtwork, inspectPaint, layoutIssues, observePaint } from './paint-probe.mjs'
+
+const shots = process.env.VRFVIEW_SCREENSHOTS
+const packed = process.env.VRFVIEW_REPLAY ? readFileSync(process.env.VRFVIEW_REPLAY) : undefined
+const scenarios = [{ name: 'demo', replay: new Replay(demo('Bind')) }]
+if (packed) {
+  const bytes = packed[0] === 31 && packed[1] === 139 ? gunzipSync(packed) : packed
+  scenarios.push({ name: 'replay', replay: new Replay(validate(JSON.parse(bytes.toString()))) })
+} else console.log('Demo only. Set VRFVIEW_REPLAY to verify a packed local match too.')
+
+function samples(replay, synthetic) {
+  const { rounds, players, events } = replay.data
+  const candidates = rounds.flatMap(r => [0, 1000, 3000, 5000, 8000, 11000].map(dt =>
+    replay.frame(Math.min((r.live ?? r.start) + dt, r.end - 1))))
+  const standing = f => f.players.filter(p => p.pose && p.deadAt === undefined).length
+  const score = f => standing(f) * 100 + f.players.filter(p => p.weapon && p.armorType).length
+  const roster = candidates.sort((a, b) => score(b) - score(a))[0]
+  assert.equal(standing(roster), 10, 'A five-on-five replay with complete positions is required')
+  const feature = synthetic ? replay.frame(rounds[DEMO_ROUND].start + DEMO_TIME) :
+    events.filter(e => e.kind === 'kill' || e.kind === 'plant').map(e => replay.frame(e.t + 350))
+      .filter(f => f.feed.some(e => e.weapon && e.head))
+      .sort((a, b) => {
+        const rank = f => Number(f.phase === 'POST-PLANT') * 10 + f.feed.length + f.effects.length / 10
+        return rank(b) - rank(a)
+      })[0]
+  assert.ok(feature, 'A feed with a weapon and headshot is required')
+  const skills = new Map()
+  for (const e of events) {
+    if (!['smoke', 'wall', 'ground', 'trap', 'blind', 'ultimate', 'ability'].includes(e.kind)) continue
+    const agent = e.effectAgent ?? players.find(p => p.id === e.p)?.agent
+    if (!agent || (e.kind === 'blind' && !e.target && !e.effectAgent) || !eventSlot(e, agent)) continue
+    if (!skills.has(e.kind)) skills.set(e.kind, [])
+    skills.get(e.kind).push(e)
+  }
+  // Seek to the first visible example of every equipped weapon and shield tier.
+  const weapons = new Set(), armor = new Set(), equipment = []
+  const gun = w => w && !skillWeapon(w) && w !== 'Spike'
+  for (const state of replay.data.states) {
+    if ((!gun(state.weapon) || weapons.has(state.weapon)) && (!state.armorType || armor.has(state.armorType))) continue
+    const frame = replay.frame(state.t)
+    const before = weapons.size + armor.size
+    for (const p of frame.players) {
+      if (gun(p.weapon)) weapons.add(p.weapon)
+      if (p.armorType) armor.add(p.armorType)
+    }
+    if (weapons.size + armor.size > before) equipment.push(frame)
+  }
+  return { roster, feature, skills, equipment, weapons, armor }
+}
+
+function network(client, lang) {
+  const errors = [], catalogs = new Set(), pngs = {}
+  const { on } = client
+  on('Runtime.exceptionThrown', () => errors.push('page exception'))
+  on('Runtime.consoleAPICalled', e => { if (e.type === 'error') errors.push('console error') })
+  on('Log.entryAdded', e => { if (e.entry.level === 'error') errors.push('browser error') })
+  on('Network.loadingFailed', e => { if (!e.canceled) errors.push(e.errorText) })
+  on('Network.requestWillBeSent', ({ request }) => {
+    const u = new URL(request.url)
+    if (u.protocol !== 'https:') return
+    if (!['valorant-api.com', 'media.valorant-api.com'].includes(u.hostname) || request.method !== 'GET' ||
+        request.postData || Object.entries(request.headers).some(([k, v]) => v && /^(referer|authorization|cookie)$/i.test(k))) {
+      errors.push('unexpected remote request ' + request.method + ' ' + Object.keys(request.headers).join(','))
+    }
+  })
+  on('Network.responseReceived', ({ response: r }) => {
+    const u = new URL(r.url)
+    if (u.protocol !== 'https:') return
+    if (r.status !== 200 || r.fromDiskCache || r.fromServiceWorker) errors.push('expected live HTTP 200')
+    if (u.hostname === 'valorant-api.com') {
+      if (u.searchParams.get('language') !== locales[lang]) return
+      if (u.pathname === '/v1/agents' && u.searchParams.get('isPlayableCharacter') !== 'true') errors.push('agent filter')
+      catalogs.add(u.pathname.split('/').at(-1))
+    } else {
+      if (r.mimeType !== 'image/png') errors.push('expected PNG')
+      const p = u.pathname
+      const kind = p.includes('/abilities/ultimate/') ? 'ultimate' : p.includes('/abilities/') ? 'ability' :
+        p.includes('/roles/') ? 'role' : p.endsWith('/killstreamicon.png') ? 'killStreamIcon' : p.split('/')[1]
+      pngs[kind] = (pngs[kind] ?? 0) + 1
+    }
+  })
+  return { errors, catalogs, pngs }
+}
+
+const invoke = (fn, ...args) => '(' + fn.toString() + ')(...' + JSON.stringify(args) + ')'
+
+async function verify({ name, replay }, lang, base, client) {
+  const synthetic = name === 'demo', { roster, feature, skills, equipment, weapons, armor } = samples(replay, synthetic)
+  const { send, evaluate: js } = client
+  const { check, tick, clickAt, resize, key, select, mouse, rect } = controls(client)
+  const { errors, catalogs, pngs } = network(client, lang)
+  // Use pointer input so an invisible or covered control cannot pass the live test.
+  const click = async selector => {
+    const point = await js(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)})
+      if (!el || el.disabled) return null
+      el.scrollIntoView({ block: "nearest", inline: "nearest" })
+      const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+      return r.width && r.height && el.contains(document.elementFromPoint(x, y)) ? [x, y] : null
+    })()`)
+    assert.ok(point, 'Unavailable control ' + selector)
+    await clickAt(...point)
+  }
+  const stage = async (label, delay = 60000) => {
+    await check('["ready","fallback","partial"].includes(document.getElementById("asset-state")?.dataset.state)', delay)
+    await tick()
+    assert.equal(await js('document.getElementById("asset-state").dataset.state'), 'ready', label)
+    assert.deepEqual(errors, [])
+  }
+  const seek = async frame => {
+    if (!await js(`document.querySelector('[data-round="${frame.index}"]').classList.contains("current")`)) {
+      await click('[data-round="' + frame.index + '"]')
+    }
+    await js(`{ const s=document.getElementById("seek");s.value=${frame.t};s.dispatchEvent(new Event("input")) }`)
+    await tick()
+  }
+  const pos = () => js('Number(document.getElementById("seek").value)')
+  const layout = async () => assert.deepEqual(await js(invoke(layoutIssues)), [], 'Layout ' + name + ' ' + lang)
+  let checked = 0
+  const inspect = async () => {
+    const result = await js(invoke(inspectPaint))
+    for (const k of ['broken', 'unverified', 'untranslated', 'overlaps']) assert.equal(result[k], 0, k + ' images or labels')
+    assert.ok(result.map >= 512, 'Minimap must be painted at game resolution')
+    checked += result.visible
+    return result
+  }
+  const capture = async suffix => {
+    if (!shots || !synthetic) return
+    assert.ok(await js('!document.getElementById("save-demo").hidden && !new URL(location.href).searchParams.has("bundle")'))
+    await mouse('mouseMoved', 3, 3)
+    await tick()
+    await layout()
+    mkdirSync(shots, { recursive: true })
+    const { data } = await send('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(join(shots, 'bind-' + lang + suffix + '.png'), Buffer.from(data, 'base64'))
+  }
+  for (const domain of ['Page', 'Runtime', 'Log', 'Network']) await send(domain + '.enable')
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: invoke(observePaint) })
+  await resize(1500, 920)
+  const query = '?assets=on&lang=' + lang + (synthetic ? '' : '&bundle=sample.vrfview.json.gz')
+  await send('Page.navigate', { url: base + '/' + query })
+  await check('!document.body?.classList.contains("pending") && document.querySelectorAll(".player").length===10', 120000)
+  assert.equal(await js('document.getElementById("save-demo").hidden'), !synthetic)
+  await stage('Cold load')
+  assert.equal(await js('document.documentElement.lang'), lang)
+  assert.equal(await js('document.getElementById("open").textContent'), format(lang, 'open'))
+  assert.ok(await js('["inspector","tools","heat-legend","following"].every(id=>document.getElementById(id).hidden)'))
+  assert.deepEqual([...catalogs].sort(), ['agents', 'gamemodes', 'gear', 'maps', 'weapons'])
+  for (const k of ['maps', 'agents', 'role', 'gear', 'gamemodes', 'ability', 'ultimate', 'killStreamIcon']) {
+    assert.ok(pngs[k] > 0, 'Missing download ' + k)
+  }
+  const agents = new Set(replay.data.players.map(p => labelFor('agents', p.agent ?? '')))
+  assert.ok(pngs.gear >= 3 && pngs.agents >= agents.size && pngs.ultimate >= agents.size)
+  await check(`(async()=> (await (await caches.open("${cacheName}")).keys()).length >= ${5 + Object.values(pngs).reduce((a, b) => a + b, 0)})()`)
+  await js(invoke(indexArtwork, cacheName, locales[lang]))
+  const initial = await inspect()
+  assert.ok(initial.projected > 0, 'Projected callouts must appear before playback advances')
+  if (synthetic) {
+    assert.equal(await pos(), feature.t)
+    assert.ok(initial.canvas.skill && initial.canvas.ultimate, 'Paused demo did not repaint when imagery arrived')
+    await capture('')
+  }
+  await seek(roster)
+  const team = await inspect()
+  assert.equal(team.roster.portrait, 10)
+  assert.equal(team.roster.role, 10)
+  assert.equal(team.roster.ultimate, 10)
+  assert.equal(team.canvas.portrait, 10)
+  assert.ok(team.roster.weapon && team.roster.gear, 'No weapon or armor on the roster')
+  assert.ok(team.projected >= 3 && team.labels >= team.projected)
+  await layout()
+  let seen = team.equipment
+  for (const frame of equipment) {
+    await seek(frame)
+    seen = (await inspect()).equipment
+  }
+  assert.equal(seen.gear, armor.size)
+  assert.equal((seen.weapon ?? 0) + (seen.weaponFallback ?? 0), weapons.size)
+  assert.equal(seen.portrait, pngs.agents)
+  assert.equal(seen.ultimate, pngs.ultimate)
+  assert.equal(seen.role, pngs.role)
+  await seek(feature)
+  const highlight = await inspect()
+  assert.ok(highlight.feed.weapon > 0 && highlight.icons.spike, 'Missing feed weapons or Spike')
+  assert.ok(await js('document.querySelector(".kill-weapon b")?.textContent==="HS"'))
+  for (const [w, h] of [[1280, 720], [1024, 768], [390, 844], [1500, 920]]) {
+    await resize(w, h)
+    await layout()
+    if (w === 1280) await capture('-laptop')
+  }
+  const clickFeed = await js('Number(document.querySelector(".feed-item").dataset.time)')
+  await click('.feed-item')
+  assert.equal(await pos(), clickFeed)
+  await seek(feature)
+  await click('#help')
+  assert.ok(await js('document.querySelector("dialog").open && document.querySelectorAll("#legend p").length>=6'))
+  await inspect()
+  await capture('-guide')
+  await click('#dismiss')
+  await click('#draw')
+  assert.ok(await js('!document.getElementById("tools").hidden && [...document.querySelectorAll("#tools button")].every(b=>b.title&&b.textContent.trim())'))
+  await click('[data-tool="arrow"]')
+  const board = await rect('#board')
+  await mouse('mousePressed', board.left + board.width * 0.48, board.top + board.height * 0.65)
+  await mouse('mouseMoved', board.left + board.width * 0.31, board.top + board.height * 0.65)
+  await mouse('mouseReleased', board.left + board.width * 0.31, board.top + board.height * 0.65)
+  await tick()
+  assert.equal(await js('document.getElementById("undo").disabled'), false)
+  await capture('-draw')
+  await click('#undo')
+  await key('Escape')
+  assert.ok(await js('document.getElementById("tools").hidden'))
+  await click('#heat')
+  await click('#heat-settings')
+  assert.ok(await js('!document.getElementById("heat-panel").hidden && !document.getElementById("heat-legend").hidden'))
+  await select('#measure', 'kills')
+  await click('#heat-all')
+  await capture('-heatmap')
+  await click('#close')
+  await click('#heat')
+  await click('[data-panel="layers"]')
+  await capture('-display')
+  await click('[data-layer="callouts"]')
+  assert.equal((await inspect()).labels, 0)
+  await click('[data-layer="callouts"]')
+  assert.ok((await inspect()).labels > 0)
+  await click('#close')
+  await click('[data-panel="events"]')
+  await click('[data-filter="kill"]')
+  assert.ok((await inspect()).log.weapon)
+  const logTime = await js('Number(document.querySelector(".log-row").dataset.time)')
+  await click('.log-row')
+  assert.equal(await pos(), logTime)
+  await seek(feature)
+  await click('[data-filter="utility"]')
+  await capture('-events')
+  const drawn = []
+  for (const [kind, events] of skills) {
+    for (const e of events.slice(0, 12)) {
+      const frame = replay.frame(e.t + Math.min(400, Math.floor(((e.end ?? e.t + 750) - e.t) / 2)))
+      await seek(frame)
+      const found = await js(`[...document.querySelectorAll('.log-row[data-time="${e.t}"] .skill-image')].some(img=>
+        paintQA.images.some(source=>source.src===img.src && ['skill','ultimate'].includes(paintQA.lookup(source)?.kind)))`)
+      if (found) {
+        const result = await inspect()
+        assert.ok(result.log.skill || result.log.ultimate)
+        if (kind === 'ultimate') assert.ok(result.canvas.ultimate, 'Missing ultimate on map')
+        drawn.push(kind)
+        break
+      }
+    }
+    assert.ok(drawn.includes(kind), 'No matching map and event icon for ' + kind)
+  }
+  assert.ok(drawn.includes('ability') && drawn.includes('ultimate'))
+  if (synthetic) assert.equal(drawn.length, 7)
+  await click('#close')
+  await click('[data-panel="map"]')
+  await click('#data-panel summary')
+  assert.ok(await js('document.querySelector("#data-panel[open] #provenance")?.textContent.trim()'))
+  await layout()
+  await click('#close')
+  await click('[data-round="1"]')
+  assert.equal(await pos(), replay.data.rounds[1].start)
+  await click('#play')
+  await check(`Number(document.getElementById("seek").value)>${replay.data.rounds[1].start + 100}`)
+  await click('#play')
+  await seek(synthetic ? feature : roster)
+  await click('.player')
+  assert.ok(await js('document.querySelector(".player.selected") && !document.getElementById("following").hidden'))
+  await capture('-follow')
+  await click('#heat')
+  await resize(1024, 768)
+  const heat = await rect('#heat-legend'), follow = await rect('#following')
+  assert.ok(heat.bottom <= follow.top || heat.top >= follow.bottom || heat.right <= follow.left, 'Heat legend covers follow control')
+  await resize(1500, 920)
+  await click('#heat')
+  const saved = await pos(), other = lang === 'ko' ? 'en' : 'ko'
+  await js('window.originalViewer = true')
+  await click('#language')
+  await stage('Language switch')
+  assert.equal(await pos(), saved)
+  assert.ok(await js('window.originalViewer && document.querySelector(".player.selected") && !document.getElementById("following").hidden'))
+  assert.equal(await js('localStorage.getItem("vrfview:lang")'), other)
+  assert.equal(await js('document.documentElement.lang'), other)
+  assert.equal(await js('document.getElementById("open").textContent'), format(other, 'open'))
+  await click('#following')
+  assert.ok(await js('document.getElementById("following").hidden'))
+  await js(invoke(indexArtwork, cacheName, locales[other]))
+  const after = await inspect()
+  assert.ok(after.projected > 0 && after.roster.portrait === 10)
+  assert.deepEqual(errors, [])
+  return { name, lang, catalogs: catalogs.size, pngs, mapWidth: team.map, callouts: team.labels, projected: team.projected,
+    portraitsOnBoard: team.canvas.portrait, roster: team.roster, feedWeapons: highlight.feed.weapon,
+    distinctCardArt: seen, effects: drawn, checkedImages: checked, broken: 0, errors: 0, checks: 'ok' }
+}
+
+const work = mkdtempSync(join(tmpdir(), 'vrfview-live-'))
+const { base, server } = await viewerServer(packed)
+try {
+  for (const scenario of scenarios) for (const lang of ['ko', 'en']) {
+    const client = await chromium(join(work, scenario.name + '-' + lang))
+    try { console.log(JSON.stringify(await verify(scenario, lang, base, client))) }
+    finally { await client.close() }
+  }
+} finally {
+  server.close()
+  rmSync(work, { recursive: true, force: true })
+}
