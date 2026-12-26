@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  viewer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run audit:privacy
+      - run: npm run typecheck
+      - run: npm test
+      - name: Check production build with offline Chromium fixtures
+        run: node scripts/browser.mjs
+        env:
+          CHROMIUM_PATH: google-chrome
+
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.12"
+            pyarrow: "15.0.2"
+            numpy: "1.26.4"
+          - python: "3.13"
+            pyarrow: "27.0.0"
+            numpy: "2.5.5"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install "numpy==${{ matrix.numpy }}" "pyarrow==${{ matrix.pyarrow }}"
+      - run: python -m pip install --no-deps .
+      - run: vrfview-pack --help
+      - run: python -B -W error -m unittest discover -s python/tests -v
