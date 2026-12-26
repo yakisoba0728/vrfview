@@ -60,6 +60,7 @@ export async function indexArtwork(cacheName, locale) {
     for (const entry of data) {
       label(entry.displayIcon, entry.displayName)
       label(entry.killStreamIcon, entry.displayName)
+      label(entry.listViewIcon, entry.displayName)
       label(entry.role?.displayIcon, entry.role?.displayName)
       for (const a of entry.abilities ?? []) label(a.displayIcon, a.displayName)
       if (entry.displayName === document.getElementById('map-name').textContent && entry.callouts?.length) qa.catalog = entry
@@ -72,8 +73,9 @@ export async function indexArtwork(cacheName, locale) {
     await img.decode()
     URL.revokeObjectURL(img.src)
     const path = url.pathname
-    const kind = path.startsWith('/maps/') ? 'map' : path.startsWith('/gear/') ? 'gear' :
-      path.startsWith('/gamemodes/') ? 'spike' : path.includes('/roles/') ? 'role' :
+    const kind = path.endsWith('/listviewicon.png') ? 'preview' : path.startsWith('/maps/') ? 'map' : path.startsWith('/gear/') ? 'gear' :
+      path.startsWith('/currencies/') ? 'credits' :
+      path.startsWith('/gamemodes/') || path.startsWith('/gamemodeequippables/') ? 'spike' : path.includes('/roles/') ? 'role' :
       path.includes('/abilities/ultimate/') ? 'ultimate' : path.includes('/abilities/') ? 'skill' :
       path.startsWith('/agents/') ? 'portrait' : path.endsWith('/killstreamicon.png') ? 'weapon' : 'weaponFallback'
     art.set(signature(img), { kind, names: names.get(url.href) })

@@ -117,7 +117,7 @@ Most game maps align automatically. Some Team Deathmatch maps have a minimap ima
 
 ## Runtime imagery and rights
 
-[Valorant-API](https://valorant-api.com/) is an unofficial data service. The viewer requests five fixed public catalogues in `en-US` or `ko-KR`. It matches the replay to these records locally and uses only the matching PNGs from `media.valorant-api.com`.
+[Valorant-API](https://valorant-api.com/) is an unofficial data service. The viewer requests seven fixed public catalogues in `en-US` or `ko-KR`. It matches the replay to these records locally and uses only the matching PNGs from `media.valorant-api.com`.
 
 | Catalogue | On screen |
 | --- | --- |
@@ -125,7 +125,9 @@ Most game maps align automatically. Some Team Deathmatch maps have a minimap ima
 | Playable agents | Portraits, role symbols, C/Q/E/X names and icons in the map, roster and event log. |
 | Weapons | Kill feed silhouettes and names on cards and in the log. The item image is a fallback. |
 | Gear | Light, heavy and regeneration shield icons. The v1 value `Plasma` maps to Regen Shield. |
-| Game modes | The standard bomb mode emblem identifies Spike events. The service has no standalone Spike item. |
+| Game modes | The standard bomb mode emblem identifies Spike events when a dedicated item is unavailable. |
+| [Mode equippables](https://valorant-api.com/v1/gamemodes/equippables) | A dedicated Spike would take precedence. The current catalogue contains only a tutorial Classic and a Golden Gun. |
+| [Currencies](https://valorant-api.com/v1/currencies) | Only an exact match for in-match Creds can supply this icon. The current catalogue offers account currencies such as Kingdom Credits, so balances use text. |
 
 Newly packed v1 bundles can identify the caster or agent behind a placed effect. A recorded slot takes priority over an unambiguous agent and effect match. Unidentified effects retain their observed area without a guessed icon. Earlier v1 bundles still play. Repack from an export to add missing caster links and observed ultimate durations.
 
@@ -142,7 +144,7 @@ The original viewer controls, code and fictional scenarios are [Apache-2.0](LICE
 | `src/playback.ts` | Typed movement buffers, binary search and seekable round state |
 | `src/geometry.ts`, `src/terrain.ts`, `src/heat.ts` | World transforms, occupancy contours, elevation and density |
 | `src/board.ts`, `src/drawing.ts` | Canvas renderer and per-round telestration |
-| `src/assets.ts`, `src/names.ts`, `src/map-controls.ts` | Runtime imagery, catalogue matching, local storage and calibration |
+| `src/assets.ts`, `src/catalog.ts`, `src/names.ts`, `src/map-controls.ts` | Runtime imagery, catalogue matching, local storage and calibration |
 | `src/i18n.ts`, `src/controls.ts`, `src/details.ts` | Korean and English text, control groups, legend and replay information |
 | `src/main.ts`, `src/hud.ts`, `web/` | Controls, accessibility, timeline and responsive layout |
 

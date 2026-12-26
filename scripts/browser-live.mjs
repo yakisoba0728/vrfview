@@ -91,7 +91,7 @@ function network(client, lang) {
       if (r.mimeType !== 'image/png') errors.push('expected PNG')
       const p = u.pathname
       const kind = p.includes('/abilities/ultimate/') ? 'ultimate' : p.includes('/abilities/') ? 'ability' :
-        p.includes('/roles/') ? 'role' : p.endsWith('/killstreamicon.png') ? 'killStreamIcon' : p.split('/')[1]
+        p.includes('/roles/') ? 'role' : p.startsWith('/weapons/') && p.endsWith('/killstreamicon.png') ? 'killStreamIcon' : p.split('/')[1]
       pngs[kind] = (pngs[kind] ?? 0) + 1
     }
   })
@@ -161,13 +161,14 @@ async function verify({ name, replay }, lang, base, client) {
   assert.equal(await js('document.documentElement.lang'), lang)
   assert.equal(await js('document.getElementById("open").textContent'), format(lang, 'open'))
   assert.ok(await js('["inspector","tools","heat-legend","following"].every(id=>document.getElementById(id).hidden)'))
-  assert.deepEqual([...catalogs].sort(), ['agents', 'gamemodes', 'gear', 'maps', 'weapons'])
-  for (const k of ['maps', 'agents', 'role', 'gear', 'gamemodes', 'ability', 'ultimate', 'killStreamIcon']) {
+  assert.deepEqual([...catalogs].sort(), ['agents', 'currencies', 'equippables', 'gamemodes', 'gear', 'maps', 'weapons'])
+  for (const k of ['maps', 'agents', 'role', 'gear', 'ability', 'ultimate', 'killStreamIcon']) {
     assert.ok(pngs[k] > 0, 'Missing download ' + k)
   }
+  assert.ok(pngs.gamemodes || pngs.gamemodeequippables, 'Missing Spike marker')
   const agents = new Set(replay.data.players.map(p => labelFor('agents', p.agent ?? '')))
   assert.ok(pngs.gear >= 3 && pngs.agents >= agents.size && pngs.ultimate >= agents.size)
-  await check(`(async()=> (await (await caches.open("${cacheName}")).keys()).length >= ${5 + Object.values(pngs).reduce((a, b) => a + b, 0)})()`)
+  await check(`(async()=> (await (await caches.open("${cacheName}")).keys()).length >= ${catalogs.size + Object.values(pngs).reduce((a, b) => a + b, 0)})()`)
   await js(invoke(indexArtwork, cacheName, locales[lang]))
   const initial = await inspect()
   assert.ok(initial.projected > 0, 'Projected callouts must appear before playback advances')

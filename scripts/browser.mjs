@@ -51,6 +51,7 @@ try {
       const ko = url.searchParams.get('language') === 'ko-KR'
       const entries = {
         '/v1/maps': [{ displayName: ko ? '시험 지도' : 'Test grid', mapUrl: '/Game/Maps/Test/Test', displayIcon: media + '/maps/test/displayicon.png',
+          listViewIcon: media + '/maps/test/listviewicon.png',
           callouts: [{ regionName: ko ? '지점' : 'Site', superRegionName: 'A', location: { x: 1400, y: 1800 } }],
           xMultiplier: 0.00006, yMultiplier: -0.00006, xScalarToAdd: 0.5, yScalarToAdd: 0.5 },
           { displayName: ko ? '연습장' : 'Practice', mapUrl: '/Game/Maps/Practice/Practice',
@@ -62,6 +63,9 @@ try {
             displayIcon: media + '/agents/test/abilities/ultimate/displayicon.png' }] }],
         '/v1/weapons': [{ displayName: ko ? '밴달' : 'Vandal', killStreamIcon: media + '/weapons/test/killstreamicon.png' }],
         '/v1/gear': [{ displayName: ko ? '중형 방어구' : 'Heavy Armor', displayIcon: media + '/gear/test/displayicon.png' }],
+        '/v1/currencies': [{ displayName: ko ? '크레드' : 'Creds', displayIcon: media + '/currencies/test/displayicon.png' }],
+        '/v1/gamemodes/equippables': [{ displayName: ko ? '스파이크' : 'Spike',
+          killStreamIcon: media + '/gamemodeequippables/test/killstreamicon.png' }],
         '/v1/gamemodes': [{ displayName: ko ? '기본' : 'Standard', assetPath: 'GameModes/Bomb/BombGameMode_PrimaryAsset',
           displayIcon: media + '/gamemodes/test/displayicon.png' }],
       }
@@ -338,10 +342,13 @@ try {
   assert.ok(assetURLs.some(url => url.includes('/v1/agents?isPlayableCharacter=true')))
   assert.ok(assetURLs.some(url => url.includes('/weapons/test/killstreamicon.png')))
   await check('document.querySelector(".role-image") && document.querySelector(".ult-image") && document.querySelector(".gear-image")!==null')
+  assert.ok(assetURLs.some(url => url.includes('/gamemodeequippables/test/killstreamicon.png')))
+  assert.ok(!assetURLs.some(url => url.includes('/gamemodes/test/displayicon.png')))
+  assert.ok(assetURLs.some(url => url.includes('/currencies/test/displayicon.png')))
   const originalTime = await position()
   const mediaCount = () => assetURLs.filter(u => u.includes('media.valorant-api.com')).length
   const cacheCount = `(async()=>{const c=await caches.open("${cacheName}");return (await c.keys()).length})()`
-  await check(`(async()=>await ${cacheCount} >= ${5 + mediaCount()})()`)
+  await check(`(async()=>await ${cacheCount} >= ${7 + mediaCount()})()`)
   const images = mediaCount()
   await click('#language')
   await check('document.documentElement.lang==="ko" && document.getElementById("asset-state").dataset.state==="ready"')
@@ -352,12 +359,12 @@ try {
   assert.equal(await js('document.querySelector(".weapon-image").alt'), '밴달')
   assert.equal(await js('document.querySelector(".gear-image").alt'), '중형 방어구')
   assert.equal(mediaCount(), images, 'PNG cache should be shared between catalogue languages')
-  assert.equal(assetURLs.filter(u => u.includes('language=ko-KR')).length, 5)
+  assert.equal(assetURLs.filter(u => u.includes('language=ko-KR')).length, 7)
   assert.equal(await js('localStorage.getItem("vrfview:lang")'), 'ko')
   await click('#language')
   await check('document.documentElement.lang==="en" && document.getElementById("asset-state").dataset.state==="ready"')
   assert.equal(await js('document.getElementById("map-name").textContent'), 'Test grid')
-  await check(`(async()=>await ${cacheCount}===${10 + images})()`)
+  await check(`(async()=>await ${cacheCount}===${14 + images})()`)
   const cached = await js(cacheCount)
   await click('.dock [data-panel="map"]')
   await click('#assets')

@@ -3,110 +3,25 @@ import { calibration, neutral } from './geometry.js'
 import type { Matrix, Orientation } from './geometry.js'
 import { language, locales, ViewerError } from './i18n.js'
 import type { Language } from './i18n.js'
-import { finite, record } from './model.js'
 import type { Bundle, ReplayEvent } from './model.js'
-import { eventSlot, labelFor, normalize, skillWeapon, slots } from './names.js'
-import type { AbilitySlot, Group } from './names.js'
+import { eventSlot, labelFor, normalize, skillWeapon } from './names.js'
+import type { AbilitySlot } from './names.js'
+import { findAgent, findCreds, findGear, findMap, findSpike, findWeapon, mediaURL, trimCatalog } from './catalog.js'
+import type { Ability, AssetRecord, Callout } from './catalog.js'
+
+export * from './catalog.js'
 
 export type ImageLayer = {
   image: HTMLImageElement
   transform: Matrix
   opacity: number
 }
-type NamedIcon = { displayName: string, displayIcon?: string }
-export type Callout = { regionName: string, superRegionName?: string, location: { x: number, y: number } }
-export type Ability = NamedIcon & { slot: AbilitySlot }
-export type AssetRecord = NamedIcon & {
-  developerName?: string
-  mapUrl?: string
-  killStreamIcon?: string
-  role?: NamedIcon
-  abilities?: Ability[]
-  assetPath?: string
-  callouts?: Callout[]
-  xMultiplier?: number
-  yMultiplier?: number
-  xScalarToAdd?: number
-  yScalarToAdd?: number
-}
 const BASE = 'https://valorant-api.com/v1/'
-const paths = { maps: 'maps', agents: 'agents?isPlayableCharacter=true', weapons: 'weapons', gear: 'gear', gamemodes: 'gamemodes' }
+const paths = { maps: 'maps', agents: 'agents?isPlayableCharacter=true', weapons: 'weapons', gear: 'gear',
+  gamemodes: 'gamemodes', equippables: 'gamemodes/equippables', currencies: 'currencies' }
 export type Catalog = Record<keyof typeof paths, AssetRecord[]>
-export const cacheName = 'vrfview-imagery-v2'
+export const cacheName = 'vrfview-imagery-v3'
 export const maxAge = 24 * 60 * 60 * 1000
-const mediaPath = /^\/(?:(?:maps|agents|gear|gamemodes|agents\/roles)\/[a-z0-9-]+\/displayicon|weapons\/[a-z0-9-]+\/(?:displayicon|killstreamicon)|agents\/[a-z0-9-]+\/abilities\/(?:ability1|ability2|grenade|ultimate)\/displayicon)\.png$/i
-
-export function mediaURL(url?: string) {
-  if (!url) return
-  try {
-    const parsed = new URL(url)
-    if (parsed.origin === 'https://media.valorant-api.com' && !parsed.username && !parsed.password &&
-        mediaPath.test(parsed.pathname) && !parsed.search && !parsed.hash) return parsed.href
-  } catch { /* A missing or malformed icon falls back to a text label. */ }
-  return undefined
-}
-
-function matches(group: Group, name: string, ...alternates: (string | undefined)[]) {
-  const key = normalize(labelFor(group, name))
-  return !!key && alternates.some(value => value && normalize(labelFor(group, value)) === key)
-}
-
-export function findMap(catalog: AssetRecord[], map: Bundle['map']) {
-  return catalog.find(m => !!m.mapUrl && m.mapUrl.toLowerCase() === map.url?.toLowerCase()) ??
-    catalog.find(m => matches('maps', map.name, m.displayName, m.mapUrl?.split('/').at(-1)))
-}
-
-export function findAgent(catalog: AssetRecord[], name: string) {
-  return catalog.find(a => matches('agents', name, a.developerName, a.displayName, a.assetPath?.split('/').at(-2)))
-}
-
-export function findWeapon(catalog: AssetRecord[], name: string) {
-  return catalog.find(w => matches('weapons', name, w.displayName, w.assetPath?.split('/').at(-2)))
-}
-
-export function findGear(catalog: AssetRecord[], name: string) {
-  return catalog.find(g => matches('gear', name, g.displayName, g.assetPath?.split('/').at(-1)?.replace(/_PrimaryAsset$/i, '')))
-}
-
-export function findAbility(agent: AssetRecord, slot: AbilitySlot) {
-  return agent.abilities?.find(a => a.slot === slot)
-}
-
-export const calloutName = (c: Callout) => [c.superRegionName, c.regionName].filter(Boolean).join(' ')
-
-/** Retain only used fields, including after reading an existing cache entry. */
-export function trimCatalog(result: unknown): AssetRecord[] {
-  if (!record(result) || !Array.isArray(result.data)) throw new Error('Imagery catalog unavailable')
-  const string = (s: unknown) => typeof s === 'string' && s.length <= 512 ? s : undefined
-  const number = (v: unknown) => finite(v) ? v : undefined
-  const named = (r: unknown): NamedIcon | undefined => {
-    if (!record(r)) return
-    const displayName = string(r.displayName)
-    return displayName ? { displayName, displayIcon: mediaURL(string(r.displayIcon)) } : undefined
-  }
-  return result.data.flatMap((r: unknown) => {
-    const icon = named(r)
-    if (!record(r) || !icon) return []
-    const abilities = Array.isArray(r.abilities) ? r.abilities.flatMap((v: unknown) => {
-      const skill = named(v)
-      const slot = slots.find(k => record(v) && k === v.slot)
-      return slot && skill ? [{ ...skill, slot }] : []
-    }) : undefined
-    const callouts = Array.isArray(r.callouts) ? r.callouts.flatMap((c: unknown) => {
-      if (!record(c) || !record(c.location)) return []
-      const { x, y } = c.location, regionName = string(c.regionName)
-      return regionName && finite(x) && finite(y) ?
-        [{ regionName, superRegionName: string(c.superRegionName), location: { x, y } }] : []
-    }) : undefined
-    return [{
-      ...icon, developerName: string(r.developerName), mapUrl: string(r.mapUrl),
-      killStreamIcon: mediaURL(string(r.killStreamIcon)), role: named(r.role), assetPath: string(r.assetPath),
-      xMultiplier: number(r.xMultiplier), yMultiplier: number(r.yMultiplier),
-      xScalarToAdd: number(r.xScalarToAdd), yScalarToAdd: number(r.yScalarToAdd), abilities, callouts,
-    }]
-  })
-}
-
 /** Locale is in each catalogue URL. Identical, language-neutral PNGs share a cache entry. */
 async function request<T>(url: string, signal: AbortSignal, decode: (response: Response) => Promise<T>): Promise<T> {
   let cache: Cache | undefined, hit: Response | undefined
@@ -140,7 +55,11 @@ async function request<T>(url: string, signal: AbortSignal, decode: (response: R
     if (cache && !signal.aborted) void cache.put(url, result).catch(() => {})
     return decoded
   } catch (error) {
-    if (hit && !signal.aborted) return decode(hit)
+    if (hit && !signal.aborted) {
+      try { return await decode(hit) } catch {
+        try { await cache?.delete(url) } catch { /* Storage is optional. */ }
+      }
+    }
     throw error
   }
 }
@@ -148,7 +67,11 @@ async function request<T>(url: string, signal: AbortSignal, decode: (response: R
 export async function catalog(kind: keyof Catalog, signal: AbortSignal, lang: Language = language) {
   const url = new URL(BASE + paths[kind])
   url.searchParams.set('language', locales[lang])
-  return request(url.href, signal, async response => trimCatalog(await response.json()))
+  return request(url.href, signal, async response => {
+    const entries = trimCatalog(await response.json())
+    if (!entries.length && kind !== 'currencies' && kind !== 'equippables') throw new Error('Empty catalogue')
+    return entries
+  })
 }
 
 export async function decodeImage(blob: Blob) {
@@ -166,7 +89,7 @@ export function release(image?: HTMLImageElement) {
 }
 
 export type AssetState = 'off' | 'loading' | 'ready' | 'partial' | 'fallback'
-export type Skill = { name: string, slot: AbilitySlot, image?: HTMLImageElement }
+export type Skill = { name: string, slot: AbilitySlot, image?: HTMLImageElement, description?: string }
 
 /** Each replay and language has its own generation. Decode each requested image once. */
 export class Art {
@@ -174,6 +97,14 @@ export class Art {
   // Some Team Deathmatch icons have no usable coordinate multipliers.
   adjustable?: { image: HTMLImageElement, key: string }
   mapName?: string
+  preview?: HTMLImageElement
+  accents = new Map<string, string>()
+  weaponCatalog: AssetRecord[] = []
+  gearCatalog: AssetRecord[] = []
+  weaponSkills = new Map<string, Skill>()
+  credits?: HTMLImageElement
+  creditsName?: string
+  spikeItem = false
   callouts: Callout[] = []
   names = new Map<string, string>()
   roles = new Map<string, string>()
@@ -208,6 +139,7 @@ export class Art {
   armor(name: string) { return this.gearNames.get(name) ?? labelFor('gear', name, this.lang) }
 
   skill(event: ReplayEvent, caster?: string | null) {
+    if (event.weapon) return this.weaponSkills.get(event.weapon)
     // In older bundles a lone p on a blind is the victim, never the caster.
     const agent = event.effectAgent ?? (event.kind === 'blind' && !event.target ? null : caster)
     if (!agent) return
@@ -259,19 +191,19 @@ export class Art {
       this.mapName = entry.displayName
       this.callouts = entry.callouts ?? []
       update()
-      const url = entry.displayIcon
-      if (!url) return
-      await load(url, image => {
+      const preview = entry.listViewIcon && load(entry.listViewIcon, image => { this.preview = image })
+      if (entry.displayIcon) await load(entry.displayIcon, image => {
         let transform: Matrix
         try { transform = calibration(entry) }
         catch {
-          const key = 'vrfview:alignment:' + url
+          const key = 'vrfview:alignment:' + entry.displayIcon
           this.adjustable = { image, key }
           try { transform = calibration({ affine: JSON.parse(localStorage.getItem(key) ?? 'null') }) }
           catch { return } // Wait for two known points instead of guessing a scale.
         }
         this.map = { transform, image, opacity: 0.88 }
       })
+      await preview
     }
     const equipment = new Set<string>(), agents = new Set<string>()
     for (const p of bundle.players) if (p.agent) agents.add(p.agent)
@@ -283,10 +215,12 @@ export class Art {
     const characters = async () => {
       const list = await catalog('agents', signal, this.lang)
       const primary: Promise<void>[] = [], secondary: (() => Promise<void>)[] = []
+      const skillFor = (a: Ability): Skill => ({ name: a.displayName, slot: a.slot, description: a.description })
       for (const name of agents) {
         const a = findAgent(list, name)
         if (!a) continue
         this.names.set(name, a.displayName)
+        if (a.accent) this.accents.set(name, a.accent)
         if (a.role) {
           this.roles.set(name, a.role.displayName)
           primary.push(load(a.role.displayIcon, image => this.roleIcons.set(name, image)))
@@ -295,7 +229,7 @@ export class Art {
         const skills = new Map<AbilitySlot, Skill>()
         this.abilities.set(name, skills)
         for (const ability of a.abilities ?? []) {
-          const skill: Skill = { name: ability.displayName, slot: ability.slot }
+          const skill = skillFor(ability)
           skills.set(ability.slot, skill)
           const task = () => load(ability.displayIcon, image => { skill.image = image })
           if (ability.slot === 'Ultimate') primary.push(task())
@@ -304,18 +238,24 @@ export class Art {
       }
       for (const weapon of equipment) {
         const alias = skillWeapon(weapon)
-        const agent = alias && findAgent(list, alias[0])
-        const skill = agent && findAbility(agent, alias[1])
-        if (skill) {
-          this.weaponNames.set(weapon, skill.displayName)
-          primary.push(load(skill.displayIcon, image => this.weapons.set(weapon, image)))
-        }
+        const entry = alias && findAgent(list, alias[0])
+        const matches = entry && alias ? entry.abilities?.filter(a => a.slot === alias[1]) :
+          list.flatMap(a => a.abilities ?? []).filter(a => normalize(a.displayName) === normalize(weapon))
+        if (matches?.length !== 1) continue
+        const skill = skillFor(matches[0])
+        this.weaponNames.set(weapon, skill.name)
+        this.weaponSkills.set(weapon, skill)
+        primary.push(load(matches[0].displayIcon, image => {
+          this.weapons.set(weapon, image)
+          skill.image = image
+        }))
       }
       update()
       await Promise.all([...primary, ...secondary.map(task => task())])
     }
     const weapons = async () => {
-      const list = await catalog('weapons', signal, this.lang)
+      const list = this.weaponCatalog = await catalog('weapons', signal, this.lang)
+      update()
       await Promise.all(Array.from(equipment, async name => {
         const w = findWeapon(list, name)
         if (!w) return
@@ -324,7 +264,8 @@ export class Art {
       }))
     }
     const armor = async () => {
-      const list = await catalog('gear', signal, this.lang)
+      const list = this.gearCatalog = await catalog('gear', signal, this.lang)
+      update()
       await Promise.all(['Heavy', 'Light', 'Plasma'].map(async name => {
         const g = findGear(list, name)
         if (!g) return
@@ -332,16 +273,29 @@ export class Art {
         await load(g.displayIcon, image => this.gear.set(name, image))
       }))
     }
-    const spike = async () => {
-      const modes = await catalog('gamemodes', signal, this.lang)
-      // The API has a standard bomb mode emblem, no separate Spike item.
-      const mode = modes.find(m => m.assetPath?.endsWith('/Bomb/BombGameMode_PrimaryAsset'))
-      if (mode) await load(mode.displayIcon, image => {
-        this.spike = image
-        for (const name of equipment) if (labelFor('weapons', name) === 'Spike') this.weapons.set(name, image)
+    const credits = async () => {
+      const item = findCreds(await catalog('currencies', signal, this.lang))
+      if (item?.displayIcon) await load(item.displayIcon, icon => {
+        this.credits = icon
+        this.creditsName = item.displayName
       })
     }
-    const results = await Promise.allSettled([map(), characters(), weapons(), armor(), spike()])
+    const spike = async () => {
+      const [items, modes] = await Promise.allSettled([
+        catalog('equippables', signal, this.lang), catalog('gamemodes', signal, this.lang),
+      ])
+      const item = items.status === 'fulfilled' ? findSpike(items.value) : undefined
+      const mode = modes.status === 'fulfilled' ?
+        modes.value.find(m => m.assetPath?.endsWith('/Bomb/BombGameMode_PrimaryAsset')) : undefined
+      const exact = await this.read(item?.displayIcon) ?? await this.read(item?.killStreamIcon)
+      const image = exact ?? await this.read(mode?.displayIcon)
+      if (!image) { this.failed = true; return }
+      this.spikeItem = !!exact
+      this.spike = image
+      for (const name of equipment) if (labelFor('weapons', name) === 'Spike') this.weapons.set(name, image)
+      update()
+    }
+    const results = await Promise.allSettled([map(), characters(), weapons(), armor(), spike(), credits()])
     if (signal.aborted) return
     this.status = !this.decoded.size ? 'fallback' :
       this.failed || results.some(r => r.status === 'rejected') ? 'partial' : 'ready'
