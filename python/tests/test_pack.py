@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -18,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge import pack  # noqa: E402
 from vrfview_bridge.cli import main, write_bundle  # noqa: E402
 from vrfview_bridge.observations import armor_changes  # noqa: E402
+from vrfview_bridge.pack import observed_site  # noqa: E402
 
 
 def fixture(folder):
@@ -307,6 +309,18 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
         self.assertEqual(doc["provenance"]["extractors"]["active_effects"]["status"], "rejected")
         self.assertEqual(doc["provenance"]["counts"]["smoke"], 2)
         self.assertEqual(doc["provenance"]["counts"]["plant"], 1)
+
+    def test_replication_defaults_require_decoded_evidence(self):
+        diag = Counter()
+        self.assertEqual(observed_site([], True, diag), "A")
+        self.assertIsNone(observed_site([], False, diag))
+        self.assertIsNone(observed_site([None], True, diag))
+        self.assertEqual(observed_site([None, "C"], True, diag), "C")
+        self.assertEqual(observed_site(["B", "B"], True, diag), "B")
+        self.assertIsNone(observed_site(["A", "B"], True, diag))
+        self.assertEqual(
+            dict(diag), {"omittedPlantSite": 1, "unknownPlantSite": 2, "conflictingPlantSite": 1}
+        )
 
     def test_armor_transfer_and_life_are_independent(self):
         entries = [

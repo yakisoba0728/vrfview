@@ -80,6 +80,7 @@ export type Provenance = {
   manifest: Record<string, unknown>
   tables?: Record<string, number>
   sampleHz?: number
+  roster?: 'players' | 'actors'
   extractors?: Record<string, unknown>
 }
 export type Bundle = {
@@ -197,6 +198,8 @@ export function validate(value: unknown): Bundle {
   check(record(p.layers) && Object.values(p.layers).every(v =>
     v === 'present' || v === 'empty' || v === 'partial' || v === 'unavailable'), 'layer coverage')
   check(Array.isArray(p.notes) && p.notes.every(v => typeof v === 'string') && record(p.manifest), 'source metadata')
+  check(p.roster === undefined || p.roster === 'players' || p.roster === 'actors', 'roster mode')
+  check(p.sampleHz === undefined || (finite(p.sampleHz) && p.sampleHz >= 0), 'sample rate')
   for (const metrics of [p.counts, p.diagnostics, p.tables ?? {}]) {
     check(record(metrics) && Object.values(metrics).every(finite), 'source counters')
   }

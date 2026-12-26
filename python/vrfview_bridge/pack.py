@@ -40,6 +40,21 @@ def _site(n):
     return "ABC"[n] if type(n) is int and 0 <= n < 3 else None
 
 
+def observed_site(reports, located, diag):
+    """An omitted site on a decoded plant has the UE enum default. A raw fallback does not."""
+    names = {name for name in reports if name is not None}
+    if len(names) > 1:
+        diag["conflictingPlantSite"] += 1
+        return None
+    if names:
+        return names.pop()
+    if not reports and located:
+        diag["omittedPlantSite"] += 1
+        return "A"
+    diag["unknownPlantSite"] += 1
+    return None
+
+
 def _valid_point(pts):
     return isinstance(pts, list) and all(
         isinstance(pt, list) and len(pt) == 2 and all(finite(v) for v in pt) for pt in pts
@@ -58,6 +73,7 @@ class Projection:
         self.events, self.changes = [], []
         self.results, self.phases = defaultdict(dict), defaultdict(list)
         self.plants, self.defusers, self.carriers = [], [], []
+        self.site_reports = []
         self.casts, self.walls = {}, defaultdict(list)
         self.teams = defaultdict(set)
         self.last_t = 0
@@ -130,13 +146,16 @@ class Projection:
     def objective(self, t, actor, name, values):
         value = values.get("")
         cls = self.source.classes.get(actor, "")
-        if name == "BombPlantedRPC":
+        if name == "PlantedAtSite":
+            self.site_reports.append((t, _site(value)))
+        elif name == "BombPlantedRPC":
+            if "" in values or "PlantSite" in values:
+                self.site_reports.append((t, _site(values.get("PlantSite"))))
             self.plants.append(
                 item(
                     t=t,
                     p=self.pawns.get(values.get("BombPlanter")),
                     at=xyz(values.get("PlantLocation"), self.diag),
-                    site=_site(values.get("PlantSite")),
                 )
             )
         elif name == "BombPlantStartRPC" and "spike_interactions" not in self.views:
@@ -399,6 +418,11 @@ class Projection:
                             site=_site(checked["plant_site"]),
                         )
                     )
+                else:
+                    reports = [
+                        site for ms, site in self.site_reports if segment["start"] <= ms < segment["end"]
+                    ]
+                    event.update(item(site=observed_site(reports, "at" in event, self.diag)))
             elif kind == "defuse":
                 found = [p for time, p in self.defusers if segment["start"] <= time < segment["end"]]
                 if len(found) == 1:

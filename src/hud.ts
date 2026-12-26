@@ -185,6 +185,7 @@ export class Hud {
     if (key === this.rosterKey) return
     this.rosterKey = key
     const sets: PlayerFrame[][] = [[], []]
+    const actors = this.board.replay.data.provenance.roster === 'actors'
     const known = !!frame.round.attack && frame.players.every(p => p.team)
     for (const p of frame.players) {
       const group = known ? Number(side(p.team, frame.round) === 'defend') :
@@ -195,7 +196,7 @@ export class Hud {
     for (const [index, key] of ['attack', 'defend'].entries()) {
       const list = sets[index], label = index ? 'Defenders' : 'Attackers'
       setText(key + '-title', known ? label : list.every(p => p.team) ? (index ? 'Blue' : 'Red') : 'Actors')
-      setText(key + '-alive', list.filter(p => p.deadAt === undefined).length + '/' + list.length)
+      setText(key + '-alive', actors ? list.length + ' tracks' : list.filter(p => p.deadAt === undefined).length + '/' + list.length)
       el(key + '-players').innerHTML = list.map(p => this.playerCard(p)).join('')
     }
     const name = (id?: number) => `<span class="${side(this.players.get(id ?? 0)?.team, frame.round)}">${esc(this.name(id))}</span>`

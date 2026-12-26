@@ -115,8 +115,13 @@ class Projection {
   private effects = new Map<number, ReplayEvent>()
   private updates: { state?: number, pawn?: number, changes: Omit<State, 'p'> }[] = []
   private references: Ref[] = []
-  private plants: { t: number, at?: Vec, actor?: number, site?: string }[] = []
-  private diagnostics = { skippedMovement: 0, parked: 0, unresolved: 0, filteredPawns: 0 }
+  private plants: { t: number, at?: Vec, actor?: number }[] = []
+  private siteReports: { t: number, site?: string }[] = []
+  private ultimate = new Map<number, boolean>()
+  private diagnostics = {
+    skippedMovement: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
+    omittedPlantSite: 0, conflictingPlantSite: 0, ultimateMarkers: 0,
+  }
   private end = 0
   readonly tables: Record<string, number> = {}
   readonly notes = ['Partial projection. Use the Python packer for complete supported layers.']
@@ -137,6 +142,7 @@ class Projection {
     const x = pos?.x ?? r.pos_x, y = pos?.y ?? r.pos_y, z = pos?.z ?? r.pos_z
     if (!time(guid) || !guid || !time(t) || !finite(x) || !finite(y) || !finite(z) || !finite(r.yaw) || !finite(r.pitch)) {
       this.diagnostics.skippedMovement++
+      this.diagnostics.nonFinite += [t, x, y, z, r.yaw, r.pitch].filter(n => typeof n === 'number' && !finite(n)).length
       return
     }
     if (Math.abs(x + 50000) <= 2000 && Math.abs(z + 49900) <= 2000) {
@@ -156,6 +162,7 @@ class Projection {
   private server(t: number, group: string, a?: number, b?: number) {
     if (group === 'roundStarted') this.timeline.push({ t, number: a })
     else if (Object.hasOwn(groups, group)) {
+      if (group === 'characterUltimateUsed') this.diagnostics.ultimateMarkers++
       this.references.push({ event: { t, kind: groups[group] }, pawn: group.startsWith('character') ? a : undefined,
         target: group === 'characterDeath' ? b : undefined })
     }
@@ -186,6 +193,10 @@ class Projection {
     }
     if (k === 'Money' && finite(v)) this.updates.push({ state: guid, changes: { t, credits: v } })
     if (k === 'NumUltimatePoints' && finite(v)) this.updates.push({ state: guid, changes: { t, ult: v } })
+    if ((k === 'bUltimateActive' || k === 'UltimateActive') && typeof v === 'boolean') {
+      if (v && !this.ultimate.get(guid)) this.references.push({ state: guid, event: { t, kind: 'ultimate' } })
+      this.ultimate.set(guid, v)
+    }
     if (k === 'AggregateAssists' && finite(v)) this.updates.push({ state: guid, changes: { t, assists: v } })
     if ((k === 'CurrentEquippable' || k === 'NewCurrentEquippable') && time(v)) {
       this.updates.push({ pawn: guid, changes: { t, weapon: weapon(this.classes.get(v)) ?? null } })
@@ -199,7 +210,11 @@ class Projection {
       else if (/GroundPickup|PickupProjectile/.test(this.classes.get(v) ?? '')) this.references.push({ event: { t, kind: 'drop' } })
     }
     if (k === 'TimeRemainingToExplode' && finite(v)) this.references.push({ event: { t, kind: 'fuse', seconds: v } })
+    if (k === 'DefuseProgress' && finite(v)) this.references.push({ event: { t, kind: 'progress', seconds: v } })
     if (k === 'CurrentDefuser' && time(v)) this.references.push({ event: { t, kind: 'defusing', active: !!v }, pawn: v || undefined })
+    if (k === 'PlantedAtSite' || k === 'BombPlantedRPC.PlantSite' || k === 'BombPlantedRPC') {
+      this.siteReports.push({ t, site: k !== 'BombPlantedRPC' && time(v) ? 'ABC'[v] : undefined })
+    }
   }
 
   receive(r: Row, table: string) {
@@ -235,10 +250,10 @@ class Projection {
         weapon: record(s.equippable) ? str(s.equippable.name) : undefined, ammo: num(s.ammo_remaining) } })
     } else if (r.type === 'rpc_received') {
       if (r.function_name === 'MulticastSetPhase' && finite(payload.NewPhase)) this.phases.push([t, payload.NewPhase])
-      if (r.function_name === 'BombPlantedRPC') this.plants.push({
-        t, at: vector(payload.PlantLocation), actor: num(payload.BombPlanter),
-        site: time(payload.PlantSite) ? 'ABC'[payload.PlantSite] : undefined,
-      })
+      if (r.function_name === 'BombPlantedRPC') {
+        this.plants.push({ t, at: vector(payload.PlantLocation), actor: num(payload.BombPlanter) })
+        if ('PlantSite' in payload) this.prop(t, guid, 'BombPlantedRPC.PlantSite', payload.PlantSite)
+      }
       if (str(r.function_name)?.startsWith('MulticastNotifyDamage_') && finite(payload.DamageDealt)) {
         const w = record(payload.EquippableUsed) ? num(payload.EquippableUsed.NetGuid) : undefined
         this.references.push({ state: num(payload.DamagerPlayerState), target: guid, event: {
@@ -284,7 +299,7 @@ class Projection {
         p = players.length + 1
         playerId.set(owner, p)
         const agent = this.classes.get(pawn)?.match(/\/Characters\/([a-z]{2,24})\//i)?.[1] ?? null
-        players.push({ id: p, label: 'Player ' + p, agent, team: this.teams.get(owner) ?? null })
+        players.push({ id: p, label: (anonymous ? 'Actor ' : 'Player ') + p, agent, team: this.teams.get(owner) ?? null })
         tracks.push({ p, samples: [] })
       }
       const target = tracks[p - 1].samples
@@ -306,6 +321,7 @@ class Projection {
     const rounds = this.rounds()
     const events: ReplayEvent[] = []
     for (const { event, pawn, state, target } of this.references) {
+      if (event.kind === 'ultimate' && this.ultimate.size && state === undefined) continue
       const p = resolve(pawn, state)
       const victim = resolve(target)
       if ((pawn || state) && !p || target && !victim) this.diagnostics.unresolved++
@@ -315,7 +331,16 @@ class Projection {
       if (event.kind === 'plant') {
         const match = this.plants.filter(x => Math.abs(x.t - event.t) <= 100)
         if (match.length === 1) {
-          event.at = match[0].at; event.site = match[0].site; event.p = resolve(match[0].actor)
+          event.at = match[0].at
+          event.p = resolve(match[0].actor)
+          const reports = this.siteReports.filter(x => Math.abs(x.t - event.t) <= 100)
+          const labels = new Set(reports.map(x => x.site).filter(Boolean))
+          if (labels.size === 1) event.site = [...labels][0]
+          else if (labels.size > 1) this.diagnostics.conflictingPlantSite++
+          else if (event.at && !reports.length) {
+            event.site = 'A'
+            this.diagnostics.omittedPlantSite++
+          }
         }
       }
       events.push(event)
@@ -337,7 +362,7 @@ class Projection {
     return validate({
       format: 'vrfview', version: 1, map: { name, url }, players, rounds, states, tracks, events,
       provenance: { source: this.mode, build: str(this.manifest.replay_build) ?? null, redacted: true,
-        vrfkitVersion: null, notes: this.notes, counts, layers, diagnostics: this.diagnostics,
+        vrfkitVersion: null, roster: anonymous ? 'actors' : 'players', notes: this.notes, counts, layers, diagnostics: this.diagnostics,
         manifest: { quality: metrics(this.manifest.quality), adapter: metrics(this.manifest.adapter),
           duration_ms: num(this.manifest.duration_ms) }, tables: this.tables, sampleHz: 12 },
     })

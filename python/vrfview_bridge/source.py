@@ -35,7 +35,7 @@ FIELDS = (
     r"SpawnedCharacter|bUltimateActive|MulticastSetPhase\.NewPhase|RoundResults\[\d+\]\."
     r"(WinningTeam|WinningTeamRole|RoundResult|RoundNumber)|"
     r"Owner|Instigator|CurrentDefuser|TimeRemainingToExplode|DefuseProgress|PlantedAtSite|"
-    r"Bomb(PlantedRPC\.(BombPlanter|PlantSite|PlantLocation)|PlantStartRPC\.Planter|"
+    r"Bomb(PlantedRPC(\.(BombPlanter|PlantSite|PlantLocation))?|PlantStartRPC\.Planter|"
     r"PlantStopRPC.*|DefuseStartRPC\.Defuser|DefusedRPC.DefusingCharacter)|"
     r"MulticastReceivePlayerResurrectEvent\.ResurrectedPlayer|"
     r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageDealt|"

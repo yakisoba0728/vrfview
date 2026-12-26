@@ -4,6 +4,7 @@ import { gzipSync } from 'node:zlib'
 import { parseBundle, loadFiles, bundleUrl } from '../dist/importers.js'
 import { catalog, findAgent, findWeapon, findMap, mediaURL } from '../dist/assets.js'
 import { demo } from '../dist/demo.js'
+import { Replay } from '../dist/playback.js'
 
 const file = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\r\n')], name)
 test('native gzip magic detection rejects malformed input and accepts a v1 bundle', async () => {
@@ -44,6 +45,8 @@ test('Valplay actor, property, RPC, shot and server timeline rows resolve with n
   assert.equal(b.events[0].weapon, 'Ghost')
   assert.equal(b.events[1].target, 1)
   assert.deepEqual(b.events[2].at, [1, 2, 3])
+  assert.equal(b.events[2].site, 'A')
+  assert.equal(b.provenance.diagnostics.omittedPlantSite, 1)
   assert.ok(!JSON.stringify(b).includes('discard'))
 })
 
@@ -55,12 +58,40 @@ test('Parquet JSONL envelope, row count, parked actors and partial coverage', as
     { ...header, table: 'events.parquet', rows: 1 }, { type: 'row', values: { time1: 20, group: 'characterDeath', word1: 72 } },
   ])])
   assert.deepEqual(b.tracks[0].samples, [1, 2, 3, 4, 5, 6])
+  assert.equal(b.players[0].label, 'Actor 1')
+  assert.equal(b.provenance.roster, 'actors')
+  const replay = new Replay(b)
+  assert.equal(replay.pose(1, 1).x, 2)
+  assert.equal(replay.pose(1, 2), undefined)
   assert.equal(b.events[0].target, 1)
   assert.equal(b.provenance.diagnostics.parked, 1)
   assert.equal(b.provenance.layers.teams, 'unavailable')
   assert.match(b.provenance.notes[0], /Partial/)
   await assert.rejects(() => loadFiles([file('truncated.jsonl', [header, row])]), /row count/)
   await assert.rejects(() => loadFiles([file('unsupported.jsonl', [{ ...header, version: 2 }])]), /schema/)
+})
+
+test('browser projections suppress contradictory site evidence and duplicate ultimate markers', async () => {
+  const prop = (time_ms, payload) => ({ time_ms, type: 'export_group_received', actor_net_guid: 8, payload })
+  const events = file('events.ndjson', [
+    prop(1, { SpawnedCharacter: 2, UltimateActive: false }),
+    prop(3, { UltimateActive: true }),
+    { type: 'server_timeline_event', time_ms: 4, event_group: 'characterUltimateUsed', word0: 2 },
+    prop(5, { UltimateActive: true }),
+    { type: 'server_timeline_event', time_ms: 7, event_group: 'characterUltimateUsed', word0: 2 },
+    { type: 'rpc_received', time_ms: 500, function_name: 'BombPlantedRPC', payload: { PlantLocation: '(1,2,3)', PlantSite: 1 } },
+    prop(500, { PlantedAtSite: 2 }),
+    { type: 'server_timeline_event', time_ms: 501, event_group: 'spikePlanted' },
+    prop(700, { DefuseProgress: 0.1 }),
+  ])
+  const movement = file('movement.ndjson', [{ time_ms: 1, shooter_character_net_guid: 2,
+    position: { x: 3, y: 5, z: 0 }, yaw: 0, pitch: 0 }])
+  const b = await loadFiles([movement, events])
+  assert.deepEqual(b.events.map(e => e.kind), ['ultimate', 'plant', 'progress'])
+  assert.equal(b.events[0].p, 1)
+  assert.equal(b.events[1].site, undefined)
+  assert.equal(b.provenance.diagnostics.conflictingPlantSite, 1)
+  assert.equal(b.provenance.diagnostics.ultimateMarkers, 2)
 })
 
 test('local bundle URL stays on the static origin', () => {

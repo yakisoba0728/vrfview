@@ -62,7 +62,7 @@ A track is `{p, samples}`. `p` references a player. Every six consecutive number
 
 The packer joins all known pawn lifetimes, rejects ambiguous ownership and removes known parked coordinates using both X and Z. It preserves observed floating-point values, keeps the last correction at a duplicate timestamp, then retains a representative observation per time bin plus final and gap-boundary samples. `sampleHz: 0` keeps distinct source times. No time grid is synthesized.
 
-The viewer constructs `Float64Array` buffers, locates samples by binary search and interpolates along the shortest angular arc. It holds across gaps over 1,250 ms or jumps of at least 1,600 cm. Before a track starts there is no pose. After it ends the last observed pose is available. Rendered position, cone, trail and projected sightline are visual aids.
+The viewer constructs `Float64Array` buffers, locates samples by binary search and interpolates along the shortest angular arc. It holds across gaps over 1,250 ms or jumps of at least 1,600 cm. Before a track starts there is no pose. After it ends the last observed pose is available for identified players. Browser imports can set `provenance.roster` to `actors` when ownership data is absent. These anonymous tracks disappear after their final sample. The default roster mode is `players`. Rendered position, cone, trail and projected sightline are visual aids.
 
 ## Events
 
@@ -86,7 +86,9 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `defuse`, `explode` | `p?` and `at?`. These terminate the objective state. |
 | `switch` | An observed team switch marker. The round's `attack` field controls side assignment. |
 
-`points` is an array of world points. `times`, when used, has exactly one timestamp per point. `motion` is a flat sequence of `[t, x, y, z]` observations in increasing time order. It updates the initial `at` location without interpolation. An interval with no known end gets a short marker in the viewer. It does not acquire an inferred duration in the bundle.
+`points` is an array of world points. `times`, when used, has exactly one timestamp per point. `motion` is a flat sequence of `[t, x, y, z]` observations in increasing time order. It updates the initial `at` location without interpolation. An area effect with no known end gets a short marker in the viewer. It does not acquire an inferred duration in the bundle.
+
+The packer prefers the verified rounds table for plant sites. A direct projection uses the replicated `PlantedAtSite` and `BombPlantedRPC.PlantSite` enum values. A decoded, located plant with neither enum uses the wire default A. Invalid, truncated or conflicting evidence cannot trigger this default. The diagnostic counters distinguish omitted and conflicting sites.
 
 ## Provenance
 

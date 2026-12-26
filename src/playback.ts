@@ -201,7 +201,11 @@ export class Replay {
     }
   }
 
-  pose(id: number, t: number) { return interpolate(this.tracks.get(id), t) }
+  pose(id: number, t: number) {
+    const samples = this.tracks.get(id)
+    if (this.data.provenance.roster === 'actors' && samples && t > samples[samples.length - STRIDE]) return
+    return interpolate(samples, t)
+  }
 
   frame(t: number): Frame {
     const index = roundIndex(this.data.rounds, t)
