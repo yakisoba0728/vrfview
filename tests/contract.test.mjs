@@ -26,3 +26,20 @@ test('all three documented calibrations yield equivalent normalized UVs', () => 
     assert.deepEqual(apply(m, 2000, 3000), [0.8, 0.3])
   }
 })
+
+test('inventory snapshots distinguish an observed empty slot from absent evidence', async () => {
+  const data = JSON.parse(example)
+  const segment = data.rounds[0]
+  const valid = { p: 1, primary: null, sidearm: 'Classic', armorType: null }
+  const read = () => parseBundle(new Blob([JSON.stringify(data)]))
+  segment.loadouts = [valid]
+  assert.deepEqual((await read()).rounds[0].loadouts, [valid])
+  for (const loadouts of [[{ ...valid, p: 7 }], [valid, valid], [{ ...valid, armorType: 'unknown' }],
+    [{ ...valid, primary: undefined }], [{ ...valid, sidearm: '' }], [null], 'missing']) {
+    segment.loadouts = loadouts
+    await assert.rejects(read, /loadout/)
+  }
+  segment.loadouts = [valid]
+  delete segment.live
+  await assert.rejects(read, /loadout/)
+})

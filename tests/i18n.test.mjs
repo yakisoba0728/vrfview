@@ -76,8 +76,8 @@ test('messages sent by workers and generated replay labels are localized at rend
 test('display defaults emphasize players, abilities and callouts before enabling overlays', () => {
   const defaults = defaultLayers()
   assert.deepEqual(Object.keys(defaults).sort(), [...Object.keys(displayOptions), 'heat'].sort())
-  for (const key of ['players', 'ability', 'callouts', 'image', 'cones', 'spike']) assert.equal(defaults[key], true)
-  for (const key of ['grid', 'guns', 'heat', 'height']) assert.equal(defaults[key], false)
+  for (const key of ['players', 'ability', 'callouts', 'image', 'dead', 'spike']) assert.equal(defaults[key], true)
+  for (const key of ['grid', 'guns', 'heat', 'height', 'labels', 'cones', 'shots', 'damage']) assert.equal(defaults[key], false)
   defaults.callouts = false
   assert.equal(defaultLayers().callouts, true)
 })

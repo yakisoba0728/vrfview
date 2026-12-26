@@ -12,11 +12,14 @@ export function observePaint() {
         qa.frames++
         qa.text = []
         qa.images = []
+        qa.marks = []
         qa.map = qa.layer?.canvas === source ? qa.layer : null
       } else if (source instanceof HTMLImageElement) {
         const [x, y, w, h] = args
-        if (x < this.canvas.width && y < this.canvas.height && x + w > 0 && y + h > 0 && this.globalAlpha > 0) {
+        const rect = this.canvas.getBoundingClientRect()
+        if (x < rect.width && y < rect.height && x + w > 0 && y + h > 0 && this.globalAlpha > 0) {
           qa.images.push(source)
+          qa.marks.push({ x: x + w / 2, y: y + h / 2, width: w, alpha: this.globalAlpha, source })
         }
       }
     } else if (!this.canvas.id && source instanceof HTMLImageElement && args[2] === 1 && args[3] === 1) {
@@ -36,6 +39,10 @@ export function observePaint() {
 export async function indexArtwork(cacheName, locale) {
   const qa = window.paintQA
   qa.catalog = null
+  qa.minimapBytes = 0
+  qa.item = false
+  qa.credits = false
+  qa.accountArt = false
   qa.seenOnCards = new Set()
   const cache = await caches.open(cacheName)
   const pixels = document.createElement('canvas')
@@ -58,8 +65,13 @@ export async function indexArtwork(cacheName, locale) {
   for (const url of urls.filter(u => u.searchParams.get('language') === locale)) {
     const { data } = await (await cache.match(url)).json()
     for (const entry of data) {
+      if (url.pathname.endsWith('/equippables') && ['Spike', '스파이크'].includes(entry.displayName) &&
+          (entry.displayIcon || entry.killStreamIcon)) qa.item = true
+      if (url.pathname.endsWith('/currencies') && ['Creds', '크레드'].includes(entry.displayName) && entry.displayIcon) qa.credits = true
       label(entry.displayIcon, entry.displayName)
+      label(entry.minimapPortrait, entry.displayName)
       label(entry.killStreamIcon, entry.displayName)
+      label(entry.listViewIcon, entry.displayName)
       label(entry.role?.displayIcon, entry.role?.displayName)
       for (const a of entry.abilities ?? []) label(a.displayIcon, a.displayName)
       if (entry.displayName === document.getElementById('map-name').textContent && entry.callouts?.length) qa.catalog = entry
@@ -72,11 +84,17 @@ export async function indexArtwork(cacheName, locale) {
     await img.decode()
     URL.revokeObjectURL(img.src)
     const path = url.pathname
-    const kind = path.startsWith('/maps/') ? 'map' : path.startsWith('/gear/') ? 'gear' :
-      path.startsWith('/gamemodes/') ? 'spike' : path.includes('/roles/') ? 'role' :
+    if (path.endsWith('/minimapportrait.png')) {
+      if (img.naturalWidth !== 64 || img.naturalHeight !== 64) throw Error('Unexpected minimap portrait dimensions')
+      qa.minimapBytes += png.size
+    }
+    if (path.startsWith('/currencies/') && !qa.credits) qa.accountArt = true
+    const kind = path.endsWith('/listviewicon.png') ? 'preview' : path.startsWith('/maps/') ? 'map' : path.startsWith('/gear/') ? 'gear' :
+      path.startsWith('/currencies/') ? 'credits' :
+      path.startsWith('/gamemodes/') || path.startsWith('/gamemodeequippables/') ? 'spike' : path.includes('/roles/') ? 'role' :
       path.includes('/abilities/ultimate/') ? 'ultimate' : path.includes('/abilities/') ? 'skill' :
       path.startsWith('/agents/') ? 'portrait' : path.endsWith('/killstreamicon.png') ? 'weapon' : 'weaponFallback'
-    art.set(signature(img), { kind, names: names.get(url.href) })
+    art.set(signature(img), { kind, names: names.get(url.href), miniature: path.endsWith('/minimapportrait.png') })
   }
   const decoded = new Map()
   qa.lookup = img => {
@@ -87,9 +105,10 @@ export async function indexArtwork(cacheName, locale) {
 
 export async function inspectPaint() {
   const qa = window.paintQA, map = qa.catalog
-  const images = [...document.images].filter(img => img.getClientRects().length)
+  const images = [...document.images].filter(img => img.checkVisibility({ visibilityProperty: true }))
+  const board = document.getElementById('board'), viewport = board.getBoundingClientRect()
   const metrics = { visible: images.length, broken: 0, unverified: 0, untranslated: 0, overlaps: 0,
-    map: 0, labels: 0, projected: 0, canvas: {}, roster: {}, feed: {}, log: {}, icons: {} }
+    miniatures: 0, map: 0, labels: 0, projected: 0, canvas: {}, roster: {}, feed: {}, log: {}, icons: {} }
   const count = (group, kind) => { group[kind] = (group[kind] ?? 0) + 1 }
   for (const img of images) {
     try { await img.decode() } catch { metrics.broken++; continue }
@@ -106,7 +125,8 @@ export async function inspectPaint() {
     if (img.closest('.log-row')) count(metrics.log, entry.kind)
   }
   for (const img of qa.images) {
-    const kind = qa.lookup(img)?.kind
+    const { kind, miniature } = qa.lookup(img) ?? {}
+    if (miniature) metrics.miniatures++
     if (!kind) metrics.unverified++
     else count(metrics.canvas, kind)
   }
@@ -119,9 +139,11 @@ export async function inspectPaint() {
         x: c.location.y * map.xMultiplier + map.xScalarToAdd,
         y: c.location.x * map.yMultiplier + map.yScalarToAdd,
       })
+      expected.x *= viewport.width / board.width
+      expected.y *= viewport.height / board.height
       for (const label of qa.text.filter(v => v.text === title && !labels.includes(v))) {
         const distance = Math.hypot(label.x - expected.x, label.y - expected.y)
-        if (distance > 1 && (!['Site', '지점'].includes(c.regionName) || distance > 92)) continue
+        if (distance > 1 && (!['Site', '지점', '스파이크 지점'].includes(c.regionName) || distance > 92)) continue
         if (distance <= 1) metrics.projected++
         if (labels.some(l => Math.abs(l.y - label.y) < 15 && Math.abs(l.x - label.x) * 2 < l.width + label.width)) {
           metrics.overlaps++
@@ -139,7 +161,8 @@ export async function inspectPaint() {
 export function layoutIssues() {
   const issues = new Set()
   const nodes = ['body', '.match', '.player', '.player-top strong', '.gun-name', '.vitals', '.feed-item > span',
-    '#objective', '#map-name', '#filters', '.log-row', '.panel', '#tools', '.dock', 'footer']
+    '#objective', '#map-name', '#filters', '.log-row', '.panel', '#tools', '.dock', 'footer',
+    '#following', '.focus-info', '.focus-info > *', '#heat-count', '#spotlight', '#spotlight > span']
   for (const selector of nodes) {
     for (const el of document.querySelectorAll(selector)) {
       if (el.clientWidth && el.scrollWidth > el.clientWidth + 1) issues.add(selector)
@@ -161,4 +184,21 @@ export function layoutIssues() {
     issues.add('off-screen controls')
   }
   return [...issues]
+}
+
+/** Pick a recorded death from its painted CSS-pixel portrait, without an app test hook. */
+export function ghostPoint(id) {
+  const q = window.paintQA, board = document.getElementById('board'), rect = board.getBoundingClientRect()
+  const photo = document.querySelector('.player[data-player="' + id + '"] .portrait-image')?.src
+  const ghost = q.marks.find(m => m.source.src === photo && m.alpha < 0.8 && m.width >= 14)
+  if (!ghost || !q.text.some(m => m.text === '×' && Math.hypot(m.x - ghost.x, m.y - ghost.y) < 23)) return
+  return [rect.left + ghost.x, rect.top + ghost.y]
+}
+
+export function badgeDetails() {
+  const card = document.querySelector('.player.selected')
+  const name = card?.querySelector('.player-top strong')?.textContent
+  const agent = card?.querySelector('.agent')?.textContent
+  const pill = document.getElementById('following')
+  return !!card && !!name && !!agent && !pill.hidden && [name, agent.trim(), 'K/D/A'].every(s => pill.textContent.includes(s))
 }

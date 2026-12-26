@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { matchEconomy } from '../dist/economy.js'
+import { roundInfo } from '../dist/rounds.js'
+
+const gun = (displayName, category, cost) =>
+  ({ displayName, category: 'EEquippableCategory::' + category, shopData: { cost } })
+const weapons = [gun('밴달', 'Rifle', 2900), gun('Shorty', 'Sidearm', 300),
+  gun('Operator', 'Sniper', 4700), gun('Spectre', 'SMG', 1600), gun('Classic', 'Sidearm', 0),
+  gun('Ghost', 'Sidearm', 500), gun('Melee', 'Melee', 0), { displayName: 'Warden' }]
+const gear = [{ displayName: 'Heavy Armor', shopData: { cost: 1000 } },
+  { displayName: '경형 방어구', shopData: { cost: 400 } }, { displayName: '재생 보호막', shopData: { cost: 650 } }]
+const players = [1, 2, 3, 4].map(id => ({ id, team: id > 2 ? 'Blue' : 'Red' }))
+const buy = (p, primary = null, sidearm = 'Classic', armorType = null) => ({ p, primary, sidearm, armorType })
+const rounds = ['Red', 'Red', 'Blue', 'Blue', 'Red', 'Blue'].map((attack, i) => ({
+  number: i + 1, start: i * 10000, live: i * 10000 + 2000, end: i * 10000 + 10000, attack,
+  winner: i % 2 ? 'Blue' : 'Red', loadouts: [buy(1), buy(2, null, 'Ghost'), buy(3), buy(4)],
+}))
+const calculate = (data = {}, w = weapons, g = gear) => matchEconomy({ players, rounds, states: [], ...data }, w, g)
+const single = (loadouts, w, g) => calculate({ rounds: [{ ...rounds[0], loadouts }] }, w, g)[0].Red
+
+test('buy-end inventories sum known slots and classify sidearms only at observed half openings as pistol', () => {
+  const values = calculate()
+  assert.deepEqual(values[0].Red, { total: 500, buy: 'pistol', basis: 'inventory' })
+  assert.deepEqual(values[0].Blue, { total: 0, buy: 'pistol', basis: 'inventory' })
+  assert.deepEqual(values.map(row => row.Red.buy), ['pistol', 'eco', 'pistol', 'eco', 'eco', 'eco'])
+  assert.equal(calculate({ rounds: [{ ...rounds[0], sourceNumber: 9 }] })[0].Red.buy, 'eco')
+})
+
+test('a full buy uses the live rifle and light shield benchmark without counting backups toward it', () => {
+  const costly = [buy(1, 'Vandal', 'Ghost', 'Light'), buy(2, 'AK', null, 'Light')]
+  assert.deepEqual(single(costly), { total: 7100, buy: 'full', basis: 'inventory' })
+  const mixed = [buy(1, 'Operator', 'Shorty', 'Heavy'), buy(2, 'Spectre', 'Ghost', 'Plasma')]
+  assert.deepEqual(single(mixed), { total: 8750, buy: 'full', basis: 'inventory' })
+  assert.equal(single([buy(1, 'Spectre', 'Ghost', 'Light'), buy(2, 'Spectre', null, 'Heavy')]).buy, 'half')
+  assert.equal(single([buy(1, 'Operator', null, 'Heavy'), buy(2, null, 'Ghost', 'Light')]).buy, 'half')
+  assert.equal(single([buy(1, 'Operator'), buy(2, 'Vandal', null, 'Heavy')]).buy, 'half')
+  const adjusted = weapons.map(w => w.displayName === '밴달' ? gun('Vandal', 'Rifle', 4000) : w)
+  assert.equal(single(mixed, adjusted).buy, 'half')
+  assert.deepEqual(single(mixed, weapons.slice(1)), { total: 8750, buy: undefined, basis: 'inventory' })
+  assert.equal(single([buy(1, 'Spectre', 'Ghost', 'Heavy'), buy(2, 'Vandal', 'Ghost', 'Heavy')]).buy, 'half')
+})
+
+test('unknown slots, absent players, missing prices and mismatched weapon classes never become free equipment', () => {
+  for (const rows of [[buy(1)], [], [buy(1, 'Warden'), buy(2)], [buy(1, 'Melee'), buy(2)],
+    [buy(1, 'Classic'), buy(2)], [buy(1, null, 'Operator'), buy(2)], [buy(1, 'Blade Storm'), buy(2)],
+    [buy(1, null, null), buy(2, null, null)]]) assert.equal(single(rows), undefined)
+  assert.equal(single([buy(1, 'Vandal', null, 'Plasma'), buy(2)], weapons, gear.slice(0, 2)), undefined)
+  assert.equal(calculate({ players: [...players, { id: 5, team: null }] })[0].Red, undefined)
+  assert.equal(calculate({ provenance: { roster: 'actors' } })[0].Red, undefined)
+  assert.equal(single([buy(1), buy(2)], []), undefined)
+  assert.equal(calculate({ rounds: [{ ...rounds[0], live: undefined }] })[0].Red, undefined)
+})
+
+test('legacy v1 equipped estimates require explicit, current-round firearm and shield evidence from every player', () => {
+  const legacy = rounds.map(({ loadouts, ...rest }) => rest)
+  const states = [{ p: 1, t: 500, weapon: 'Vandal', armorType: 'Heavy' },
+    { p: 2, t: 1000, weapon: 'Ghost', armor: 0, armorType: null },
+    { p: 1, t: 2000, weapon: 'Classic' }, { p: 2, t: 2001, weapon: 'Melee' }]
+  const values = calculate({ rounds: legacy, states })
+  assert.deepEqual(values[0].Red, { total: 1500, buy: 'pistol', basis: 'equipped' })
+  assert.equal(values[1].Red, undefined)
+  assert.equal(values[0].Blue, undefined)
+  const incomplete = state => calculate({ rounds: legacy, states: [states[0], { ...states[1], ...state }] })[0].Red
+  for (const fields of [{ armor: null }, { armorType: undefined }, { weapon: 'Melee' }, { weapon: null },
+    { weapon: 'Headhunter' }, { weapon: 'Unknown' }]) assert.equal(incomplete(fields), undefined)
+  assert.equal(calculate({ rounds: [legacy[0], rounds[1]], states })[0].Red, undefined)
+  assert.equal(calculate({ rounds: [{ ...legacy[0], loadouts: [buy(1)] }], states })[0].Red, undefined)
+})
+
+test('round summaries account for observed halves, overtime, gaps in evidence and cumulative winners', () => {
+  const sequence = roundInfo(rounds)
+  assert.deepEqual(sequence.map(r => r.divider), [undefined, undefined, 'halftime', undefined, 'overtime', undefined])
+  assert.deepEqual(sequence.map(r => r.score.Red), [1, 1, 2, 2, 3, 3])
+  assert.equal(roundInfo(rounds.map(r => ({ ...r, winner: 'Red' })))[4].divider, 'switch')
+  assert.equal(roundInfo(rounds.map((r, i) => i === 1 ? { ...r, attack: undefined } : r))[2].divider, undefined)
+  assert.ok(roundInfo(Array.from({ length: 29 }, (_, i) => ({ number: i + 1 }))).every(r => !r.divider))
+})

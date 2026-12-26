@@ -110,10 +110,19 @@ export const skillWeapons: [string, AbilitySlot, string, string][] = [
   ['Tejo', 'Ability2', 'Guided Salvo', '유도 일제 사격'], ['Tejo', 'Ability1', 'Special Delivery', '특별 배송'],
   ['Tejo', 'Ultimate', 'Armageddon', '아마겟돈'], ['Neon', 'Ultimate', 'Overdrive', '오버드라이브'],
   ['KAY/O', 'Grenade', 'FRAG/ment', '파편/탄'], ['Jett', 'Ultimate', 'Blade Storm', '칼날 폭풍'],
+  ['Raze', 'Grenade', 'Boom Bot', '폭발 봇'], ['Raze', 'Ability1', 'Blast Pack', '폭발 팩'],
+  ['Killjoy', 'Grenade', 'Nanoswarm', '나노스웜'], ['Killjoy', 'Ability2', 'Turret', '포탑'],
+  ['Brimstone', 'Ability1', 'Incendiary', '소이탄'], ['Brimstone', 'Ultimate', 'Orbital Strike', '궤도 일격'],
+  ['Viper', 'Grenade', 'Snake Bite', '뱀 이빨'], ['Phoenix', 'Grenade', 'Blaze', '불길'],
+  ['Breach', 'Grenade', 'Aftershock', '여진'], ['Deadlock', 'Ultimate', 'Annihilation', '소멸'],
+  ['Cypher', 'Grenade', 'Trapwire', '함정'], ['Vyse', 'Grenade', 'Razorvine', '면도날 덩굴'],
+  ['Skye', 'Ability1', 'Trailblazer', '정찰자'],
   ['Raze', 'Ability2', 'Paint Shells', '페인트탄'], ['Raze', 'Ultimate', 'Showstopper', '대미 장식'],
 ]
 
+const damageSkills = new Map(skillWeapons.flatMap(skill =>
+  [skill[2], skill[3]].map(name => [normalize(name), skill] as const)))
+
 export function skillWeapon(name: string) {
-  const key = normalize(name)
-  return skillWeapons.find(([, , en, ko]) => normalize(en) === key || normalize(ko) === key)
+  return damageSkills.get(normalize(name))
 }

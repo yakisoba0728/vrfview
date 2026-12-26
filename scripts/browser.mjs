@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { gzipSync, gunzipSync } from 'node:zlib'
 import { cacheName } from '../dist/assets.js'
 import { demo } from '../dist/demo.js'
+import { Replay } from '../dist/playback.js'
+import { reviewChecks, verifyOverlays } from './review-checks.mjs'
 import { chromium, until } from './chrome.mjs'
 
 const work = mkdtempSync(join(tmpdir(), 'vrfview-browser-'))
@@ -51,17 +53,24 @@ try {
       const ko = url.searchParams.get('language') === 'ko-KR'
       const entries = {
         '/v1/maps': [{ displayName: ko ? '시험 지도' : 'Test grid', mapUrl: '/Game/Maps/Test/Test', displayIcon: media + '/maps/test/displayicon.png',
+          listViewIcon: media + '/maps/test/listviewicon.png',
           callouts: [{ regionName: ko ? '지점' : 'Site', superRegionName: 'A', location: { x: 1400, y: 1800 } }],
           xMultiplier: 0.00006, yMultiplier: -0.00006, xScalarToAdd: 0.5, yScalarToAdd: 0.5 },
           { displayName: ko ? '연습장' : 'Practice', mapUrl: '/Game/Maps/Practice/Practice',
             displayIcon: media + '/maps/practice/displayicon.png',
             xMultiplier: 0, yMultiplier: 0, xScalarToAdd: 0, yScalarToAdd: 0 }],
         '/v1/agents': [{ displayName: ko ? '제트' : 'Jett', developerName: 'Wushu', displayIcon: media + '/agents/test/displayicon.png',
+          minimapPortrait: media + '/agents/test/minimapportrait.png',
           role: { displayName: ko ? '타격대' : 'Duelist', displayIcon: media + '/agents/roles/test/displayicon.png' },
           abilities: [{ slot: 'Ultimate', displayName: ko ? '칼날 폭풍' : 'Blade Storm',
-            displayIcon: media + '/agents/test/abilities/ultimate/displayicon.png' }] }],
+            displayIcon: media + '/agents/test/abilities/ultimate/displayicon.png' }] },
+          ...sample.players.slice(1).map(p => ({ displayName: p.agent,
+            minimapPortrait: media + '/agents/other/minimapportrait.png' }))],
         '/v1/weapons': [{ displayName: ko ? '밴달' : 'Vandal', killStreamIcon: media + '/weapons/test/killstreamicon.png' }],
         '/v1/gear': [{ displayName: ko ? '중형 방어구' : 'Heavy Armor', displayIcon: media + '/gear/test/displayicon.png' }],
+        '/v1/currencies': [{ displayName: ko ? '크레드' : 'Creds', displayIcon: media + '/currencies/test/displayicon.png' }],
+        '/v1/gamemodes/equippables': [{ displayName: ko ? '스파이크' : 'Spike',
+          killStreamIcon: media + '/gamemodeequippables/test/killstreamicon.png' }],
         '/v1/gamemodes': [{ displayName: ko ? '기본' : 'Standard', assetPath: 'GameModes/Bomb/BombGameMode_PrimaryAsset',
           displayIcon: media + '/gamemodes/test/displayicon.png' }],
       }
@@ -185,6 +194,8 @@ try {
   assert.ok(early.variance > 180 && late.variance > 180)
   const position = () => js('Number(document.getElementById("seek").value)')
   const before = await position()
+  assert.equal(await js('document.activeElement.dataset.panel'), 'map')
+  await js('document.getElementById("board").focus()')
   await key(' ')
   await check(`Number(document.getElementById("seek").value)>${before + 250}`)
   const fps = await js(`new Promise(resolve=>{
@@ -290,8 +301,10 @@ try {
       delta+=difference
     }
     delete window.calibratedPixels
-    const {restoreMap}=await import('/assets.js')
-    return {changed,mean:delta/data.length,transform:(await restoreMap("Foundry")).transform}
+    const {restoreMap}=await import('/local-map.js')
+    const {image, transform}=await restoreMap('Foundry')
+    URL.revokeObjectURL(image.src)
+    return {changed,mean:delta/data.length,transform}
   })()`)
   assert.deepEqual(restored.transform, JSON.parse(readFileSync(saved)).affine)
   // SVG rasterization can vary slightly between repaints on different Chrome versions.
@@ -322,8 +335,15 @@ try {
   await select('#anchors', await js('document.getElementById("anchors").options[1].value'))
   await click('#start-cal')
   assert.equal(await js('document.getElementById("cal-image").hidden'), false)
+  const beforeCalibration = await js('document.getElementById("seek").value')
+  await click('#forward')
+  assert.equal(await js('document.getElementById("seek").value'), beforeCalibration)
   await key('Escape')
   assert.equal(await js('document.getElementById("calibration").hidden'), true)
+  assert.equal(await js('document.activeElement.id'), 'close')
+  await key('Escape')
+  assert.equal(await js('document.activeElement.id'), 'map-settings')
+  await click('#map-settings')
   await click('#start-cal')
   await click('.dock [data-panel="map"]')
   await click('#map-remove')
@@ -338,10 +358,19 @@ try {
   assert.ok(assetURLs.some(url => url.includes('/v1/agents?isPlayableCharacter=true')))
   assert.ok(assetURLs.some(url => url.includes('/weapons/test/killstreamicon.png')))
   await check('document.querySelector(".role-image") && document.querySelector(".ult-image") && document.querySelector(".gear-image")!==null')
+  assert.ok(assetURLs.some(url => url.includes('/gamemodeequippables/test/killstreamicon.png')))
+  assert.ok(!assetURLs.some(url => url.includes('/gamemodes/test/displayicon.png')))
+  assert.ok(assetURLs.some(url => url.includes('/currencies/test/displayicon.png')))
+  assert.ok(assetURLs.some(url => url.endsWith('/agents/test/minimapportrait.png')))
+  const large = () => assetURLs.filter(url => url.endsWith('/agents/test/displayicon.png')).length
+  assert.equal(large(), 0)
+  await click('.player')
+  await until(() => large() === 1, 'selected portrait')
+  await click('#following')
   const originalTime = await position()
   const mediaCount = () => assetURLs.filter(u => u.includes('media.valorant-api.com')).length
   const cacheCount = `(async()=>{const c=await caches.open("${cacheName}");return (await c.keys()).length})()`
-  await check(`(async()=>await ${cacheCount} >= ${5 + mediaCount()})()`)
+  await check(`(async()=>await ${cacheCount} >= ${7 + mediaCount()})()`)
   const images = mediaCount()
   await click('#language')
   await check('document.documentElement.lang==="ko" && document.getElementById("asset-state").dataset.state==="ready"')
@@ -352,12 +381,12 @@ try {
   assert.equal(await js('document.querySelector(".weapon-image").alt'), '밴달')
   assert.equal(await js('document.querySelector(".gear-image").alt'), '중형 방어구')
   assert.equal(mediaCount(), images, 'PNG cache should be shared between catalogue languages')
-  assert.equal(assetURLs.filter(u => u.includes('language=ko-KR')).length, 5)
+  assert.equal(assetURLs.filter(u => u.includes('language=ko-KR')).length, 7)
   assert.equal(await js('localStorage.getItem("vrfview:lang")'), 'ko')
   await click('#language')
   await check('document.documentElement.lang==="en" && document.getElementById("asset-state").dataset.state==="ready"')
   assert.equal(await js('document.getElementById("map-name").textContent'), 'Test grid')
-  await check(`(async()=>await ${cacheCount}===${10 + images})()`)
+  await check(`(async()=>await ${cacheCount}===${14 + images})()`)
   const cached = await js(cacheCount)
   await click('.dock [data-panel="map"]')
   await click('#assets')
@@ -392,7 +421,8 @@ try {
   await check('!document.getElementById("game-alignment").hidden && document.getElementById("asset-state").dataset.state==="ready"')
   assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
   assert.ok(await js('[...document.querySelectorAll(".armor")].some(el=>el.textContent.includes("Armor"))'))
-  assert.equal(await js('document.getElementById("clock").title'), 'Time since the round started')
+  assert.equal(await js('document.getElementById("clock").title'), 'Time since the live phase began')
+  assert.equal(await js('document.getElementById("elapsed").title'), 'Time since the round started')
   await click('#align-game')
   for (const selector of ['#board', '#cal-image']) {
     const q = await rect(selector)
@@ -417,15 +447,37 @@ try {
   const local = join(work, 'packed.vrfview.json.gz')
   writeFileSync(local, packed)
   await click('#demo')
+  // Supersede a real worker while it is decompressing an earlier file.
+  await file('#file', [exported])
   await file('#file', [local])
-  await check('document.getElementById("map-name").textContent==="Test grid"')
+  await check('document.getElementById("map-name").textContent==="Test grid" && document.getElementById("workspace").ariaBusy==="false"')
   const unsupported = join(work, 'unsupported.json')
   writeFileSync(unsupported, JSON.stringify({ format: 'vrfview', version: 7 }))
+  await file('#image-file', [unsupported])
+  await check('document.getElementById("toast").textContent.includes("PNG, SVG or WebP")')
+  assert.ok(await js(`(() => {
+    const files = new DataTransfer()
+    files.items.add(new File(['{}'], 'sample.json'))
+    window.dispatchEvent(new DragEvent('dragenter', { dataTransfer: files }))
+    if (document.getElementById('drop').hidden) return false
+    window.dispatchEvent(new DragEvent('dragend', { dataTransfer: files }))
+    return document.getElementById('drop').hidden
+  })()`))
   await file('#file', [unsupported])
   await check('document.getElementById("toast").textContent.includes("Invalid vrfview")')
   assert.equal(await js('document.getElementById("map-name").textContent'), 'Test grid')
   await file('#file', [exported])
   await check('document.getElementById("map-name").textContent==="Foundry" && document.getElementById("round-number").textContent==="R1"')
+  const interaction = {}
+  for (const lang of ['ko', 'en']) {
+    await send('Page.navigate', { url: base + '/?assets=on&lang=' + lang + '&bundle=sample.vrfview.json.gz' })
+    await check(`document.documentElement.lang==="${lang}" && !document.body?.classList.contains("pending") &&
+      document.getElementById("asset-state")?.dataset.state==="ready"`)
+    const input = { client, replay: new Replay(sample), lang, synthetic: true }
+    interaction[lang] = await reviewChecks(input)
+    await key('4')
+    await verifyOverlays(input)
+  }
   // Optional local-only packer smoke. No screenshots after the synthetic section.
   const inputs = JSON.parse(process.env.VRFVIEW_SMOKE_INPUTS || '[]')
   for (const files of inputs) {
@@ -441,7 +493,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ consoleAndPageErrors: errors.length, variance: [initial.variance, early.variance, late.variance],
-    fps, demoGzipBytes: fileBytes.length, mockCacheEntries: cached, localInputSets: inputs.length, checks: 'ok' }))
+    fps, interaction, demoGzipBytes: fileBytes.length, mockCacheEntries: cached, localInputSets: inputs.length, checks: 'ok' }))
 } finally {
   if (client) await client.close()
   server.close()

@@ -1,4 +1,4 @@
-import { finite, record, STRIDE } from './model.js'
+import { finite, record, spatial, STRIDE } from './model.js'
 import type { Point, Track } from './model.js'
 
 export type Bounds = { minX: number, minY: number, maxX: number, maxY: number }
@@ -69,7 +69,9 @@ export function calibration(input: unknown): Matrix {
     }
     m = boundTransform({ minX, minY, maxX, maxY })
   }
-  inverse(m)
+  const b = imageBounds(m)
+  if (!Object.values(b).every(spatial) || b.maxX - b.minX < Number.EPSILON ||
+    b.maxY - b.minY < Number.EPSILON) throw new Error('Map transform outside numeric range')
   return m
 }
 
@@ -143,15 +145,22 @@ export class Camera {
   }
 
   world(point: Point) { return apply(inverse(this.matrix), ...point) }
+  // Constrain only deliberate pan and zoom. Following a recorded position
+  // outside the transparent minimap bounds must still show that position.
+  private move([x, y]: Point) {
+    const b = this.fitBounds ?? this.bounds
+    this.center = [clamp(x, b.minX, b.maxX), clamp(y, b.minY, b.maxY)]
+  }
   pan(dx: number, dy: number) {
-    this.center = this.world([this.width / 2 - dx, this.height / 2 - dy])
+    if (!finite(dx) || !finite(dy)) return
+    this.move(this.world([this.width / 2 - dx, this.height / 2 - dy]))
   }
 
   zoomAt(point: Point, ratio: number) {
+    if (!point.every(finite) || !finite(ratio) || ratio <= 0) return
     const anchor = this.world(point)
     this.zoom = clamp(this.zoom * ratio, 0.5, 9)
     const after = this.world(point)
-    this.center[0] += anchor[0] - after[0]
-    this.center[1] += anchor[1] - after[1]
+    this.move([this.center[0] + anchor[0] - after[0], this.center[1] + anchor[1] - after[1]])
   }
 }

@@ -10,6 +10,9 @@ export type Player = {
   agent: string | null
   role?: string
 }
+export type ArmorType = 'Heavy' | 'Light' | 'Plasma'
+/** A complete inventory observation at buy-end. Null denotes an explicitly empty slot. */
+export type Loadout = { p: number, primary: string | null, sidearm: string | null, armorType: ArmorType | null }
 export type Round = {
   number: number
   sourceNumber?: number
@@ -20,13 +23,14 @@ export type Round = {
   attack?: Team
   winner?: Team
   result?: string
+  loadouts?: Loadout[]
 }
 export type State = {
   t: number
   p: number
   hp?: number
   armor?: number | null
-  armorType?: 'Heavy' | 'Light' | 'Plasma' | null
+  armorType?: ArmorType | null
   credits?: number
   weapon?: string | null
   ult?: number
@@ -105,10 +109,11 @@ export function side(team: Team | null | undefined, round: Round): Side {
 export const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 export const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
+const armorType = (v: unknown) => v === null || v === 'Heavy' || v === 'Light' || v === 'Plasma'
 const team = (v: unknown): v is Team => v === 'Red' || v === 'Blue'
 const label = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256
-const timestamp = (v: unknown): v is number => finite(v) && Number.isSafeInteger(v) && v >= 0
-const spatial = (v: unknown): v is number => finite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER
+export const timestamp = (v: unknown): v is number => finite(v) && Number.isSafeInteger(v) && v >= 0
+export const spatial = (v: unknown): v is number => finite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER
 const point = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(spatial)
 // The provenance panel formats this tree as JSON. Reject out-of-range JSON
 // exponents and excessive nesting before handing the bundle to the UI.
@@ -147,6 +152,16 @@ export function validate(value: unknown): Bundle {
     check((r.winner === undefined || team(r.winner)) && (r.attack === undefined || team(r.attack)), 'round team')
     check(r.result === undefined || label(r.result), 'round result')
     check(r.sourceNumber === undefined || timestamp(r.sourceNumber), 'source number')
+    if (r.loadouts !== undefined) {
+      check(r.live !== undefined && Array.isArray(r.loadouts), 'loadout snapshots')
+      const seen = new Set<number>()
+      for (const item of r.loadouts) {
+        check(record(item) && finite(item.p) && id(item.p) && !seen.has(item.p) &&
+          (item.primary === null || label(item.primary)) && (item.sidearm === null || label(item.sidearm)) &&
+          armorType(item.armorType), 'loadout fields')
+        seen.add(item.p)
+      }
+    }
     end = r.end
   }
   const tracked = new Set<number>()
@@ -170,8 +185,7 @@ export function validate(value: unknown): Bundle {
       prev = e.t
       check((key === 'events' && e.p === undefined) || id(e.p), key + ' player')
       check(e.weapon === undefined || (key === 'states' && e.weapon === null) || label(e.weapon), 'weapon')
-      check(e.armorType === undefined || e.armorType === null || e.armorType === 'Heavy' ||
-        e.armorType === 'Light' || e.armorType === 'Plasma', 'armor type')
+      check(e.armorType === undefined || armorType(e.armorType), 'armor type')
       if (key === 'events') {
         check(label(e.kind) && kinds.has(e.kind), 'event kind')
         check(e.effectAgent === undefined || (label(e.effectAgent) && /^[a-z]{2,24}$/i.test(e.effectAgent)), 'effect agent')

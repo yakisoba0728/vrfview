@@ -1,0 +1,275 @@
+"""Regression cases use small invented observations, including missing or conflicting evidence."""
+
+import json
+import math
+import tempfile
+import unittest
+from collections import Counter
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+from test_pack import fixture
+from vrfview_bridge import pack
+from vrfview_bridge.observations import armor_changes, weapon
+from vrfview_bridge.source import Export, public
+
+
+class ProjectionTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.manifest = fixture(self.root)
+
+    def table(self, name, rows):
+        pq.write_table(pa.Table.from_pylist(rows), self.root / (name + ".parquet"))
+
+    def read(self, name):
+        return pq.read_table(self.root / (name + ".parquet"), use_threads=False).to_pylist()
+
+    def save_manifest(self):
+        (self.root / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+
+    def test_no_cross_round_damage_and_no_phantom_rounds(self):
+        # An award in RoundResults is not a played round. The blow just before a
+        # boundary cannot establish a weapon for a death just after it.
+        self.table(
+            "events",
+            [
+                {"group": "roundStarted", "time1": 10, "word0": 1, "word1": None},
+                {"group": "roundStarted", "time1": 595, "word0": 2, "word1": None},
+                {"group": "characterDeath", "time1": 600, "word0": 10, "word1": 12},
+            ],
+        )
+        doc = pack(self.root)
+        self.assertEqual(len(doc["rounds"]), 2)
+        self.assertNotIn("winner", doc["rounds"][0])
+        self.assertNotIn("weapon", next(e for e in doc["events"] if e["kind"] == "kill"))
+        self.assertNotIn("post", doc["rounds"][1])  # an out-of-order phase is not a valid post
+
+    def test_duration_and_timestamps_are_valid_json_with_optional_bad_inputs(self):
+        self.manifest["duration_ms"] = math.inf
+        self.save_manifest()
+        events = self.read("events")
+        self.table("events", [dict(events[0], time1=-1), *events, dict(events[-1], time1=None)])
+        fields = self.read("fields")
+        fields.append(dict(fields[0], time_ms=-1))
+        self.table("fields", fields)
+        doc = pack(self.root)
+        json.dumps(doc, allow_nan=False)
+        self.assertEqual(doc["rounds"][0]["start"], 10)
+        self.assertTrue(all(e["t"] >= 0 for e in doc["states"]))
+        self.assertGreaterEqual(doc["provenance"]["diagnostics"]["invalidTime"], 3)
+
+    def test_movement_orders_corrections_by_source_and_rejects_invalid_samples(self):
+        point = self.read("movement")[0]
+        self.table(
+            "movement",
+            [
+                dict(point, character_net_guid=20, time_ms=50.0, pos_x=33.0),
+                dict(point, character_net_guid=10, time_ms=50.0, pos_x=99.0),
+                dict(point, time_ms=51.7),
+                dict(point, time_ms=52.0, pos_x=1e40),
+                dict(point, time_ms=53.0, pos_z=None),
+                dict(point, time_ms=54.0, yaw=1e60),
+            ],
+        )
+        doc = pack(self.root, hz=0)
+        self.assertEqual(doc["tracks"][0]["samples"], [50, 99, 18, 1.25, 359, 1.625])
+
+    def test_old_roster_uses_all_nonconflicting_spawn_claims(self):
+        fields = self.read("fields")
+        claims = [
+            dict(fields[0], field_name="SpawnedCharacter", actor_net_guid=s, value_i64=v)
+            for s, v in [(8, 10), (2, 77)]
+        ]
+        self.table("fields", [*fields, *claims])
+        doc = pack(self.root, hz=0)
+        self.assertEqual(doc["provenance"]["diagnostics"]["ambiguousPawns"], 1)
+        self.assertEqual(doc["tracks"][0]["samples"][::6], [800, 1901])
+        self.assertNotIn("p", next(e for e in doc["events"] if e["kind"] == "kill"))
+
+    def test_unusable_optional_views_fall_back_to_direct_rows(self):
+        # Tools can succeed but produce an old or incomplete schema.
+        for kind in ("active_effects", "firing", "rounds", "spike_interactions"):
+            (self.root / f"extract_{kind}.py").write_text("pass\n", encoding="utf-8")
+        doc = pack(self.root, tools=self.root)
+        self.assertEqual(doc["provenance"]["counts"]["shot"], 1)
+        self.assertEqual(doc["provenance"]["counts"]["smoke"], 2)
+        self.assertEqual(doc["provenance"]["extractors"]["rounds"]["status"], "invalid")
+
+    def test_reject_bad_views_without_publishing_partial_rows(self):
+        (self.root / "extract_rounds.py").write_text(
+            "import sys, pyarrow as pa, pyarrow.parquet as pq\n"
+            "pq.write_table(pa.table({'round_number':[0], 'buy_end_ms':[9999]}),sys.argv[-1])\n",
+            encoding="utf-8",
+        )
+        (self.root / "extract_firing.py").write_text(
+            "import sys\nfrom pathlib import Path\nd=Path(sys.argv[-1])\nd.mkdir()\n"
+            "(d/'shots.ndjson').write_text('{}')\n",
+            encoding="utf-8",
+        )
+        doc = pack(self.root, tools=self.root)
+        self.assertEqual(doc["rounds"][0]["live"], 150)
+        self.assertEqual(doc["provenance"]["counts"]["shot"], 1)
+        self.assertEqual(doc["provenance"]["extractors"]["firing"]["status"], "invalid")
+
+    def test_anonymous_metadata_filters_numeric_aliases_and_untrusted_versions(self):
+        manifest, _ = public(
+            {
+                "quality": {"data": {"user_puuid": 1, "account_guid": 2, "match_uuid": 3, "total": 4}},
+                "duration_ms": 10**450,
+            }
+        )
+        self.assertEqual(manifest["quality"]["data"], {"total": 4})
+        self.assertNotIn("duration_ms", manifest)
+        self.assertNotIn("private-", json.dumps(pack(self.root, version="private-build-path")))
+
+    def test_phase_fallback_zero_timestamp_surrender_and_overtime_side_swaps(self):
+        self.table("events", [{"time1": 100 * i, "group": "roundStarted", "word0": i} for i in range(27)])
+        rows = self.read("fields")
+
+        def phase(t, n):
+            return dict(rows[0], time_ms=t, field_name="MulticastSetPhase.NewPhase", value_i64=n)
+
+        fields = [phase(0, 4), phase(50, 5)]
+        for i in range(28):
+            attack = "Red" if i < 12 or i in (24, 26) else "Blue"
+            for col, val in (
+                ("RoundNumber", i),
+                ("RoundResult", "surrendered" if i == 27 else "elimination"),
+                ("WinningTeam", attack),
+                ("WinningTeamRole", "attacker"),
+            ):
+                fields.append(
+                    dict(
+                        rows[0],
+                        time_ms=100 * i + 80,
+                        field_name=f"RoundResults[{i}].{col}",
+                        value_str=val if isinstance(val, str) else None,
+                        value_i64=val if isinstance(val, int) else None,
+                    )
+                )
+        self.table("fields", fields)
+        doc = pack(self.root)
+        self.assertEqual(len(doc["rounds"]), 27)
+        self.assertEqual([r["attack"] for r in doc["rounds"][24:]], ["Red", "Blue", "Red"])
+        self.assertEqual(doc["rounds"][0]["live"], 0)
+        self.assertEqual(doc["provenance"]["counts"]["kill"], 0)
+        self.assertEqual(doc["provenance"]["layers"]["kill"], "empty")
+
+    def test_no_unobserved_awards_on_remake_or_missing_teams(self):
+        (self.root / "events.parquet").unlink()
+        self.table(
+            "fields", [dict(self.read("fields")[0], field_name="MulticastSetPhase.NewPhase", value_i64=3)]
+        )
+        self.manifest["players"].append({"actor_net_guid": 55})
+        self.save_manifest()
+        doc = pack(self.root)
+        self.assertEqual(len(doc["rounds"]), 1)
+        self.assertNotIn("winner", doc["rounds"][0])
+        self.assertEqual(len(doc["players"]), 3)
+        self.assertEqual(len(doc["tracks"]), 2)
+        self.assertEqual(doc["provenance"]["layers"]["movement"], "partial")
+
+    def test_armor_section_reassignment_and_opaque_items(self):
+        def transfer(t, section, name):
+            return {"time_ms": t, "section_net_guid": section, "item_class": name, "character_net_guid": 10}
+
+        changes = list(
+            armor_changes(
+                [
+                    transfer(10, 1, "LightArmorItem"),
+                    transfer(12, 2, "HeavyArmorItem"),
+                    transfer(13, 1, "LightArmorItem"),
+                    {"time_ms": 14, "section_net_guid": 1, "life": 16},
+                    transfer(15, 3, "UnknownItem"),
+                ],
+                {10: 1},
+                Counter(),
+            )
+        )
+        self.assertEqual(changes[-3]["armorType"], "Light")
+        self.assertEqual(changes[-2]["armor"], 16)
+        self.assertIsNone(changes[-1]["armorType"])
+        self.assertIsNone(changes[-1]["armor"])
+
+    def test_direct_ability_classes_are_matched_conservatively(self):
+        self.assertEqual(
+            weapon("/Game/Characters/Deadeye/S0/Ability_Q/Gun/Gun_Deadeye_Q_Pistol.Gun_Deadeye_Q_Pistol_C"),
+            "Headhunter",
+        )
+        self.assertEqual(
+            weapon(
+                "/Game/Characters/Clay/S0/Ability_4/Ability_Clay_4_ClusterGrenade.Ability_Clay_4_ClusterGrenade_C"
+            ),
+            "Paint Shells",
+        )
+        self.assertIsNone(weapon("/Game/Characters/Clay/S0/Ability_4/Unverified"))
+        self.assertIsNone(weapon("/Game/Equippables/Bomb/Bomb_Defuser.Bomb_Defuser_C"))
+
+    def test_inventory_snapshots_require_unambiguous_live_slot_contents(self):
+        actors = self.read("actors")
+        actors.append(
+            dict(
+                actors[0], actor_net_guid=79, class_path="/Game/Equippables/Guns/Sidearms/BasePistol/Classic"
+            )
+        )
+        self.table("actors", actors)
+        fields = self.read("fields")
+
+        def ref(t, idx, value, checksum):
+            return dict(
+                fields[0],
+                time_ms=t,
+                actor_net_guid=10,
+                object_net_guid=44,
+                handle=idx,
+                field_name="ItemSlots",
+                group_path="/Script/ShooterGame.AresInventory",
+                value_i64=value,
+                compatible_checksum=checksum,
+            )
+
+        def write(t, obj, value):
+            return dict(
+                ref(t, 0, value, 914122246),
+                object_net_guid=obj,
+                field_name="Contents",
+                group_path="/Script/ShooterGame.ItemSlot",
+            )
+
+        slots = [
+            write(20, 51, 21),
+            ref(21, 2, 51, 3092365079),
+            ref(22, 3, 52, 15587442),
+            ref(23, 13, 53, 1867528214),
+            write(60, 52, 79),
+            write(150, 53, 50),
+            write(151, 51, 0),
+            write(2150, 53, 0),
+        ]
+        self.table(
+            "fields",
+            sorted(
+                [*slots, *(dict(f, handle=None, object_net_guid=None) for f in fields)],
+                key=lambda r: r["time_ms"],
+            ),
+        )
+        doc = pack(self.root)
+        self.assertEqual(
+            doc["rounds"][0]["loadouts"],
+            [{"p": 1, "primary": "Vandal", "sidearm": "Classic", "armorType": "Heavy"}],
+        )
+        self.assertEqual(
+            doc["rounds"][1]["loadouts"], [{"p": 1, "primary": None, "sidearm": "Classic", "armorType": None}]
+        )
+        self.assertEqual(doc["provenance"]["layers"]["loadouts"], "partial")
+        # A damaged binding invalidates the prior row. No inference from a selected weapon.
+        bad = ref(105, 2, 55, 0)
+        self.table("fields", sorted([*self.read("fields"), bad], key=lambda r: r["time_ms"]))
+        self.assertEqual(pack(self.root)["rounds"][0]["loadouts"], [])
+
+    def test_movement_needs_no_threads_on_either_arrow_version(self):
+        self.assertEqual(Export(self.root).tracks({10: 1}, 0)[0]["samples"][::6], [12, 21])

@@ -1,0 +1,163 @@
+/** Own pointer capture and hit testing for one replay. */
+import type { Board, Target } from './board.js'
+import { clamp, distance } from './geometry.js'
+import { t } from './i18n.js'
+import type { MapControls } from './map-controls.js'
+import { side } from './model.js'
+import type { Point } from './model.js'
+import type { Transport } from './transport.js'
+import { el, escapeHTML as esc, image } from './ui.js'
+
+type Drag = { id: number, start: Point, previous: Point, moved: boolean }
+type Handlers = { refresh: () => void, follow: (id?: number) => void }
+
+export class BoardInput {
+  private pointer?: Drag
+  private hint = el('board-tip')
+  private choices = el('player-choices')
+  private events = new AbortController()
+
+  constructor(private board: Board, private maps: MapControls, private playback: Transport, private ui: Handlers) {
+    const { canvas, sketch } = board
+    const { signal } = this.events
+    const local = (e: MouseEvent): Point => {
+      const rect = canvas.getBoundingClientRect()
+      return [e.clientX - rect.left, e.clientY - rect.top]
+    }
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault()
+      this.hide()
+      const delta = e.deltaY * (e.deltaMode ? 16 : 1)
+      const q = local(e)
+      board.zoom(Math.exp(-clamp(delta, -300, 300) * 0.0016), q)
+      this.coordinates(q)
+      ui.refresh()
+    }, { passive: false, signal })
+    canvas.addEventListener('dblclick', () => {
+      if (!maps.calibrating && sketch.tool === 'pan') ui.follow()
+    }, { signal })
+    canvas.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || this.pointer) return
+      this.hide()
+      const q = local(e)
+      if (maps.calibrating) { maps.worldPoint(q); return }
+      canvas.setPointerCapture(e.pointerId)
+      this.pointer = { id: e.pointerId, start: q, previous: q, moved: false }
+      if (sketch.tool !== 'pan') {
+        playback.play(false)
+        sketch.begin(playback.frame().index, board.camera.world(q))
+      }
+    }, { signal })
+    canvas.addEventListener('pointermove', e => {
+      const q = local(e), pointer = this.pointer
+      if (!pointer) {
+        if (e.pointerType !== 'touch' && this.choices.hidden) this.hover(q)
+        return
+      }
+      if (pointer.id !== e.pointerId) return
+      pointer.moved ||= distance(q, pointer.start) > (e.pointerType === 'touch' ? 8 : 3)
+      if (sketch.tool !== 'pan') sketch.move(board.camera.world(q))
+      else if (pointer.moved) board.pan(q[0] - pointer.previous[0], q[1] - pointer.previous[1])
+      pointer.previous = q
+      ui.refresh()
+    }, { signal })
+    canvas.addEventListener('pointerup', e => {
+      if (this.pointer?.id !== e.pointerId) return
+      const q = local(e)
+      const click = !this.pointer.moved && distance(q, this.pointer.start) <= (e.pointerType === 'touch' ? 8 : 3)
+      this.pointer = undefined
+      if (sketch.tool !== 'pan') sketch.finish()
+      else if (click) this.choose(q, e.pointerType === 'touch')
+      ui.refresh()
+    }, { signal })
+    const cancel = (e: PointerEvent) => {
+      if (this.pointer?.id !== e.pointerId) return
+      this.cancel()
+      ui.refresh()
+    }
+    canvas.addEventListener('pointercancel', cancel, { signal })
+    canvas.addEventListener('lostpointercapture', cancel, { signal })
+    canvas.addEventListener('pointerleave', () => {
+      this.hint.hidden = true
+      el('coordinates').textContent = ''
+    }, { signal })
+    document.addEventListener('pointerdown', e => {
+      if (e.target instanceof Element && !this.choices.contains(e.target)) this.hide()
+    }, { signal })
+  }
+
+  hide() {
+    this.hint.hidden = this.choices.hidden = true
+    if (this.choices.childElementCount) this.choices.replaceChildren()
+  }
+
+  dismiss() {
+    if (this.choices.hidden) return false
+    this.hide()
+    this.board.canvas.focus({ preventScroll: true })
+    return true
+  }
+
+  cancel() {
+    const { canvas, sketch } = this.board
+    const id = this.pointer?.id
+    this.pointer = undefined
+    if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
+    sketch.cancel()
+    this.hide()
+  }
+
+  dispose() {
+    this.events.abort()
+    this.cancel()
+  }
+
+  private place(el: HTMLElement, [x, y]: Point) {
+    const { width, height } = this.board.camera
+    const w = el.offsetWidth, h = el.offsetHeight
+    el.style.left = clamp(x + 18, 6, width - w - 6) + 'px'
+    el.style.top = clamp(y + h + 24 > height ? y - h - 18 : y + 18, 6, height - h - 6) + 'px'
+  }
+
+  private coordinates(q: Point) {
+    const [x, y] = this.board.camera.world(q)
+    el('coordinates').textContent = 'X ' + Math.round(x) + '   Y ' + Math.round(y) + ' cm'
+  }
+
+  private hover(q: Point) {
+    const { board, hint } = this
+    this.coordinates(q)
+    const value = !this.maps.calibrating && board.sketch.tool === 'pan' && board.tooltip(q)
+    hint.hidden = !value
+    if (!value) return
+    hint.textContent = value
+    this.place(hint, q)
+  }
+
+  private choose(q: Point, touch: boolean) {
+    const hits = this.board.pick(q, touch)
+    if (!hits.length) return
+    if (hits.length === 1) {
+      const { p, death } = hits[0]
+      if (death) this.playback.jump(death.t, death)
+      else this.ui.follow(p)
+      return
+    }
+    this.playback.play(false)
+    const { art, info, replay } = this.board
+    const { round } = this.playback.frame()
+    const item = (hit: Target) => {
+      const player = info.players.get(hit.p)!
+      const label = info.name(hit.p)
+      const portrait = player.agent ? image(art.portraits.get(player.agent), 'portrait', art.agent(player.agent)) : ''
+      const action = hit.death ? `data-time="${hit.death.t}" data-kill="${replay.killIndex.get(hit.death)}"` : `data-player="${hit.p}"`
+      const title = esc(this.board.title(hit))
+      return `<button class="${side(player.team, round)}" ${action} title="${title}" aria-label="${title}">
+        ${portrait}<span>${esc(label)}${hit.death ? ' ×' : ''}</span></button>`
+    }
+    this.choices.innerHTML = '<strong>' + t('selectPlayer') + '</strong>' + hits.map(item).join('')
+    this.choices.hidden = false
+    this.place(this.choices, q)
+    this.choices.querySelector('button')?.focus({ preventScroll: true })
+  }
+}

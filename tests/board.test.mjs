@@ -1,0 +1,139 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { defaultLayers, nearby } from '../dist/board.js'
+import { callouts } from '../dist/callouts.js'
+import { apply, Camera } from '../dist/geometry.js'
+import { effect } from '../dist/effects.js'
+import { Labels } from '../dist/labels.js'
+import { combat, drawSpike } from '../dist/markers.js'
+
+const m = [1, 0, 0, 1, 0, 0]
+const site = { superRegionName: 'A', regionName: 'Site', location: { x: 290, y: 190 } }
+const scene = () => {
+  const paint = []
+  const ctx = new Proxy({
+    measureText: value => ({ width: value.length * 6 }),
+    createLinearGradient: () => ({ addColorStop() {} }),
+  }, { get: (ctx, key) => ctx[key] ?? ((...args) => { paint.push([key, ...args]) }) })
+  const camera = new Camera({ minX: 0, maxX: 500, minY: 0, maxY: 500 })
+  camera.width = camera.height = 500
+  return { camera, paint, ctx, layers: defaultLayers(), labels: new Labels(500, 500), hotspots: [],
+    art: { callouts: [site], spike: {} } }
+}
+
+test('nearby portraits are selectable in stable order, including coincident death locations', () => {
+  const hit = (p, x, death) => ({ p, q: [x, 50], radius: 18, death })
+  const targets = [hit(1, 40, {}), hit(4, 40), hit(2, 40), hit(5, 50), hit(3, 120)]
+  const picks = (q, selected) => nearby(targets, q, selected).map(h => h.p)
+  assert.deepEqual(picks([40, 50]), [2, 4, 1, 5])
+  assert.deepEqual(picks([42, 50], 1), [1, 2, 4, 5])
+  assert.deepEqual(picks([49, 50], 4), [5, 4, 2, 1])
+  assert.deepEqual(picks([120, 69]), [])
+})
+
+test('map labels project exactly through camera rotation and both reflections, yielding to players', () => {
+  for (const rotation of [0, 90, 180, 270]) {
+    for (const flipX of [false, true]) for (const flipY of [false, true]) {
+      const a = scene()
+      a.camera.orientation = { rotation, flipX, flipY }
+      const matrix = a.camera.matrix
+      const q = apply(matrix, site.location.x, site.location.y)
+      callouts(a, matrix)
+      assert.deepEqual(a.hotspots[0].q, q)
+      assert.equal(a.hotspots[0].title, 'A Site')
+      const b = scene()
+      b.labels.block(...q, 42)
+      callouts(b, matrix)
+      assert.deepEqual(b.hotspots[0].q, q)
+      assert.notDeepEqual(b.hotspots[1].q, q)
+      assert.deepEqual(b.paint.find(([k]) => k === 'moveTo').slice(1), q)
+    }
+  }
+})
+
+test('zoom reveals more minor locations while reserving named sites', () => {
+  const count = zoom => {
+    const b = scene()
+    b.camera.zoom = zoom
+    b.art.callouts.push(...Array.from({ length: 12 }, (_, i) =>
+      ({ regionName: 'Lane ' + i, location: { x: 70 + i % 4 * 115, y: 60 + Math.floor(i / 4) * 130 } })))
+    callouts(b, m)
+    const labels = b.paint.filter(([k]) => k === 'fillText')
+    assert.equal(labels[0][1], 'A Site')
+    return labels.length
+  }
+  assert.ok(count(3) > count(1))
+})
+
+test('the Spike and defuser stay distinct and the attempt arc uses the recorded interval', () => {
+  const armed = { status: 'defusing', at: [240, 260, 10], duration: 45, attemptStart: 1000, attemptEnd: 1900 }
+  const draw = spike => {
+    const b = scene()
+    b.labels.block(240, 260, 42)
+    drawSpike(b, { phase: 'POST-PLANT', spike, clock: 15000, t: 1450 }, m)
+    const marker = b.paint.find(([k]) => k === 'drawImage')
+    assert.equal(marker[1], b.art.spike)
+    assert.ok(Math.hypot(marker[2] + 10 - 240, marker[3] + 10 - 260) >= 42)
+    assert.deepEqual(b.paint.find(([k]) => k === 'moveTo').slice(1), [240, 260])
+    return b.paint.find(([k, , , r]) => k === 'arc' && r === 21)
+  }
+  const arc = draw(armed)
+  assert.equal(arc[5] - arc[4], Math.PI)
+  assert.equal(draw({ ...armed, attemptEnd: undefined }), undefined)
+})
+
+test('ability kills use the resolved skill on the map, with distance only while spotlighted', () => {
+  const e = { t: 800, kind: 'kill', weapon: 'Blade Storm', p: 1, target: 2 }
+  const frame = { t: 800, round: { attack: 'Red' }, players: [{ id: 2, death: e }] }
+  const picture = {}
+  const draw = (selected, enabled) => {
+    const b = scene()
+    b.spotlight = selected ? e : undefined
+    b.layers.ability = enabled
+    b.info = { players: new Map([[1, { team: 'Red' }]]), skill: () => ({ image: picture }), detail: () => 'Details' }
+    b.replay = { engagement: () => ({ from: [40, 200, 0], to: [420, 200, 0], meters: 3.8 }) }
+    combat(b, e, frame, m)
+    assert.ok(b.paint.some(([key, x, y]) => key === 'lineTo' && x === 420 && y === 200))
+    assert.equal(b.paint.some(([key, image]) => key === 'drawImage' && image === picture), enabled)
+    assert.equal(b.paint.some(([key, value]) => key === 'fillText' && value === '3.8 m'), selected)
+  }
+  draw(true, true)
+  draw(false, true)
+  draw(true, false)
+})
+
+test('touch expands small player hit targets without moving the portrait', () => {
+  const target = { p: 1, q: [200, 80], radius: 16 }
+  assert.deepEqual(nearby([target], [220, 80]), [])
+  assert.deepEqual(nearby([target], [222, 80], undefined, true), [target])
+  assert.deepEqual(nearby([target], [223, 80], undefined, true), [])
+})
+
+test('reduced motion suppresses the pulse without hiding the countdown ring', () => {
+  const b = scene()
+  b.reduceMotion = true
+  drawSpike(b, { phase: 'POST-PLANT', clock: 20000, t: 600,
+    spike: { status: 'planted', at: [100, 90, 0], duration: 40 } }, m)
+  const rings = b.paint.filter(([key]) => key === 'arc')
+  assert.ok(rings.every(([, , , r]) => r <= 16))
+  assert.ok(rings.some(a => a[5] - a[4] === Math.PI))
+})
+
+test('an unknown smoke, trap or area radius gets a hollow locator', () => {
+  for (const kind of ['smoke', 'ground', 'trap']) {
+    const b = scene()
+    b.layers.ability = false
+    effect(b, { t: 900, kind, at: [200, 180, 0] }, { t: 1050, players: [] }, m)
+    assert.ok(b.paint.some(([key]) => key === 'setLineDash'))
+    assert.ok(b.paint.some(([key]) => key === 'stroke'))
+    assert.ok(!b.paint.some(([key]) => key === 'fill'))
+  }
+})
+
+test('a plant observed after elimination remains visible without a live pulse or attempt arc', () => {
+  const b = scene()
+  const spike = { status: 'planted', at: [200, 180, 0], duration: 45 }
+  drawSpike(b, { phase: 'POST-ROUND', clock: 2100, t: 7400, spike }, m)
+  assert.ok(b.paint.some(([key, image]) => key === 'drawImage' && image === b.art.spike))
+  assert.equal(b.paint.filter(([key]) => key === 'arc').length, 1)
+})

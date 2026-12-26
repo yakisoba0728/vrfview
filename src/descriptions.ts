@@ -1,0 +1,116 @@
+/** Localized descriptions shared by the canvas, roster, timeline and event list. */
+import { findGear, findWeapon } from './catalog.js'
+import type { Art, Skill } from './assets.js'
+import { number, outcomeName, playerLabel, roundResult, t } from './i18n.js'
+import { side } from './model.js'
+import type { Player, ReplayEvent, Round } from './model.js'
+import { slotKeys } from './names.js'
+import { objective, preciseTime, roundIndex } from './playback.js'
+import type { Replay } from './playback.js'
+import type { KillTags } from './tactics.js'
+import { escapeHTML as esc, image } from './ui.js'
+
+export const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
+
+export function roundCaption(r: Round) {
+  const winner = side(r.winner, r)
+  const result = winner === 'unknown' ? r.winner ? t('winner', t(r.winner)) : t('winnerUnknown') : t('winner', t(winner))
+  return join(t('round', r.number), result + (r.result ? ' (' + roundResult(r) + ')' : ''))
+}
+
+export function skillHint(skill: Skill) {
+  return join(skill.name, slotKeys[skill.slot], skill.description)
+}
+
+export function badgeText(tags?: KillTags, compact = false) {
+  if (!tags) return []
+  const items = []
+  if (tags.first) items.push(t(compact ? 'firstShort' : 'firstBlood'))
+  if (tags.trade) items.push(compact ? t('trade') : t('tradeDetail', (tags.trade / 1000).toFixed(3)))
+  if (tags.multi) items.push(tags.multi === 'ace' ? t('ace') : compact ? tags.multi + 'K' : t('multikill', tags.multi))
+  return items
+}
+
+export class Descriptions {
+  readonly players: Map<number, Player>
+  constructor(private view: { replay: Replay, art: Art }) {
+    this.players = new Map(view.replay.data.players.map(p => [p.id, p]))
+  }
+
+  name(id?: number) {
+    const player = id && this.players.get(id)
+    return player ? playerLabel(player.label, this.view.replay.data.provenance.redacted) : t('unknown')
+  }
+
+  weaponHint(weapon: string) {
+    const { art } = this.view
+    const skill = art.weaponSkills.get(weapon)
+    if (skill) return skillHint(skill)
+    const item = findWeapon(art.weaponCatalog, weapon)
+    const shop = item?.shopData, stats = item?.weaponStats
+    return join(art.weapon(weapon), shop?.categoryText, shop && t('currentShop', number(shop.cost)),
+      stats?.fireRate && t('fireRate', Number(stats.fireRate.toFixed(3))), stats?.magazineSize && t('magazine', stats.magazineSize))
+  }
+
+  shieldHint(armor: string) {
+    const { art } = this.view
+    const shop = findGear(art.gearCatalog, armor)?.shopData
+    return join(art.armor(armor), shop && t('currentShop', number(shop.cost)))
+  }
+
+  skill(e: ReplayEvent) {
+    return this.view.art.skill(e, this.players.get(e.p ?? 0)?.agent)
+  }
+
+  spike() {
+    const { art } = this.view
+    return image(art.spike, 'spike', t('objective'), t(art.spikeItem ? 'objective' : 'spikeEmblem'))
+  }
+
+  icon(e: ReplayEvent) {
+    const { art } = this.view
+    const skill = this.skill(e)
+    if (skill) return image(skill.image, 'skill', skill.name, skillHint(skill))
+    if (e.weapon) return image(art.weapons.get(e.weapon), 'weapon', art.weapon(e.weapon), this.weaponHint(e.weapon))
+    return objective.has(e.kind) ? this.spike() : ''
+  }
+
+  tags(e: ReplayEvent) {
+    const { replay } = this.view
+    return replay.analysis[roundIndex(replay.data.rounds, e.t)].kills.get(e)
+  }
+
+  badges(e: ReplayEvent) {
+    const tags = this.tags(e)
+    const hints = badgeText(tags)
+    return badgeText(tags, true).map((label, i) =>
+      `<b class="moment-badge" title="${esc(hints[i])}">${esc(label)}</b>`).join('')
+  }
+
+  describe(e: ReplayEvent) {
+    const who = this.name(e.p), art = this.view.art
+    const skill = this.skill(e)
+    const weapon = e.weapon ? art.weapon(e.weapon) : skill?.name
+    if (e.kind === 'kill' || e.kind === 'damage') {
+      const hit = e.kind === 'damage' && e.amount !== undefined ? t('damageAmount', Math.round(e.amount)) : t(e.kind)
+      return join(hit, who + ' → ' + this.name(e.target), weapon, e.head && t('headshot'),
+        e.wallbang && t('wallbang'), e.lethal && t('lethal'))
+    }
+    if (e.kind === 'shot') return join(t('shot'), who, weapon, e.burst !== undefined && t('burst', e.burst), e.ammo !== undefined && t('ammo', e.ammo))
+    if (e.kind === 'defusing' && e.active === false) return t('defuseStop')
+    const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) : e.p ? who : e.effectAgent && art.agent(e.effectAgent)
+    const action = t(e.kind)
+    const ability = skill && skill.name + ' (' + slotKeys[skill.slot] + ')'
+    return join(skill?.name === action ? '' : action, ability, e.site && t('site', e.site), actor, e.outcome && outcomeName(e.outcome))
+  }
+
+  detail(e: ReplayEvent) {
+    const { replay } = this.view
+    const r = replay.data.rounds[roundIndex(replay.data.rounds, e.t)]
+    const skill = this.skill(e)
+    const kill = e.kind === 'kill' && replay.engagement(e)
+    return join(preciseTime(e.t - r.start), this.describe(e), ...badgeText(kill && kill.tags || undefined),
+      kill && kill.meters !== undefined && t('distance', kill.meters.toFixed(1)),
+      kill && kill.damage !== undefined && t('hitDamage', Math.round(kill.damage)), skill?.description)
+  }
+}

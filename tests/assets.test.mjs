@@ -121,7 +121,8 @@ test('art decodes once per URL, updates a paused board, and refreshes expired me
       throw new Error('Unreadable image')
     }
   })
-  const records = { maps: [map], agents: [agent], gear, weapons: [rifle], gamemodes: [mode] }
+  const records = { maps: [map], agents: [agent], gear, weapons: [rifle], gamemodes: [mode],
+    'gamemodes/equippables': [{ displayName: 'Golden Gun' }], currencies: [{ displayName: 'Kingdom Credits' }] }
   t.mock.method(globalThis, 'fetch', async address => {
     requests.push(address)
     if (address.endsWith('.png')) return new Response(new Blob(['swatch'], { type: 'image/png' }))
@@ -196,5 +197,227 @@ test('manual map alignment works in memory when storage is unavailable and leave
   } finally {
     if (prior) Object.defineProperty(globalThis, 'localStorage', prior)
     else delete globalThis.localStorage
+  }
+})
+
+test('only actual Spike and Creds match the public equippable and currency catalogues', async () => {
+  const { findSpike, findCreds } = await import('../dist/assets.js')
+  const spike = { displayName: '스파이크', displayIcon: url('gamemodeequippables/item') }
+  const creds = { displayName: 'Creds', displayIcon: url('currencies/creds') }
+  const decoys = [{ displayName: 'Golden Gun', assetPath: 'GameModes/SpikeRush_GoldenGun_PrimaryAsset' },
+    { displayName: 'Kingdom Credits' }, { displayName: '킹덤 크레딧' }, { displayName: 'VALORANT POINTS' }]
+  assert.equal(findSpike(decoys), undefined)
+  assert.equal(findCreds(decoys), undefined)
+  assert.equal(findSpike([...decoys, spike]), spike)
+  assert.equal(findCreds([creds, ...decoys]), creds)
+  assert.equal(mediaURL(spike.displayIcon), spike.displayIcon)
+  assert.equal(mediaURL(creds.displayIcon), creds.displayIcon)
+  assert.equal(mediaURL('https://media.valorant-api.com/currencies/x/largeicon.png'), undefined)
+})
+
+test('catalogues retain localized shop, weapon, agent accent and concise ability metadata across cache reads', () => {
+  const preview = 'https://media.valorant-api.com/maps/example/listviewicon.png'
+  const abilities = [{ ...agent.abilities[2], description: '칼날을 장착합니다.\n적중하면 피해를 줍니다. ' + '후속 정보 '.repeat(100) }]
+  const data = [{ ...map, listViewIcon: preview }, { ...agent, abilities, backgroundGradientColors: ['25607aff', 'unused'] },
+    { ...rifle, category: 'EEquippableCategory::Rifle', shopData: { cost: 2900, categoryText: '돌격소총', extra: 'unused' },
+      weaponStats: { fireRate: 9.75, magazineSize: 25, damageRanges: ['unused'] } },
+    { ...gear[1], shopData: { cost: -1 } }, { displayName: 'Classic', shopData: { cost: 0 } }]
+  const records = trimCatalog({ data })
+  assert.deepEqual(trimCatalog({ data: JSON.parse(JSON.stringify(records)) }), records)
+  assert.equal(records[0].listViewIcon, preview)
+  assert.equal(records[1].accent, '#25607a')
+  assert.match(records[1].abilities[0].description, /칼날/)
+  assert.ok(records[1].abilities[0].description.length < 160)
+  assert.equal(records[2].shopData.cost, 2900)
+  assert.equal(records[2].shopData.categoryText, '돌격소총')
+  assert.equal(records[2].weaponStats.fireRate, 9.75)
+  assert.equal(records[2].weaponStats.magazineSize, 25)
+  assert.equal(records[3].shopData?.cost, undefined)
+  assert.equal(records[4].shopData.cost, 0)
+  assert.doesNotMatch(JSON.stringify(records), /unused/)
+})
+
+test('ability damage sources map to verified slots across Korean and English', () => {
+  for (const [en, ko, agent, slot] of [
+    ['Paint Shells', '페인트탄', 'Raze', 'Ability2'], ['Showstopper', '대미 장식', 'Raze', 'Ultimate'],
+    ['Nanoswarm', '나노스웜', 'Killjoy', 'Grenade'], ['Incendiary', '소이탄', 'Brimstone', 'Ability1'],
+    ['Orbital Strike', '궤도 일격', 'Brimstone', 'Ultimate'], ['Shock Bolt', '충격 화살', 'Sova', 'Ability1'],
+    ['FRAG/ment', '파편/탄', 'KAY/O', 'Grenade'], ['Guided Salvo', '유도 일제 사격', 'Tejo', 'Ability2'],
+    ['Overdrive', '오버드라이브', 'Neon', 'Ultimate'], ['Blade Storm', '칼날 폭풍', 'Jett', 'Ultimate'],
+    ['Snake Bite', '뱀 이빨', 'Viper', 'Grenade'], ['Tour de Force', '역작', 'Chamber', 'Ultimate'],
+  ]) {
+    for (const value of [en, ko]) assert.deepEqual(skillWeapon(value).slice(0, 2), [agent, slot])
+  }
+  assert.equal(skillWeapon('Unknown grenade'), undefined)
+})
+
+test('malformed reduced records are evicted before a clean fetch', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches')
+  t.after(() => previous ? Object.defineProperty(globalThis, 'caches', previous) : delete globalThis.caches)
+  let removed = false
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => ({
+    match: async () => Response.json({ data: [null, {}] }, { headers: { 'x-vrfview-cached-at': String(Date.now()) } }),
+    delete: async () => { removed = true },
+    put: async () => {},
+  }) } })
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [rifle] }))
+  assert.equal((await catalog('weapons', new AbortController().signal))[0].displayName, '밴달')
+  assert.equal(removed, true)
+})
+
+test('an empty main catalogue is recoverable and cannot replace valid stale data', async t => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'caches')
+  t.after(() => before ? Object.defineProperty(globalThis, 'caches', before) : delete globalThis.caches)
+  let rows = [], deleted = 0, writes = 0, stale = false
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => ({
+    match: async () => Response.json({ data: rows }, {
+      headers: { 'x-vrfview-cached-at': String(Date.now() - (stale ? maxAge + 10 : 0)) },
+    }),
+    delete: async () => { deleted++ },
+    put: async () => { writes++ },
+  }) } })
+  const online = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [rifle] }))
+  const load = () => catalog('weapons', new AbortController().signal)
+  assert.equal((await load())[0].displayName, rifle.displayName)
+  assert.equal(deleted, 1)
+  assert.equal(writes, 1)
+  rows = [rifle]
+  stale = true
+  online.mock.mockImplementation(async () => Response.json({ data: [] }))
+  assert.equal((await load())[0].displayName, rifle.displayName)
+  assert.equal(writes, 1)
+  rows = [null]
+  await assert.rejects(load)
+  assert.equal(deleted, 2)
+})
+
+test('a dedicated item takes precedence and a disposed art generation releases pending decodes', async t => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'Image')
+  t.after(() => before ? Object.defineProperty(globalThis, 'Image', before) : delete globalThis.Image)
+  const spike = url('gamemodeequippables/spike'), credits = url('currencies/credits')
+  const records = { maps: [map], agents: [agent], gear, weapons: [rifle], gamemodes: [mode],
+    'gamemodes/equippables': [{ displayName: 'Spike', displayIcon: spike }],
+    currencies: [{ displayName: 'Creds', displayIcon: credits }] }
+  const requested = [], created = [], released = []
+  t.mock.method(globalThis, 'fetch', async address => {
+    if (address.endsWith('.png')) {
+      requested.push(address)
+      return new Response(new Blob(['swatch'], { type: 'image/png' }))
+    }
+    return Response.json({ data: records[new URL(address).pathname.slice(4)] })
+  })
+  t.mock.method(URL, 'createObjectURL', () => {
+    const key = 'blob:swatch-' + created.length
+    created.push(key)
+    return key
+  })
+  t.mock.method(URL, 'revokeObjectURL', address => released.push(address))
+  let pending
+  const began = Promise.withResolvers()
+  Object.defineProperty(globalThis, 'Image', { configurable: true, value: class {
+    async decode() { if (pending) { began.resolve(); await pending.promise } }
+  } })
+  const data = { map: { name: 'Bind' }, players: [], states: [], events: [{ weapon: 'Spike' }] }
+  const art = new Art('en')
+  await art.load(data, () => {})
+  assert.equal(art.spikeItem, true)
+  assert.equal(art.creditsName, 'Creds')
+  assert.ok(art.credits && art.spike && art.credits !== art.spike)
+  assert.ok(requested.includes(credits) && requested.includes(spike) && !requested.includes(mode.displayIcon))
+  art.dispose()
+  pending = Promise.withResolvers()
+  const next = new Art('ko')
+  const count = created.length
+  let changes = 0
+  const ready = next.load(data, () => changes++)
+  await began.promise
+  assert.ok(created.length > count)
+  next.dispose()
+  const atDisposal = changes
+  pending.resolve()
+  await ready
+  assert.equal(changes, atDisposal)
+  assert.deepEqual(released.sort(), created.sort())
+})
+
+test('ambiguous range names need a unique map path, and only A/B/C site names receive priority', async () => {
+  const { isSite } = await import('../dist/catalog.js')
+  const originals = ['Range', 'RangeV2'].map(name => ({ displayName: '사격장', mapUrl: '/Game/Maps/' + name + '/' + name }))
+  assert.equal(findMap(originals, { name: 'The Range' }), undefined)
+  assert.equal(findMap(originals, { name: 'RangeV2' }), originals[1])
+  assert.equal(findMap(originals, { name: 'RangeV2', url: originals[0].mapUrl }), originals[0])
+  assert.ok(isSite({ superRegionName: 'A', regionName: '스파이크 지점' }))
+  assert.ok(isSite({ superRegionName: 'C', regionName: 'Site' }))
+  assert.equal(isSite({ superRegionName: 'Mid', regionName: 'Site' }), false)
+})
+
+test('minimap portraits are prepared before secondary skills and sharp portraits load only on selection', async t => {
+  const mini = 'https://media.valorant-api.com/agents/example/minimapportrait.png'
+  const person = { ...agent, minimapPortrait: mini }
+  const reduced = trimCatalog({ data: [person] })
+  assert.equal(reduced[0].minimapPortrait, mini)
+  assert.deepEqual(trimCatalog({ data: JSON.parse(JSON.stringify(reduced)) }), reduced)
+  for (const path of [mini + '?query', mini + '#anchor', mini.replace('agents/', 'gear/'), mini.replace('mini', 'xx')]) {
+    assert.equal(mediaURL(path), undefined)
+  }
+  const records = { maps: [map], agents: [person], gear, weapons: [rifle], gamemodes: [mode],
+    'gamemodes/equippables': [], currencies: [] }
+  const requested = []
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'Image')
+  t.after(() => before ? Object.defineProperty(globalThis, 'Image', before) : delete globalThis.Image)
+  Object.defineProperty(globalThis, 'Image', { configurable: true, value: class { async decode() {} } })
+  const began = Promise.withResolvers(), finish = Promise.withResolvers()
+  let broken
+  t.mock.method(globalThis, 'fetch', async address => {
+    if (!address.endsWith('.png')) return Response.json({ data: records[new URL(address).pathname.slice(4)] })
+    requested.push(address)
+    if (address === broken) return new Response(null, { status: 404 })
+    if (address === mini) { began.resolve(); await finish.promise }
+    return new Response(new Blob(['swatch'], { type: 'image/png' }))
+  })
+  const data = { map: { name: 'Bind' }, players: [{ agent: 'Jett' }, { agent: 'Wushu' }], states: [], events: [] }
+  const art = new Art()
+  let updates = 0
+  const upgraded = Promise.withResolvers()
+  let selected = false
+  const loading = art.load(data, () => {
+    updates++
+    if (selected) upgraded.resolve()
+  })
+  await began.promise
+  assert.ok(!requested.includes(person.abilities[0].displayIcon))
+  finish.resolve()
+  await loading
+  assert.ok(requested.includes(person.abilities[0].displayIcon))
+  assert.equal(requested.filter(a => a === mini).length, 1)
+  const marker = art.portraits.get('Jett')
+  assert.ok(marker)
+  assert.equal(art.cardPortrait('Jett', false), marker)
+  assert.ok(!requested.includes(agent.displayIcon))
+  const settled = updates
+  selected = true
+  for (let i = 0; i < 10; i++) assert.equal(art.cardPortrait('Jett', true), marker)
+  await upgraded.promise
+  assert.equal(updates, settled + 1)
+  assert.notEqual(art.cardPortrait('Jett', true), marker)
+  assert.equal(art.portraits.get('Jett'), marker)
+  assert.equal(requested.filter(a => a === agent.displayIcon).length, 1)
+  art.dispose()
+  const missing = new Art()
+  await missing.load({ ...data, map: { name: 'Unknown map' }, players: [{ agent: 'Unlisted' }] }, () => {})
+  assert.equal(missing.status, 'partial')
+  missing.dispose()
+  for (broken of [mini, agent.displayIcon]) {
+    requested.length = 0
+    const fallback = new Art()
+    await fallback.load(data, () => {})
+    const usable = fallback.portraits.get('Jett')
+    assert.ok(usable)
+    assert.equal(fallback.cardPortrait('Jett', true), usable)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fallback.cardPortrait('Jett', true), usable)
+    assert.equal(requested.filter(a => a === agent.displayIcon).length, 1)
+    assert.equal(fallback.status, 'ready')
+    fallback.dispose()
   }
 })

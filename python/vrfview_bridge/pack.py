@@ -2,57 +2,32 @@
 
 from __future__ import annotations
 
-from bisect import bisect_right
 from collections import defaultdict
+from itertools import pairwise
 from pathlib import Path
 
 from .effects import Effects
+from .inventory import Inventory
 from .observations import (
-    agent,
+    PUBLIC_WEAPONS,
     armor_changes,
     coords,
     coverage,
     event_groups,
     identity,
     item,
+    quantity,
     shot,
     snapshot_fields,
     tag_table,
     weapon,
     xyz,
 )
-from .source import Export, finite, public
+from .rounds import RoundLog, site_name
+from .source import Export, finite, public, timestamp, version_text
 from .views import collect
 
-TEAMS = ("Red", "Blue")
-OUTCOMES = {"elimination", "defuse", "detonation", "time_expired", "bomb_detonated", "surrendered"}
-TIMELINE = {
-    "characterDeath": "kill",
-    "spikePlanted": "plant",
-    "spikeDefused": "defuse",
-    "spikeExploded": "explode",
-    "switchTeams": "switch",
-}
 SCALARS = {"Money": "credits", "NumUltimatePoints": "ult", "AggregateAssists": "assists"}
-
-
-def _site(n):
-    return "ABC"[n] if type(n) is int and 0 <= n < 3 else None
-
-
-def observed_site(reports, located, diag):
-    """An omitted site on a decoded plant has the UE enum default. A raw fallback does not."""
-    names = {name for name in reports if name is not None}
-    if len(names) > 1:
-        diag["conflictingPlantSite"] += 1
-        return None
-    if names:
-        return names.pop()
-    if not reports and located:
-        diag["omittedPlantSite"] += 1
-        return "A"
-    diag["unknownPlantSite"] += 1
-    return None
 
 
 def _valid_point(pts):
@@ -71,27 +46,21 @@ class Projection:
         self.active_ult = {}
         self.tags = tag_table(source.manifest)
         self.events, self.changes = [], []
-        self.results, self.phases = defaultdict(dict), defaultdict(list)
-        self.plants, self.defusers, self.carriers = [], [], []
-        self.site_reports = []
-        self.casts, self.walls = {}, defaultdict(list)
+        self.rounds = RoundLog(source, views, self.pawns)
+        self.inventory = Inventory()
+        self.carriers = []
+        self.walls = defaultdict(list)
         self.teams = defaultdict(set)
         self.last_t = 0
 
     def read(self):
-        for t, actor, name, values in event_groups(self.source):
+        for t, actor, name, values in event_groups(self.source, self.inventory):
             self.last_t = max(self.last_t, t)
             value = values.get("")
             state, body = self.states.get(actor), self.pawns.get(actor)
             self.effects.observe(actor, t, name, value)
             if name == "241" and state and value:
                 self.teams[state].add(value)
-            elif name == "SpawnedCharacter" and state and value and value not in self.pawns:
-                # Older manifests may only carry the most recent pawn.
-                if not self.diag["ambiguousPawns"]:
-                    self.pawns[value] = state
-                    player = self.players[state - 1]
-                    player["agent"] = player["agent"] or agent(self.source.classes.get(value))
             elif name in SCALARS and state and finite(value):
                 self.changes.append({"t": t, "p": state, SCALARS[name]: value})
             elif name == "bUltimateActive" and state and type(value) is bool:
@@ -105,15 +74,15 @@ class Projection:
             elif name in ("CurrentEquippable", "NewCurrentEquippable") and body and value is not None:
                 self.changes.append({"t": t, "p": body, "weapon": weapon(self.source.classes.get(value))})
             elif name == "MulticastSetPhase":
-                self.phases[values.get("NewPhase")].append(t)
+                self.rounds.phases[values.get("NewPhase")].append(t)
             elif name.startswith("RoundResults["):
-                self.results[name].update(values)
+                self.rounds.results[name].update(values)
             elif name.startswith("MulticastNotifyDamage_") and body and "damage_events" not in self.views:
                 self.damage(
                     t,
                     body,
                     self.states.get(values.get("DamagerPlayerState")),
-                    weapon(self.source.classes.get(values.get("EquippableUsed"))),
+                    self.damage_source(values),
                     values.get("DamageDealt"),
                     xyz(values.get("DamageImpactLocation"), self.diag),
                     values.get("bDamageKilledTarget"),
@@ -132,7 +101,7 @@ class Projection:
                 p = self.subjects.get(values.get("Player"))
                 clock, slot, number = (values.get(k) for k in ("CastTime", "Slot", "Round"))
                 if p and all(finite(x) for x in (clock, number, slot)):
-                    self.casts[p, number, slot, clock] = xyz(values.get("CastLocation"), self.diag)
+                    self.rounds.casts[p, number, slot, clock] = xyz(values.get("CastLocation"), self.diag)
             elif name == "MulticastAddSmokeScreenPoint":
                 point = xyz(values.get("Translation"), self.diag)
                 if point:
@@ -152,11 +121,11 @@ class Projection:
         value = values.get("")
         cls = self.source.classes.get(actor, "")
         if name == "PlantedAtSite":
-            self.site_reports.append((t, _site(value)))
+            self.rounds.site_reports.append((t, site_name(value)))
         elif name == "BombPlantedRPC":
             if "" in values or "PlantSite" in values:
-                self.site_reports.append((t, _site(values.get("PlantSite"))))
-            self.plants.append(
+                self.rounds.site_reports.append((t, site_name(values.get("PlantSite"))))
+            self.rounds.plants.append(
                 item(
                     t=t,
                     p=self.pawns.get(values.get("BombPlanter")),
@@ -166,7 +135,7 @@ class Projection:
         elif name == "BombPlantStartRPC" and "spike_interactions" not in self.views:
             self.events.append(item(t=t, kind="planting", p=self.pawns.get(values.get("Planter"))))
         elif name == "BombDefusedRPC":
-            self.defusers.append((t, self.pawns.get(values.get("DefusingCharacter"))))
+            self.rounds.defusers.append((t, self.pawns.get(values.get("DefusingCharacter"))))
         elif name == "Owner" and "BombEquippable" in cls and "spike_carrier" not in self.views:
             p = self.pawns.get(value)
             owner = self.source.classes.get(value, "")
@@ -185,6 +154,16 @@ class Projection:
                     item(t=t, kind="fuse" if name.startswith("Time") else "progress", seconds=value)
                 )
 
+    def damage_source(self, values):
+        source = values.get("EquippableUsed")
+        if source:
+            path = self.source.classes.get(source) or self.source.registry.get(source, (None,))[0]
+        else:
+            path = self.source.classes.get(values.get("DamageCauser"), "")
+            if "/Ability_" not in path:
+                return None
+        return weapon(path)
+
     def damage(self, t, victim, damager, name, amount, at, killed, bone, pen):
         if not victim or not finite(amount):
             return
@@ -195,10 +174,10 @@ class Projection:
                 p=damager,
                 target=victim,
                 at=at,
-                weapon=name,
+                weapon=name if name in PUBLIC_WEAPONS else None,
                 amount=amount,
-                lethal=killed,
-                wallbang=pen,
+                lethal=killed if type(killed) is bool else None,
+                wallbang=pen if type(pen) is bool else None,
                 head=bone.lower() == "head" if isinstance(bone, str) else None,
             )
         )
@@ -207,7 +186,7 @@ class Projection:
         self.changes.extend(armor_changes(self.views.get("armor", ()), self.pawns, self.diag))
         for row in self.views.get("spike_interactions", ()):
             start, end = row["start_time_ms"], row["end_time_ms"]
-            if start is None or (end is not None and end < start):
+            if not timestamp(start) or (end is not None and (not timestamp(end) or end < start)):
                 self.diag["unplacedAttempts"] += 1
                 continue
             plant = row["kind"] == "plant"
@@ -246,7 +225,7 @@ class Projection:
             else:
                 self.diag["unresolvedCarrier"] += 1
         self.carriers.sort(key=lambda e: e["t"])
-        for a, b in zip(self.carriers, self.carriers[1:]):
+        for a, b in pairwise(self.carriers):
             a["end"] = min(a.get("end", b["t"]), b["t"])
         self.events.extend(e for e in self.carriers if e.get("kind"))
         for row in self.views.get("firing", ()):
@@ -264,8 +243,8 @@ class Projection:
                     at=xyz(row["position"], self.diag),
                     vector=xyz(vectors[0], self.diag) if vectors else None,
                     weapon=weapon(f["weapon_class"]),
-                    ammo=f.get("ammo_remaining"),
-                    burst=f.get("burst_shot_number"),
+                    ammo=quantity(f.get("ammo_remaining")),
+                    burst=quantity(f.get("burst_shot_number")),
                 )
             )
         for row in self.views.get("blinds", ()):
@@ -327,140 +306,16 @@ class Projection:
                     )
                 )
 
-    def rounds(self, tracks):
-        starts = [(r["time1"], r.get("word0")) for r in self.source.timeline if r["group"] == "roundStarted"]
-        if not starts:
-            starts = [(t, None) for t in self.phases[3]]
-        if not starts:
-            self.diag["unsegmented"] += 1
-            starts = [(min(tr["samples"][0] for tr in tracks), None)]
-        end = max(
-            self.source.manifest.get("duration_ms") or 0,
-            self.last_t,
-            max((r["time1"] for r in self.source.timeline), default=0),
-            max(tr["samples"][-6] for tr in tracks),
-            starts[-1][0] + 1,
-        )
-        results = {v.get("RoundNumber"): v for v in self.results.values() if "RoundNumber" in v}
-        checked = {r["round_number"]: r for r in self.views.get("rounds", ())}
-        rounds = []
-        for index, (start, number) in enumerate(starts):
-            stop = starts[index + 1][0] if index + 1 < len(starts) else end
-            if stop <= start:
-                raise ValueError("Export contains duplicate or reversed round boundaries")
-            trusted = checked.get(number, {})
-            entry = results.get(number, {})
-            result = trusted.get("result", entry.get("RoundResult"))
-            winner = trusted.get("winning_team", entry.get("WinningTeam"))
-            role = entry.get("WinningTeamRole")
-            attack = trusted.get("attacker_team")
-            if not attack and winner in TEAMS and role in ("attacker", "defender"):
-                attack = winner if role == "attacker" else TEAMS[1 - TEAMS.index(winner)]
-            live = trusted.get("buy_end_ms") or next((t for t in self.phases[4] if start <= t < stop), None)
-            post = trusted.get("post_round_ms") or next(
-                (t for t in self.phases[5] if start <= t < stop), None
-            )
-            rounds.append(
-                item(
-                    number=index + 1,
-                    sourceNumber=number,
-                    start=start,
-                    end=stop,
-                    live=live,
-                    post=post,
-                    attack=attack if attack in TEAMS else None,
-                    winner=winner if winner in TEAMS else None,
-                    result=result if result in OUTCOMES else None,
-                )
-            )
-        for (p, number, slot, clock), at in self.casts.items():
-            segment = next((r for r in rounds if r.get("sourceNumber") == number), {})
-            if "live" in segment:
-                t = segment["live"] + round(clock * 1000)
-                if segment["start"] <= t < segment["end"]:
-                    self.events.append(item(t=t, p=p, kind="ability", slot=slot, at=at))
-                    continue
-            self.diag["unplacedCast"] += 1
-        return rounds
-
-    def timeline(self, rounds):
-        starts = [r["start"] for r in rounds]
-        trusted = {r["round_number"]: r for r in self.views.get("rounds", ())}
-        lethal = defaultdict(list)
-        for event in self.events:
-            if event.get("lethal"):
-                lethal[event["target"]].append(event)
-        for row in self.source.timeline:
-            if row["group"] == "characterUltimateUsed":
-                # Repeated event markers alone cannot establish activation count.
-                self.diag["ultimateMarkers"] += 1
-            t, kind = row["time1"], TIMELINE.get(row["group"])
-            if not kind:
-                continue
-            index = bisect_right(starts, t) - 1
-            if index < 0:
-                self.diag["preRoundEvent"] += 1
-                continue
-            segment = rounds[index]
-            checked = trusted.get(segment.get("sourceNumber"))
-            event = {"kind": kind, "t": t}
-            if kind == "kill":
-                if "payload_name" in row and not row["payload_name"]:
-                    self.diag["unverifiedEventLayout"] += 1
-                else:
-                    event.update(item(p=self.pawns.get(row.get("word0"))))
-                    victim = self.pawns.get(row.get("word1"))
-                    event.update(item(target=victim))
-                    matches = [e for e in lethal[victim] if abs(e["t"] - t) <= 100]
-                    if len(matches) == 1 and (
-                        not event.get("p") or not matches[0].get("p") or event["p"] == matches[0]["p"]
-                    ):
-                        event.update(
-                            {
-                                k: matches[0][k]
-                                for k in ("head", "weapon", "wallbang", "at")
-                                if k in matches[0]
-                            }
-                        )
-                    else:
-                        self.diag["unmatchedKillDamage"] += 1
-            elif kind == "plant":
-                plants = [e for e in self.plants if segment["start"] <= e["t"] < segment["end"]]
-                if len(plants) == 1:
-                    event.update({k: v for k, v in plants[0].items() if k != "t"})
-                if checked and checked["plant_ms"] == t:
-                    event.update(
-                        item(
-                            at=coords(checked, "plant", self.diag),
-                            p=self.pawns.get(checked["planter_guid"]),
-                            site=_site(checked["plant_site"]),
-                        )
-                    )
-                else:
-                    reports = [
-                        site for ms, site in self.site_reports if segment["start"] <= ms < segment["end"]
-                    ]
-                    event.update(item(site=observed_site(reports, "at" in event, self.diag)))
-            elif kind == "defuse":
-                found = [p for time, p in self.defusers if segment["start"] <= time < segment["end"]]
-                if len(found) == 1:
-                    event.update(item(p=found[0]))
-                if checked:
-                    event.update(item(p=self.pawns.get(checked["defuser_guid"])))
-            self.events.append(event)
-        self.events.sort(key=lambda e: e["t"])
-        self.changes.sort(key=lambda e: e["t"])
-
 
 def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     """Read a completed export. No executable is run unless a tools directory is supplied."""
-    if not 0 <= hz <= 1000:
+    if type(hz) is not int or not 0 <= hz <= 1000:
         raise ValueError("Export sampling rate must be between 0 and 1000")
     source = Export(Path(root).resolve())
     manifest, level = public(source.manifest)
     provenance = {
         "source": "vrfkit",
-        "vrfkitVersion": version or manifest.get("vrfkit_version"),
+        "vrfkitVersion": version_text(version) or manifest.get("vrfkit_version"),
         "build": manifest.get("replay_build"),
         "manifest": manifest,
         "redacted": redact,
@@ -475,8 +330,10 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     projection.read()
     tracks = source.tracks(projection.pawns, hz)
     projection.enrich()
-    rounds = projection.rounds(tracks)
-    projection.timeline(rounds)
+    rounds = projection.rounds.segments(tracks, projection.last_t, projection.events)
+    projection.rounds.timeline(rounds, projection.events)
+    projection.inventory.attach(rounds, projection.pawns, source.classes)
+    projection.changes.sort(key=lambda e: e["t"])
     bundle = {
         "format": "vrfview",
         "version": 1,

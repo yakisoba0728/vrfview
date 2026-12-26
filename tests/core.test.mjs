@@ -91,6 +91,7 @@ test('range checks cover event geometry, nested diagnostics and extreme camera s
 test('extra roster members cannot override observed state and event-derived counters', () => {
   const player = { ...data.players[0], hp: 7, armorType: 'extra', weapon: 'extra', kills: 4 }
   const replay = new Replay(validate({ ...data, players: [player], tracks: [data.tracks[0]],
+    rounds: data.rounds.map(({ loadouts, ...r }) => r),
     events: [], states: [{ p: player.id, t: 0, hp: 99, armorType: 'Light' }] }))
   const p = replay.frame(1).players[0]
   assert.equal(p.hp, 99)
@@ -255,4 +256,53 @@ test('Bind drill has ten distinct agents, three armor types and site-aligned int
       }
     }
   }
+})
+
+test('extreme drags keep a point in the fitted world visible in every orientation', () => {
+  const area = { minX: -50, maxX: 150, minY: 100, maxY: 520 }
+  for (const rotation of [0, 90, 180, 270]) {
+    const camera = new Camera({ ...area, minX: -50000, maxY: 70000 })
+    camera.width = 800
+    camera.height = 640
+    camera.orientation = { rotation, flipX: true, flipY: false }
+    camera.fit(area)
+    for (const zoom of [1e6, 1e-6]) {
+      camera.zoomAt([32, 25], zoom)
+      camera.pan(1e12, -1e12)
+      const [x, y] = camera.center
+      assert.ok(x >= area.minX && x <= area.maxX && y >= area.minY && y <= area.maxY)
+      assert.ok(camera.zoom <= 9 && camera.zoom >= 0.5)
+      close(camera.world([400, 320]), [x, y])
+    }
+    const saved = camera.matrix
+    camera.pan(NaN, 1)
+    camera.zoomAt([400, 300], NaN)
+    camera.zoomAt([Infinity, 300], 1.25)
+    camera.zoomAt([400, 300], 0)
+    assert.deepEqual(camera.matrix, saved)
+  }
+})
+
+test('calibration rejects unrepresentable world corners and degenerate extents before drawing', () => {
+  for (const affine of [[1e-100, 0, 0, 1e-100, 0, 0], [1, 0, 0, 1, 1e18, 1e18], [1e80, 0, 0, 1e80, 0, 0]]) {
+    assert.throws(() => calibration({ affine }), /range/)
+  }
+})
+
+test('a late fuse sample supplies remaining time only and a terminal observation ends the countdown', () => {
+  const events = [
+    { t: 21000, kind: 'plant', at: [30, 25, 0] },
+    { t: 24100, kind: 'fuse', seconds: 35.2 },
+    { t: 25100, kind: 'defusing', p: 8, end: 29500 },
+    { t: 29500, kind: 'defuse', p: 8 },
+  ]
+  const match = new Replay(validate({ ...data, events }))
+  assert.equal(match.frame(23500).clock, 2500)
+  assert.equal(match.frame(26000).clock, 33300)
+  assert.equal(match.frame(26000).spike.duration, undefined)
+  assert.equal(match.frame(29500).phase, 'POST-ROUND')
+  assert.equal(match.frame(29500).clock, data.rounds[0].end - 29500)
+  assert.equal(match.frame(29500).spike.status, 'defused')
+  assert.equal(match.frame(24000).spike.seconds, undefined)
+  assert.equal(match.frame(25100).spike.status, 'defusing')
 })

@@ -16,13 +16,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from vrfview_bridge import pack  # noqa: E402
-from vrfview_bridge.cli import main, write_bundle  # noqa: E402
-from vrfview_bridge.effects import Effects  # noqa: E402
-from vrfview_bridge.source import Export  # noqa: E402
-from vrfview_bridge.views import _project  # noqa: E402
-from vrfview_bridge.observations import armor_changes  # noqa: E402
-from vrfview_bridge.pack import observed_site  # noqa: E402
+from vrfview_bridge import pack
+from vrfview_bridge.cli import main, write_bundle
+from vrfview_bridge.effects import Effects
+from vrfview_bridge.observations import armor_changes
+from vrfview_bridge.rounds import observed_site
+from vrfview_bridge.source import Export
+from vrfview_bridge.views import _project
 
 
 def fixture(folder):
@@ -258,10 +258,12 @@ class BridgeTests(unittest.TestCase):
 
     def test_slow_owner_and_cage_class_can_disambiguate_an_ability(self):
         effects = Effects(Export(self.export), {})
-        effects.classes.update({
-            70: "/Game/Characters/Deadeye/Gun_Deadeye_X_Giantslayer_C",
-            71: "/Game/Characters/Deadeye/GameObject_Deadeye_E_Trap_C",
-        })
+        effects.classes.update(
+            {
+                70: "/Game/Characters/Deadeye/Gun_Deadeye_X_Giantslayer_C",
+                71: "/Game/Characters/Deadeye/GameObject_Deadeye_E_Trap_C",
+            }
+        )
         for guid, owners, expected in ((81, [70], 9), (82, [71], 3), (83, [], None), (84, [70, 71], None)):
             for owner in owners:
                 effects.observe(guid, 550, "Owner", owner)

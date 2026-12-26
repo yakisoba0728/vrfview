@@ -9,9 +9,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .source import counters
+from .source import counters, timestamp
 
 # Each report is produced in isolation and removed before the next one starts.
 REPORTS = {
@@ -70,50 +71,161 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
             if name == "spike_interactions":
                 destination = Path(work) / "view.json"
                 flags[-1] = destination
-            result = subprocess.run(
-                [sys.executable, "-B", script.resolve(), *flags],
-                env=env,
-                cwd=work,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
-            status["exit"] = result.returncode
-            receipt = destination / "receipt.json"
-            if receipt.exists():
-                data = json.loads(receipt.read_bytes())
-                status["counts"] = counters(data.get("counts", {}))
-                status["rejections"] = counters(data.get("rejection_reasons", {}))
-            if result.returncode:
-                status["status"] = "rejected"
-                continue
-            if name == "spike_interactions":
-                data = json.loads(destination.read_bytes())
-                if data.get("schema_version") != 1:
-                    status["status"] = "unsupported"
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-B", script.resolve(), *flags],
+                    env=env,
+                    cwd=work,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+                status["exit"] = result.returncode
+                if result.returncode:
+                    status["status"] = "rejected"
                     continue
-                status["counts"] = counters(data.get("counts", {}))
-                views[name] = _attempts(data)
-            elif name == "armor":
-                views[name] = _armor(destination)
-            elif report:
-                with (destination / f"{report}.ndjson").open(encoding="utf-8") as handle:
-                    views[name] = [_project(name, json.loads(line)) for line in handle]
-            else:
-                with pq.ParquetFile(destination) as table:
-                    columns = [c for c in table.schema_arrow.names if "subject" not in c]
-                    views[name] = table.read(columns=columns, use_threads=False).to_pylist()
-                if name == "active_effects" and tracks.is_file():
-                    with pq.ParquetFile(tracks) as table:
-                        views["actor_tracks"] = table.read(
-                            columns=["actor_net_guid", "time_ms", "source", "x", "y", "z"],
-                            use_threads=False,
-                        ).to_pylist()
-                    status["motionRows"] = len(views["actor_tracks"])
-            status.update(status="ok", rows=len(views[name]))
+                # Publish all rows atomically so a partial report cannot mask
+                # direct damage, firing, or objective evidence.
+                views.update(_read(name, report, destination, tracks, status))
+            except (
+                OSError,
+                ValueError,
+                KeyError,
+                TypeError,
+                AttributeError,
+                IndexError,
+                OverflowError,
+                RecursionError,
+                pa.ArrowException,
+            ):
+                status["status"] = "invalid"
     if any(v["status"] != "ok" for v in provenance["extractors"].values()):
         provenance["notes"].append("Some extractor views are unavailable. See extractor status for details.")
     return views
+
+
+COLUMNS = {
+    "rounds": (
+        "round_number",
+        "winning_team",
+        "result",
+        "attacker_team",
+        "buy_end_ms",
+        "post_round_ms",
+        "plant_ms",
+        "plant_site",
+        "planter_guid",
+        "defuser_guid",
+        "plant_x",
+        "plant_y",
+        "plant_z",
+    ),
+    "spike_carrier": ("carrier_pawn_guid", "holder_kind", "owner_net_guid", "from_ms", "to_ms"),
+    "damage_events": (
+        "time_ms",
+        "victim_actor_net_guid",
+        "damager_player_state",
+        "weapon_name",
+        "damage_dealt",
+        "killed",
+        "bone",
+        "wallbang",
+        "impact_x",
+        "impact_y",
+        "impact_z",
+    ),
+    "active_effects": (
+        "effect_type",
+        "actor_kind",
+        "actor_net_guid",
+        "open_ms",
+        "close_ms",
+        "spawn_x",
+        "spawn_y",
+        "spawn_z",
+    ),
+    "actor_tracks": ("actor_net_guid", "time_ms", "source", "x", "y", "z"),
+}
+
+
+def _parquet(name, path):
+    with pq.ParquetFile(path, pre_buffer=False) as table:
+        columns = list(COLUMNS[name])
+        if not set(columns) <= set(table.schema_arrow.names):
+            raise ValueError("Missing view columns")
+        if name == "active_effects" and "class_path" in table.schema_arrow.names:
+            columns.append("class_path")
+        return [
+            row
+            for batch in table.iter_batches(columns=columns, use_threads=False)
+            for row in batch.to_pylist()
+        ]
+
+
+def _check_view(name, row):
+    clock = {"active_effects": "open_ms", "spike_carrier": "from_ms"}.get(name, "time_ms")
+    if name in ("rounds", "spike_interactions"):
+        return
+    if not timestamp(row[clock]):
+        raise ValueError("Invalid view time")
+    end = (
+        row.get("to_ms")
+        if name == "spike_carrier"
+        else ((row.get("end") or {}).get("time_ms") if name == "blinds" else None)
+    )
+    if end is not None and (not timestamp(end) or end < row[clock]):
+        raise ValueError("Invalid interval")
+    if name == "active_effects" and row.get("close_ms") is not None and not timestamp(row["close_ms"]):
+        raise ValueError("Invalid close")
+    if name == "firing":
+        f = row["firing"]
+        if not isinstance(f, dict) or not {"character_net_guid", "weapon_class"} <= f.keys():
+            raise ValueError("Invalid firing report")
+        if f.get("attack_vectors") is not None and not isinstance(f["attack_vectors"], list):
+            raise ValueError("Invalid firing vectors")
+    if (
+        name == "ground_volumes"
+        and row["population"] == "fields"
+        and (not isinstance(row["fields"], dict) or not isinstance(row["hull"] or {}, dict))
+    ):
+        raise ValueError("Invalid volume report")
+    if name == "cellular_patches" and row["status"] == "decoded" and row["event"]:
+        grid = row["event"]
+        if grid["patch_is_valid"] and not all(
+            isinstance(node, dict) and "status" in node for node in grid["nodes"]
+        ):
+            raise ValueError("Invalid patch report")
+
+
+def _read(name, report, destination, tracks, status):
+    receipt = destination / "receipt.json"
+    if receipt.exists():
+        data = json.loads(receipt.read_bytes())
+        status["counts"] = counters(data.get("counts", {}))
+        status["rejections"] = counters(data.get("rejection_reasons", {}))
+    result = {}
+    if name == "spike_interactions":
+        data = json.loads(destination.read_bytes())
+        if data.get("schema_version") != 1:
+            status["status"] = "unsupported"
+            return {}
+        status["counts"] = counters(data.get("counts", {}))
+        result[name] = _attempts(data)
+    elif name == "armor":
+        result[name] = _armor(destination)
+    elif report:
+        with (destination / f"{report}.ndjson").open(encoding="utf-8") as handle:
+            result[name] = [_project(name, json.loads(line)) for line in handle]
+    else:
+        result[name] = _parquet(name, destination)
+        if name == "active_effects" and tracks.is_file():
+            result["actor_tracks"] = _parquet("actor_tracks", tracks)
+            status["motionRows"] = len(result["actor_tracks"])
+    for view, records in result.items():
+        for row in records:
+            _check_view(view, row)
+    status.update(status="ok", rows=len(result[name]))
+    return result
 
 
 def _attempts(data):

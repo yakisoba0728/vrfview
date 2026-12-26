@@ -6,7 +6,7 @@ import json
 import re
 from collections import Counter
 
-from .source import finite
+from .source import finite, timestamp
 
 WEAPONS = {
     "ak": "Vandal",
@@ -34,11 +34,66 @@ WEAPONS = {
 }
 
 
+# Observed equippable or damage-causer packages. Class letters alone can
+# differ from the public hotkeys (notably FRAG/ment and Shock Bolt).
+ABILITY_PACKAGES = {
+    "Gun_Deadeye_Q_Pistol": "Headhunter",
+    "Gun_Deadeye_X_Giantslayer_Prototype_FireRatePrototype": "Tour de Force",
+    "Ability_Cashew_E_Airstrike": "Guided Salvo",
+    "GameObject_Cashew_E_Explosion": "Guided Salvo",
+    "GameObject_Cashew_Q_ShellShockGrenade": "Special Delivery",
+    "Ability_Cashew_X_Airstrike": "Armageddon",
+    "Gun_Sprinter_X_HeavyLightningGun_Production": "Overdrive",
+    "Ability_Grenadier_Q_BasicSemtex": "FRAG/ment",
+    "Ability_Wushu_X_Dagger_Production": "Blade Storm",
+    "Ability_Clay_4_ClusterGrenade": "Paint Shells",
+    "Projectile_Clay_4_Projectile_Secondary": "Paint Shells",
+    "Ability_Clay_X_RocketLauncher": "Showstopper",
+    "Ability_Hunter_X_LaserMulti": "Hunter's Fury",
+    "GameObject_Hunter_4_ExplosiveBolt_Explosion": "Shock Bolt",
+    "Ability_Phoenix_4_Molotov_Production": "Hot Hands",
+    "Ability_Aggrobot_C_ExplodeyPatch": "Mosh Pit",
+}
+PUBLIC_WEAPONS = (
+    set(WEAPONS.values())
+    | set(ABILITY_PACKAGES.values())
+    | {
+        "Unarmed",
+        "Bandit",
+        "Boom Bot",
+        "Blast Pack",
+        "Nanoswarm",
+        "Turret",
+        "Orbital Strike",
+        "Incendiary",
+        "Snake Bite",
+        "Aftershock",
+        "Annihilation",
+        "Blaze",
+        "Trapwire",
+        "Razorvine",
+    }
+)
+
+
 def weapon(path):
-    parts = (path or "").lower().split("/")
-    if "equippables" in parts:
-        return WEAPONS.get(parts[-2])
+    if not isinstance(path, str):
+        return None
+    parts = path.split("/")
+    if "Equippables" in parts and len(parts) > 1:
+        kind = parts[-2].lower()
+        if kind == "bomb" and not parts[-1].startswith("BombEquippable"):
+            return None
+        return WEAPONS.get(kind)
+    if "/Characters/" in path and "/Ability_" in path:
+        key = parts[-1].split(".")[-1].removesuffix("_C")
+        return ABILITY_PACKAGES.get(key)
     return None
+
+
+def armor_type(path):
+    name = (path or "").rsplit("/", 1)[-1]
+    return next((k for k in ("Heavy", "Light", "Plasma") if name.startswith(k + "ArmorItem")), None)
 
 
 def agent(path):
@@ -92,26 +147,42 @@ def identity(export, redact):
         raise ValueError("Export has no manifest players")
     players, states, pawns, subjects = [], {}, {}, {}
     conflicts = set()
+    ambiguous_subjects = set()
     for entry in sorted(roster, key=lambda p: p["actor_net_guid"]):
         state = entry["actor_net_guid"]
         subject = entry.get("subject")
-        if not state or state in states:
+        if not timestamp(state) or not state or state in states:
             raise ValueError("Export repeats or omits a player state")
         player = len(players) + 1
         states[state] = player
+        if not isinstance(subject, str) or not 0 < len(subject) <= 256:
+            subject = None
         if subject:
+            if subject in subjects:
+                ambiguous_subjects.add(subject)
             subjects[subject] = player
         label = f"Player {player}" if redact or not subject else subject
         row = {"id": player, "label": label, "team": None, "agent": None}
         for pawn in [*(entry.get("character_net_guids") or ()), entry.get("character_net_guid")]:
-            if pawn:
+            if timestamp(pawn) and pawn:
                 if pawn in pawns and pawns[pawn] != player:
                     conflicts.add(pawn)
                 pawns[pawn] = player
-                row["agent"] = agent(export.classes.get(pawn)) or row["agent"]
         players.append(row)
+    # Resolve all lifetime claims before projecting fields. A contradiction
+    # discovered later must also invalidate earlier damage and movement.
+    for state, pawn in export.spawns():
+        if state not in states or not timestamp(pawn) or not pawn:
+            continue
+        if pawns.setdefault(pawn, states[state]) != states[state]:
+            conflicts.add(pawn)
+    for key in ambiguous_subjects:
+        subjects.pop(key)
     for pawn in conflicts:
         pawns.pop(pawn, None)
+    for pawn, player in pawns.items():
+        row = players[player - 1]
+        row["agent"] = agent(export.classes.get(pawn)) or row["agent"]
     export.diag["ambiguousPawns"] += len(conflicts)
     return players, states, pawns, subjects
 
@@ -126,12 +197,15 @@ def team_code(row, value):
     return {0: "Red", 1: "Blue"}.get(value)
 
 
-def event_groups(export):
+def event_groups(export, inventory):
     """Group adjacent selected RPC parameters. A repeated parameter starts a new call."""
     key = None
     payload = {}
     for row, value in export.fields():
         field = row["field_name"]
+        if field in ("ItemSlots", "Contents"):
+            inventory.observe(row, value)
+            continue
         actor = row["actor_net_guid"]
         name, _, member = field.partition(".")
         current = (row["time_ms"], row.get("packet_id"), actor, row.get("object_net_guid"), name)
@@ -179,7 +253,7 @@ def armor_changes(entries, pawns, diag):
                 diag["unplacedArmorLife"] += 1
             continue
         player = pawns.get(row["character_net_guid"])
-        if player == previous:
+        if player == previous and (not player or inventory.get(player) == section):
             continue
         if previous and inventory.get(previous) == section:
             inventory.pop(previous)
@@ -187,8 +261,7 @@ def armor_changes(entries, pawns, diag):
         owners[section] = player
         if player:
             inventory[player] = section
-            name = (row["item_class"] or "").rsplit("/", 1)[-1]
-            kind = next((k for k in ("Heavy", "Light", "Plasma") if name.startswith(k + "ArmorItem")), None)
+            kind = armor_type(row["item_class"])
             yield {"p": player, "t": t, "armorType": kind, "armor": None}
 
 
@@ -203,6 +276,10 @@ def tag_table(manifest):
     fields = groups[0].get("fields", [])
     tags = {f["handle"]: f.get("name") for f in fields}
     return tags if len(tags) == len(fields) else {}
+
+
+def quantity(value):
+    return value if finite(value) else None
 
 
 def shot(export, t, raw, tags, states):
@@ -227,8 +304,8 @@ def shot(export, t, raw, tags, states):
         at=xyz(raw.get("248"), export.diag),
         vector=xyz(values.get("FiringState.AttackVector.1"), export.diag),
         weapon=weapon(export.classes.get(instance)),
-        ammo=values.get("FiringState.AmmoRemaining"),
-        burst=values.get("FiringState.BurstShotNumber"),
+        ammo=quantity(values.get("FiringState.AmmoRemaining")),
+        burst=quantity(values.get("FiringState.BurstShotNumber")),
     )
 
 
@@ -269,6 +346,16 @@ def coverage(bundle, export, views):
         "cells": "cellular_patches",
     }
     layers = {key: "present" for key in totals}
+    if len(bundle["tracks"]) < totals["players"]:
+        layers["movement"] = "partial"
+    totals["loadouts"] = sum(len(r.get("loadouts", ())) for r in bundle["rounds"])
+    layers["loadouts"] = (
+        "present"
+        if totals["loadouts"] == totals["players"] * totals["rounds"]
+        else "partial"
+        if totals["loadouts"]
+        else "unavailable"
+    )
     if totals["teams"] < totals["players"]:
         layers["teams"] = "partial" if totals["teams"] else "unavailable"
     if not any(r.get("live") is not None for r in bundle["rounds"]):

@@ -42,7 +42,9 @@ CHECKS = {
     ),
 }
 ORIGINS = {"https://valorant-api.com", "https://media.valorant-api.com", "https://www.riotgames.com"}
-LINK = re.compile(r"https?://[a-z0-9.-]+(?::\d+)?", re.I)
+# Public media and validated same-origin replay downloads have separate owners.
+FETCH_SOURCES = {"src/assets.ts", "src/reader.ts"}
+LINK = re.compile(r"https?://[a-z0-9.-]+(?::\d+)?", re.IGNORECASE)
 
 
 def inspect(path: Path, data: bytes) -> list[str]:
@@ -58,7 +60,7 @@ def inspect(path: Path, data: bytes) -> list[str]:
     if path.parts[0] in {"src", "web"}:
         if set(LINK.findall(text)) - ORIGINS:
             findings.append("unexpected runtime origin")
-        if path.name not in {"assets.ts", "main.ts"} and re.search(r"\bfetch\s*\(", text):
+        if path.as_posix() not in FETCH_SOURCES and re.search(r"\bfetch\s*\(", text):
             findings.append("unexpected runtime fetch")
     return findings
 
