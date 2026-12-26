@@ -110,17 +110,21 @@ class Projection {
   private results = new Map<number, Row>()
   private samples = new Map<number, number[]>()
   private spawn = new Map<number, number>()
+  private ambiguous = new Set<number>()
   private teams = new Map<number, Team>()
+  private teamConflicts = new Set<number>()
   private classes = new Map<number, string>()
   private effects = new Map<number, ReplayEvent>()
   private updates: { state?: number, pawn?: number, changes: Omit<State, 'p'> }[] = []
   private references: Ref[] = []
   private plants: { t: number, at?: Vec, actor?: number }[] = []
+  private defuses: { t: number, actor: number }[] = []
   private siteReports: { t: number, site?: string }[] = []
   private ultimate = new Map<number, boolean>()
   private diagnostics = {
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, ultimateMarkers: 0,
+    ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0,
   }
   private end = 0
   readonly tables: Record<string, number> = {}
@@ -131,9 +135,19 @@ class Projection {
       if (!record(player) || !time(player.actor_net_guid)) continue
       const history = Array.isArray(player.character_net_guids) ? player.character_net_guids : []
       for (const pawn of [...history, player.character_net_guid]) {
-        if (time(pawn) && pawn) this.spawn.set(pawn, player.actor_net_guid)
+        if (time(pawn) && pawn) this.claim(pawn, player.actor_net_guid)
       }
     }
+  }
+
+  private claim(pawn: number, state: number) {
+    if (!state || this.ambiguous.has(pawn)) return
+    const observed = this.spawn.get(pawn)
+    if (observed && observed !== state) {
+      this.spawn.delete(pawn)
+      this.ambiguous.add(pawn)
+      this.diagnostics.ambiguousPawns++
+    } else this.spawn.set(pawn, state)
   }
 
   movement(r: Row) {
@@ -194,11 +208,19 @@ class Projection {
   }
 
   private prop(t: number, guid: number, k: string, v: unknown, group?: string) {
-    if (k === 'SpawnedCharacter' && time(v) && v) this.spawn.set(v, guid)
-    if (k === '241' && group?.includes('BombTeamComponent')) {
+    if (k === 'SpawnedCharacter' && time(v) && v) this.claim(v, guid)
+    if (k === '241' && group === '/Script/ShooterGame.BombTeamComponent' && !this.teamConflicts.has(guid)) {
       const code = record(v) && v.BitCount === 8 ? v.Data : v
-      if (code === 0 || code === 'AA==') this.teams.set(guid, 'Red')
-      if (code === 1 || code === 'AQ==') this.teams.set(guid, 'Blue')
+      const value = code === 0 || code === 'AA==' ? 'Red' : code === 1 || code === 'AQ==' ? 'Blue' : undefined
+      if (value && this.teams.has(guid) && this.teams.get(guid) !== value) {
+        this.teams.delete(guid)
+        this.teamConflicts.add(guid)
+        this.diagnostics.conflictingTeam++
+      } else if (value) this.teams.set(guid, value)
+    }
+    if (k === 'BombDefusedRPC.DefusingCharacter' && time(v) && v) this.defuses.push({ t, actor: v })
+    if (k === 'MulticastReceivePlayerResurrectEvent.ResurrectedPlayer' && time(v) && v) {
+      this.references.push({ state: v, event: { t, kind: 'revive' } })
     }
     if (k === 'Money' && finite(v)) this.updates.push({ state: guid, changes: { t, credits: v } })
     if (k === 'NumUltimatePoints' && finite(v)) this.updates.push({ state: guid, changes: { t, ult: v } })
@@ -256,9 +278,14 @@ class Projection {
       if (!time(s.firing_player_state)) return
       this.references.push({ state: s.firing_player_state, event: { t, kind: 'shot',
         at: vector(s.location), vector: Array.isArray(s.attack_vectors) ? vector(s.attack_vectors[0]) : undefined,
-        weapon: record(s.equippable) ? str(s.equippable.name) : undefined, ammo: num(s.ammo_remaining) } })
+        weapon: record(s.equippable) ? str(s.equippable.name) : undefined, ammo: num(s.ammo_remaining),
+        burst: num(s.burst_shot_number) } })
     } else if (r.type === 'rpc_received') {
       if (r.function_name === 'MulticastSetPhase' && finite(payload.NewPhase)) this.phases.push([t, payload.NewPhase])
+      if (r.function_name === 'BombDefusedRPC') this.prop(t, guid, 'BombDefusedRPC.DefusingCharacter', payload.DefusingCharacter)
+      if (r.function_name === 'MulticastReceivePlayerResurrectEvent') {
+        this.prop(t, guid, 'MulticastReceivePlayerResurrectEvent.ResurrectedPlayer', payload.ResurrectedPlayer)
+      }
       if (r.function_name === 'BombPlantedRPC') {
         this.plants.push({ t, at: vector(payload.PlantLocation), actor: num(payload.BombPlanter) })
         if ('PlantSite' in payload) this.prop(t, guid, 'BombPlantedRPC.PlantSite', payload.PlantSite)
@@ -267,7 +294,10 @@ class Projection {
         const w = record(payload.EquippableUsed) ? num(payload.EquippableUsed.NetGuid) : undefined
         this.references.push({ state: num(payload.DamagerPlayerState), target: guid, event: {
           t, kind: 'damage', at: vector(payload.DamageImpactLocation), amount: payload.DamageDealt,
-          lethal: payload.DamageKilledTarget === true, weapon: w ? weapon(this.classes.get(w)) : undefined,
+          lethal: typeof payload.DamageKilledTarget === 'boolean' ? payload.DamageKilledTarget : undefined,
+          head: typeof payload.DamagedBone === 'string' ? payload.DamagedBone.toLowerCase() === 'head' : undefined,
+          wallbang: typeof payload.IsWallPenetration === 'boolean' ? payload.IsWallPenetration : undefined,
+          weapon: w ? weapon(this.classes.get(w)) : undefined,
         } })
       }
     }
@@ -321,7 +351,7 @@ class Projection {
       }
     }
     if (!tracks.length) throw new Error('Include movement with time, character, pos_x/y/z, yaw and pitch.')
-    const resolve = (pawn?: number, state?: number) =>
+    const resolve = (pawn?: number, state?: number) => anonymous && state !== undefined ? undefined :
       playerId.get(state ?? (anonymous ? pawn : this.spawn.get(pawn ?? 0)) ?? 0)
     for (const update of this.updates) {
       const p = resolve(update.pawn, update.state)
@@ -337,6 +367,13 @@ class Projection {
       if (p) event.p = p
       if (victim) event.target = victim
       if (event.kind === 'damage' && !victim) continue
+      if (event.kind === 'defuse') {
+        const round = rounds.find(r => r.start <= event.t && event.t < r.end)
+        if (round) {
+          const matches = this.defuses.filter(d => round.start <= d.t && d.t < round.end)
+          if (matches.length === 1) event.p = resolve(matches[0].actor)
+        }
+      }
       if (event.kind === 'plant') {
         const match = this.plants.filter(x => Math.abs(x.t - event.t) <= 100)
         if (match.length === 1) {
@@ -355,6 +392,19 @@ class Projection {
       events.push(event)
     }
     events.sort((a, b) => a.t - b.t)
+    // Server kills and RPCs have separate clocks. Enrich only unambiguous
+    // matches for the same victim and compatible shooter, as in the packer.
+    const lethal = events.filter(e => e.kind === 'damage' && e.lethal && e.target)
+    for (const e of events) {
+      if (e.kind !== 'kill' || !e.target) continue
+      const hits = lethal.filter(hit => hit.target === e.target && Math.abs(hit.t - e.t) <= 100)
+      if (hits.length !== 1 || (hits[0].p && e.p && hits[0].p !== e.p)) {
+        this.diagnostics.unmatchedKillDamage++
+        continue
+      }
+      const { weapon, head, wallbang, at } = hits[0]
+      Object.assign(e, { weapon, head, wallbang, at })
+    }
     states.sort((a, b) => a.t - b.t)
     const levels = this.manifest.level_names_and_times
     const url = Array.isArray(levels) && record(levels[0]) ? str(levels[0].name) : undefined

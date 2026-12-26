@@ -81,6 +81,50 @@ test('streaming movement preserves corrected samples and last observations befor
   assert.equal(b.provenance.diagnostics.duplicateTimes, 1)
 })
 
+test('Valplay attaches only a unique lethal hit, and resolves the revived player and defuser', async () => {
+  const manifest = file('manifest.json', [{ duration_ms: 8000, players: [
+    { actor_net_guid: 3, character_net_guid: 30 }, { actor_net_guid: 4, character_net_guid: 40 },
+  ] }])
+  const movement = file('movement.ndjson', [30, 40].map(guid => ({ time_ms: 0, shooter_character_net_guid: guid,
+    position: { x: 3, y: 5, z: 0 }, yaw: 0, pitch: 0 })))
+  const rpc = (time_ms, function_name, payload) => ({ type: 'rpc_received', time_ms, actor_net_guid: 40, function_name, payload })
+  const hit = t => rpc(t, 'MulticastNotifyDamage_Point', { DamagerPlayerState: 3, DamageDealt: 100,
+    DamageKilledTarget: true, DamagedBone: 'Head', IsWallPenetration: false,
+    EquippableUsed: { NetGuid: 50 }, DamageImpactLocation: { x: 3, y: 1, z: 2 } })
+  const kill = time_ms => ({ type: 'server_timeline_event', event_group: 'characterDeath', time_ms, word0: 30, word1: 40 })
+  const events = file('events.ndjson', [
+    { type: 'actor_spawned', actor_net_guid: 50, time_ms: 0, replication_class_path: '/Equippables/AK/AK' },
+    hit(490), kill(510), rpc(2200, 'MulticastReceivePlayerResurrectEvent', { ResurrectedPlayer: 4 }),
+    hit(3100), hit(3120), kill(3125), rpc(7500, 'BombDefusedRPC', { DefusingCharacter: 30 }),
+    { type: 'server_timeline_event', time_ms: 7510, event_group: 'spikeDefused' },
+  ])
+  const b = await loadFiles([events, movement, manifest])
+  const [first, second] = b.events.filter(e => e.kind === 'kill')
+  assert.equal(first.weapon, 'Vandal')
+  assert.deepEqual(first.at, [3, 1, 2])
+  assert.equal(first.head, true)
+  assert.equal(first.wallbang, false)
+  assert.equal(second.weapon, undefined)
+  assert.equal(b.provenance.diagnostics.unmatchedKillDamage, 1)
+  assert.equal(b.events.find(e => e.kind === 'revive').p, 2)
+  assert.equal(b.events.find(e => e.kind === 'defuse').p, 1)
+})
+
+test('contradictory team or pawn claims are counted and never attributed to the last writer', async () => {
+  const manifest = file('manifest.json', [{ players: [
+    { actor_net_guid: 3, character_net_guids: [30, 31] }, { actor_net_guid: 4, character_net_guid: 31 },
+  ] }])
+  const movement = file('movement.ndjson', [30, 31].map(guid => ({ time_ms: 0, shooter_character_net_guid: guid,
+    position: { x: 3, y: 5, z: 0 }, yaw: 0, pitch: 0 })))
+  const events = file('events.ndjson', [0, 1, 0].map((code, time_ms) => ({ type: 'export_group_received',
+    actor_net_guid: 3, time_ms, export_group_path: '/Script/ShooterGame.BombTeamComponent', payload: { 241: code } })))
+  const b = await loadFiles([events, movement, manifest])
+  assert.equal(b.players.length, 1)
+  assert.equal(b.players[0].team, null)
+  assert.equal(b.provenance.diagnostics.conflictingTeam, 1)
+  assert.equal(b.provenance.diagnostics.ambiguousPawns, 1)
+})
+
 test('browser projections suppress contradictory site evidence and duplicate ultimate markers', async () => {
   const prop = (time_ms, payload) => ({ time_ms, type: 'export_group_received', actor_net_guid: 8, payload })
   const events = file('events.ndjson', [
