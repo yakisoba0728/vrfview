@@ -173,3 +173,28 @@ test('art decodes once per URL, updates a paused board, and refreshes expired me
   assert.equal(retained.length, 1)
   assert.ok(retained[0].endsWith('.png'))
 })
+
+test('manual map alignment works in memory when storage is unavailable and leaves calibrated maps alone', () => {
+  const art = new Art('ko')
+  const transform = calibration(map)
+  const image = {}
+  art.map = { transform, image, opacity: 0.88 }
+  assert.equal(art.align(), false)
+  assert.equal(art.map.transform, transform)
+
+  // An inaccessible local storage provider must not prevent a session-only fit.
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Unavailable') } })
+  try {
+    art.map = undefined
+    art.adjustable = { image, key: 'test-key' }
+    assert.equal(art.align(transform), false)
+    assert.equal(art.map.image, image)
+    assert.equal(art.map.transform, transform)
+    assert.equal(art.align(), false)
+    assert.equal(art.map, undefined)
+  } finally {
+    if (prior) Object.defineProperty(globalThis, 'localStorage', prior)
+    else delete globalThis.localStorage
+  }
+})

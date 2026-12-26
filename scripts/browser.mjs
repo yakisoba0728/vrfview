@@ -52,7 +52,10 @@ try {
       const entries = {
         '/v1/maps': [{ displayName: ko ? '시험 지도' : 'Test grid', mapUrl: '/Game/Maps/Test/Test', displayIcon: media + '/maps/test/displayicon.png',
           callouts: [{ regionName: ko ? '지점' : 'Site', superRegionName: 'A', location: { x: 1400, y: 1800 } }],
-          xMultiplier: 0.00006, yMultiplier: -0.00006, xScalarToAdd: 0.5, yScalarToAdd: 0.5 }],
+          xMultiplier: 0.00006, yMultiplier: -0.00006, xScalarToAdd: 0.5, yScalarToAdd: 0.5 },
+          { displayName: ko ? '연습장' : 'Practice', mapUrl: '/Game/Maps/Practice/Practice',
+            displayIcon: media + '/maps/practice/displayicon.png',
+            xMultiplier: 0, yMultiplier: 0, xScalarToAdd: 0, yScalarToAdd: 0 }],
         '/v1/agents': [{ displayName: ko ? '제트' : 'Jett', developerName: 'Wushu', displayIcon: media + '/agents/test/displayicon.png',
           role: { displayName: ko ? '타격대' : 'Duelist', displayIcon: media + '/agents/roles/test/displayicon.png' },
           abilities: [{ slot: 'Ultimate', displayName: ko ? '칼날 폭풍' : 'Blade Storm',
@@ -376,6 +379,37 @@ try {
   await click('#assets')
   await offline(false)
   await check('navigator.onLine===true')
+  await click('#close')
+  // For example, Team Deathmatch maps provide a minimap PNG but zero scale.
+  // Require manual alignment and persist only the six coordinates, across locales.
+  const practice = join(work, 'practice.vrfview.json.gz')
+  writeFileSync(practice, gzipSync(JSON.stringify({ ...sample, map: { name: 'Practice', url: '/Game/Maps/Practice/Practice' } })))
+  await file('#file', [practice])
+  await check('document.getElementById("map-name").textContent==="Practice"')
+  await click('.dock [data-panel="map"]')
+  await click('#assets')
+  await check('!document.getElementById("game-alignment").hidden && document.getElementById("asset-state").dataset.state==="ready"')
+  assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
+  await click('#align-game')
+  for (const selector of ['#board', '#cal-image']) {
+    const q = await rect(selector)
+    await clickAt(q.left + 0.32 * q.width, q.top + 0.31 * q.height)
+    await clickAt(q.left + 0.76 * q.width, q.top + 0.63 * q.height)
+  }
+  await check('document.getElementById("map-mode").textContent==="Game minimap"')
+  const fit = 'localStorage.getItem("vrfview:alignment:https://media.valorant-api.com/maps/practice/displayicon.png")'
+  const matrix = JSON.parse(await js(fit))
+  assert.ok(matrix.length === 6 && matrix.every(Number.isFinite))
+  await click('#language')
+  await check('document.getElementById("map-mode").textContent==="게임 미니맵" && !document.getElementById("reset-game").hidden')
+  assert.equal(await js('document.getElementById("align-game").textContent'), '게임 미니맵 맞추기')
+  await click('#reset-game')
+  assert.equal(await js(fit), null)
+  await click('#align-game')
+  await click('#language')
+  await check('document.getElementById("asset-state").dataset.state==="ready" && document.getElementById("calibration").hidden')
+  assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
+  await click('#assets')
   await click('#close')
   const local = join(work, 'packed.vrfview.json.gz')
   writeFileSync(local, packed)

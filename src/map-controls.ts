@@ -19,7 +19,7 @@ export class MapControls {
   private layer?: LocalMap
   private anchors: Point[] = []
   private clicks: Point[] = []
-  private active = false
+  private active?: HTMLImageElement
   private priorImage = true
   private priorMarkers = true
   private generation = 0
@@ -73,7 +73,13 @@ export class MapControls {
       const data = JSON.stringify({ affine: this.board.custom.transform }, null, 2)
       download(new Blob([data], { type: 'application/json' }), 'map-calibration.json')
     }
-    button('start-cal').onclick = () => this.begin()
+    button('start-cal').onclick = () => this.begin(this.layer?.image)
+    button('align-game').onclick = () => this.begin(board.art.adjustable?.image)
+    button('reset-game').onclick = () => {
+      if (!board.art.align()) this.callbacks.message('alignmentStorage')
+      this.artworkChanged()
+      this.refresh()
+    }
     button('cancel-cal').onclick = () => this.cancel()
     el('cal-image').onclick = (e) => this.clickImage(e)
     this.sync()
@@ -109,9 +115,18 @@ export class MapControls {
   }
   private refresh() { this.board.invalidate(); this.callbacks.refresh() }
 
+  artworkChanged() {
+    const { adjustable, map } = this.board.art
+    // Switching languages or sources can replace the image being aligned.
+    if (this.active && this.active !== (this.layer?.image ?? adjustable?.image)) this.cancel()
+    el('game-alignment').hidden = !!this.layer || !adjustable
+    el('reset-game').hidden = !map
+  }
+
   private sync(persist = false) {
     const layer = this.layer
     el('local-tools').hidden = !layer
+    this.artworkChanged()
     if (layer) {
       const { image, opacity, orientation } = layer
       this.board.custom = { image, opacity, transform: orientImage(layer.transform, orientation, image.naturalWidth, image.naturalHeight) }
@@ -156,10 +171,10 @@ export class MapControls {
     this.callbacks.message('aligned')
   }
 
-  get calibrating() { return this.active }
-  private begin() {
-    if (this.active || !this.layer) return
-    this.active = true
+  get calibrating() { return !!this.active }
+  private begin(image?: HTMLImageElement) {
+    if (this.active || !image) return
+    this.active = image
     this.callbacks.begin()
     this.board.follow = undefined
     this.board.camera.reset()
@@ -168,7 +183,7 @@ export class MapControls {
     this.board.layers.image = false
     this.board.layers.markers = true
     this.anchors = []; this.clicks = []
-    const choice = select('anchors').value
+    const choice = this.layer ? select('anchors').value : 'manual'
     if (choice !== 'manual') this.anchors = choice.split(',').map(i => this.board.terrain.markers[Number(i)].point)
     el('calibration').hidden = false
     this.instructions()
@@ -177,7 +192,7 @@ export class MapControls {
 
   cancel(reopen = true) {
     if (!this.active) return
-    this.active = false
+    this.active = undefined
     this.board.layers.image = this.priorImage
     this.board.layers.markers = this.priorMarkers
     el('calibration').hidden = true
@@ -189,7 +204,7 @@ export class MapControls {
     const onImage = this.anchors.length === 2
     el('cal-image').hidden = !onImage
     const choice = select('anchors')
-    const names = choice.value === 'manual' ? [] : choice.selectedOptions[0].text.split(' → ')
+    const names = !this.layer || choice.value === 'manual' ? [] : choice.selectedOptions[0].text.split(' → ')
     const caption = onImage ? t('imagePoint', names[this.clicks.length] ?? t('point', this.clicks.length + 1)) :
       t('boardPoint', this.anchors.length + 1)
     el('cal-caption').textContent = caption
@@ -204,7 +219,7 @@ export class MapControls {
   }
 
   private fit() {
-    const canvas = el<HTMLCanvasElement>('cal-image'), image = this.layer!.image
+    const canvas = el<HTMLCanvasElement>('cal-image'), image = this.active!
     const w = canvas.clientWidth, h = canvas.clientHeight
     const s = Math.max(0.0001, Math.min((w - 20) / image.naturalWidth, (h - 70) / image.naturalHeight))
     const width = image.naturalWidth * s, height = image.naturalHeight * s
@@ -220,7 +235,7 @@ export class MapControls {
     const ctx = canvas.getContext('2d')!
     ctx.scale(devicePixelRatio, devicePixelRatio)
     ctx.fillStyle = '#0b1118'; ctx.fillRect(0, 0, w, h)
-    ctx.drawImage(this.layer!.image, x, y, width, height)
+    ctx.drawImage(this.active, x, y, width, height)
     ctx.strokeStyle = '#46576a'
     ctx.strokeRect(x, y, width, height)
     for (const [u, v] of this.clicks) this.pin(ctx, x + u * s, y + v * s)
@@ -242,19 +257,26 @@ export class MapControls {
   }
 
   private clickImage(e: MouseEvent) {
-    if (!this.layer || !this.active) return
+    if (!this.active) return
     const { x, y, s, width, height } = this.fit()
     if (e.offsetX < x || e.offsetX > x + width || e.offsetY < y || e.offsetY > y + height) return
     this.clicks.push([(e.offsetX - x) / s, (e.offsetY - y) / s])
     if (this.clicks.length < 2) { this.instructions(); return }
     try {
-      const { image } = this.layer
-      this.layer.transform = twoPoint(this.anchors[0], this.anchors[1], this.clicks[0], this.clicks[1],
-        image.naturalWidth, image.naturalHeight, determinant(this.board.custom!.transform) < 0)
-      this.layer.orientation = neutral()
+      const mirrored = !!this.board.custom && determinant(this.board.custom.transform) < 0
+      const transform = twoPoint(this.anchors[0], this.anchors[1], this.clicks[0], this.clicks[1],
+        this.active.naturalWidth, this.active.naturalHeight, mirrored)
       this.priorImage = true
-      this.sync(true)
-      this.callbacks.message('alignedSaved')
+      if (this.layer) {
+        this.layer.transform = transform
+        this.layer.orientation = neutral()
+        this.sync(true)
+        this.callbacks.message('alignedSaved')
+      } else {
+        this.callbacks.message(this.board.art.align(transform) ? 'alignedSaved' : 'alignmentStorage')
+        this.artworkChanged()
+        this.board.invalidate()
+      }
     } catch { this.callbacks.message('pointError') }
     this.cancel()
   }

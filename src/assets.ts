@@ -171,6 +171,8 @@ export type Skill = { name: string, slot: AbilitySlot, image?: HTMLImageElement 
 /** Each replay and language has its own generation. Decode each requested image once. */
 export class Art {
   map?: ImageLayer
+  // Some Team Deathmatch icons have no usable coordinate multipliers.
+  adjustable?: { image: HTMLImageElement, key: string }
   mapName?: string
   callouts: Callout[] = []
   names = new Map<string, string>()
@@ -213,6 +215,18 @@ export class Art {
     return slot && this.abilities.get(agent)?.get(slot)
   }
 
+  /** Keep only the user-selected transform. The game image retains its normal cache lifetime. */
+  align(transform?: Matrix) {
+    if (!this.adjustable) return false
+    const { image, key } = this.adjustable
+    this.map = transform && { image, transform, opacity: 0.88 }
+    try {
+      if (transform) localStorage.setItem(key, JSON.stringify(transform))
+      else localStorage.removeItem(key)
+      return true
+    } catch { return false }
+  }
+
   private async image(url: string) {
     const signal = this.controller.signal
     const image = await request(url, signal, async response => decodeImage(await response.blob()))
@@ -245,8 +259,19 @@ export class Art {
       this.mapName = entry.displayName
       this.callouts = entry.callouts ?? []
       update()
-      const transform = calibration(entry)
-      await load(entry.displayIcon, image => { this.map = { transform, image, opacity: 0.88 } })
+      const url = entry.displayIcon
+      if (!url) return
+      await load(url, image => {
+        let transform: Matrix
+        try { transform = calibration(entry) }
+        catch {
+          const key = 'vrfview:alignment:' + url
+          this.adjustable = { image, key }
+          try { transform = calibration({ affine: JSON.parse(localStorage.getItem(key) ?? 'null') }) }
+          catch { return } // Wait for two known points instead of guessing a scale.
+        }
+        this.map = { transform, image, opacity: 0.88 }
+      })
     }
     const equipment = new Set<string>(), agents = new Set<string>()
     for (const p of bundle.players) if (p.agent) agents.add(p.agent)

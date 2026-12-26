@@ -191,6 +191,7 @@ function loadAssets(defer = false) {
     if (board.art !== art) return
     el('asset-state').textContent = tr(art.status)
     el('asset-state').dataset.state = art.status
+    maps.artworkChanged()
     if (dialog.open || (art.status !== 'loading' && el('legend').childElementCount)) guide(art)
     hud.invalidate()
     board.invalidate()

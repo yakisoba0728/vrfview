@@ -103,7 +103,11 @@ python "$VRFKIT/tools/export_jsonl.py" --export "$WORK/export" \
 
 Playback supports 0.25×, 0.5×, 1×, 2×, 4× and 8×. The repeat button loops the current round. Scroll over the board to zoom around the pointer. Drag to pan. The scale bar is metric.
 
-## Calibrate a local map
+## Calibrate a map
+
+Most game maps align automatically. Some Team Deathmatch maps have a minimap image with no usable coordinates. Choose **More → Align game minimap** and click two matching points on the estimated layout and on the downloaded image, in the same order. **Reset alignment** removes the fit. Only the six transformation coefficients persist in local storage. The image follows the same 24-hour cache policy as other game art.
+
+### Bring your own image
 
 1. Drop a PNG, SVG or WebP onto the viewer, or choose **More → Custom map image → Open PNG, SVG or WebP**. The local image overrides any fetched minimap. Use images you have permission to use.
 2. Set opacity, rotate or mirror the image if needed. Board orientation controls turn or flip **all** world layers together.
