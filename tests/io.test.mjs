@@ -71,6 +71,16 @@ test('Parquet JSONL envelope, row count, parked actors and partial coverage', as
   await assert.rejects(() => loadFiles([file('unsupported.jsonl', [{ ...header, version: 2 }])]), /schema/)
 })
 
+test('streaming movement preserves corrected samples and last observations before gaps and at EOF', async () => {
+  const movement = [1, 4, 12, 12, 1590, 1591, 1594, 1601, 1612, 1614].map((time_ms, x) =>
+    ({ time_ms, shooter_character_net_guid: 2, position: { x, y: 5, z: 0 }, yaw: 0, pitch: 0 }))
+  const b = await loadFiles([file('movement.ndjson', movement)])
+  const samples = b.tracks[0].samples
+  assert.deepEqual(samples.filter((_, i) => i % 6 === 0), [1, 12, 1590, 1614])
+  assert.deepEqual(samples.filter((_, i) => i % 6 === 1), [0, 3, 4, 9])
+  assert.equal(b.provenance.diagnostics.duplicateTimes, 1)
+})
+
 test('browser projections suppress contradictory site evidence and duplicate ultimate markers', async () => {
   const prop = (time_ms, payload) => ({ time_ms, type: 'export_group_received', actor_net_guid: 8, payload })
   const events = file('events.ndjson', [

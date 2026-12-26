@@ -119,7 +119,7 @@ class Projection {
   private siteReports: { t: number, site?: string }[] = []
   private ultimate = new Map<number, boolean>()
   private diagnostics = {
-    skippedMovement: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
+    skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, ultimateMarkers: 0,
   }
   private end = 0
@@ -152,9 +152,18 @@ class Projection {
     let samples = this.samples.get(guid)
     if (!samples) { samples = []; this.samples.set(guid, samples) }
     const last = samples.length - STRIDE
-    // Keep the first observed time of each 12 Hz bin and any same-timestamp correction.
-    if (last >= 0 && samples[last] === t) samples.length = last
-    else if (last >= 0 && Math.floor(samples[last] * 0.012) === Math.floor(t * 0.012)) return
+    // Keep the first sample per 12 Hz bin and a provisional tail. Only throw
+    // away the tail once the next observation rules out a gap or track end.
+    if (last >= 0 && samples[last] === t) {
+      samples.length = last
+      this.diagnostics.duplicateTimes++
+    } else if (last >= 0 && t < samples[last]) {
+      this.diagnostics.skippedMovement++
+      return
+    } else if (last >= STRIDE && t - samples[last] <= 1000 &&
+      Math.floor(samples[last] * 12 / 1000) === Math.floor(samples[last - STRIDE] * 12 / 1000)) {
+      samples.length = last
+    }
     samples.push(t, x, y, z, r.yaw, r.pitch)
     this.end = Math.max(t, this.end)
   }
