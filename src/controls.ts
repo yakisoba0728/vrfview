@@ -17,6 +17,7 @@ const groups = {
 
 const keys: [MessageKey, string[]][] = [
   ['shortcutPlay', ['Space']], ['shortcutStep', ['[', ']']], ['shortcutJump', ['J', 'L']],
+  ['firstHit', ['F']], ['jumpPlant', ['P']], ['nextKill', ['K']], ['leadIn', ['B']], ['nextMarker', [',', '.']],
   ['shortcutRound', ['←', '→']], ['shortcutFollow', ['1–9', '0']], ['shortcutReset', ['R']],
   ['shortcutHeat', ['H']], ['shortcutUndo', ['Ctrl / ⌘', 'Z']], ['shortcutClose', ['Esc']], ['shortcutHelp', ['?']],
 ]
@@ -28,7 +29,8 @@ export function guide(art: Art) {
     sample('rings', 'legendTeams'), sample('cone', 'legendCone'),
     sample('smoke', 'legendSmoke', image(smoke?.image, 'skill', smoke?.name ?? '')),
     sample('timer', 'legendSpike', image(art.spike, 'spike', t('objective')) || 'S'),
-    sample('kill-line', 'legendKill', '×'), sample('tracer', 'legendCombat'), sample('stats', 'legendStats', 'K/D/A'),
+    sample('kill-line', 'legendKill', '×'), sample('stats', 'legendBadges', '1vX'),
+    sample('stats', 'legendBuy', t('full')), sample('tracer', 'legendCombat'), sample('stats', 'legendStats', 'K/D/A'),
   ].join('')
 }
 

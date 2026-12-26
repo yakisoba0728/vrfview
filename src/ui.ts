@@ -18,7 +18,7 @@ export function setText(id: string, value: string) {
   if (node.textContent !== value) node.textContent = value
 }
 
-export function image(icon: HTMLImageElement | undefined, kind: string, title: string) {
+export function image(icon: HTMLImageElement | undefined, kind: string, label: string, title = label) {
   if (!icon) return ''
-  return `<img class="${kind}-image" src="${escapeHTML(icon.src)}" alt="${escapeHTML(title)}" title="${escapeHTML(title)}" draggable="false">`
+  return `<img class="${kind}-image" src="${escapeHTML(icon.src)}" alt="${escapeHTML(label)}" title="${escapeHTML(title)}" draggable="false">`
 }

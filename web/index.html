@@ -14,7 +14,7 @@
   <header class="match">
     <div class="identity">
       <h1>vrf<span>view</span></h1>
-      <div class="match-name"><strong id="map-name"></strong><span id="source"></span></div>
+      <div class="match-name"><span id="map-preview"></span><strong id="map-name"></strong><span id="source"></span></div>
     </div>
     <div class="scoreboard" role="group" data-label="scoreboard">
       <div class="score attack"><span data-i18n="attack"></span><b id="attack-score">–</b></div>
@@ -37,8 +37,13 @@
     <button id="next" data-title="next"><i data-icon="right"></i></button>
   </nav>
   <main id="workspace">
+    <div id="compact">
+      <div class="compact-score"><b class="attack" id="compact-attack"></b><span id="compact-spike"></span><b class="defend" id="compact-defend"></b></div>
+      <div id="compact-feed"></div>
+    </div>
     <section class="team attack" aria-labelledby="attack-title">
       <div class="team-title"><h2 id="attack-title"></h2><span id="attack-alive"></span></div>
+      <div id="attack-buy" class="team-buy" hidden></div>
       <div class="players" id="attack-players"></div>
       <div class="team-bottom spike-card">
         <h3 class="section-label" data-i18n="objective"></h3>
@@ -57,6 +62,9 @@
         <button id="reset" data-title="reset"><i data-icon="reset"></i></button>
         <button id="zoom-in" data-title="zoomIn"><i data-icon="plus"></i></button>
       </div>
+      <div id="spotlight" role="status" hidden></div>
+      <div id="player-choices" class="floating" role="group" data-label="selectPlayer" hidden></div>
+      <output id="board-tip" role="tooltip" hidden></output>
       <button id="following" data-title="unfollow" hidden></button>
       <div id="scale"><span></span><b></b></div>
       <output id="coordinates" hidden></output>
@@ -68,6 +76,7 @@
     </section>
     <section class="team defend" aria-labelledby="defend-title">
       <div class="team-title"><h2 id="defend-title"></h2><span id="defend-alive"></span></div>
+      <div id="defend-buy" class="team-buy" hidden></div>
       <div class="players" id="defend-players"></div>
       <div class="team-bottom">
         <button id="all-kills" class="section-label" data-title="feedHint">
@@ -85,14 +94,22 @@
       <select id="speeds" data-title="speed" data-label="speed"></select>
       <button id="loop" data-title="loop" aria-pressed="false"><i data-icon="repeat"></i></button>
     </div>
-    <div class="track-wrap">
-      <time id="elapsed"></time>
-      <div id="scrubber">
-        <canvas id="timeline" aria-hidden="true"></canvas>
-        <input type="range" id="seek" step="1" data-label="seek">
-        <output id="tip" hidden></output>
+    <div class="timeline-stack">
+      <div class="track-wrap">
+        <time id="elapsed"></time>
+        <div id="scrubber">
+          <canvas id="timeline" aria-hidden="true"></canvas>
+          <input type="range" id="seek" step="1" data-label="seek">
+          <output id="tip" role="tooltip" hidden></output>
+        </div>
+        <time id="total"></time>
       </div>
-      <time id="total"></time>
+      <div id="jump-controls" role="group" data-label="quickJumps">
+        <button id="first-hit" data-title="firstHitHint" aria-keyshortcuts="F"><span data-i18n="firstHit"></span><kbd>F</kbd></button>
+        <button id="plant" data-title="jumpPlantHint" aria-keyshortcuts="P"><span data-i18n="jumpPlant"></span><kbd>P</kbd></button>
+        <button id="next-kill" data-title="nextKillHint" aria-keyshortcuts="K"><span data-i18n="nextKill"></span><kbd>K</kbd></button>
+        <button id="lead-in" data-title="leadInHint" aria-keyshortcuts="B"><span data-i18n="leadIn"></span><kbd>B</kbd></button>
+      </div>
     </div>
     <nav class="dock" data-label="panel">
       <button id="draw" data-title="drawHint" aria-expanded="false" aria-controls="tools"><i data-icon="pen"></i><span data-i18n="draw"></span></button>
@@ -108,7 +125,11 @@
   <aside id="inspector" aria-labelledby="panel-title" hidden>
     <div class="panel-head"><h2 id="panel-title"></h2><button id="close" data-title="close"><i data-icon="close"></i></button></div>
     <section class="panel" id="events-panel" hidden>
-      <div class="line"><label for="event-round" data-i18n="eventRound"></label><select id="event-round"></select></div>
+      <div class="line event-options">
+        <select id="event-round" data-label="eventRound"></select>
+        <select id="event-player" data-label="eventPlayer"></select>
+        <button id="current-event" data-title="currentEventHint" data-i18n="currentEvent"></button>
+      </div>
       <div class="filters" id="filters">
         <button data-filter="all" data-i18n="key"></button>
         <button data-filter="kill" data-i18n="kills"></button>
@@ -135,6 +156,16 @@
     </section>
     <section class="panel" id="layers-panel" hidden>
       <div class="line"><span data-i18n="displayHint"></span><button id="defaults" data-title="defaultHint" data-i18n="defaults"></button></div>
+      <div class="presets">
+        <button id="watch" data-title="spectatorHint" data-i18n="spectator"></button>
+        <button id="analyze" data-title="analystHint" data-i18n="analyst"></button>
+      </div>
+      <label class="line"><span><span data-i18n="skipBuy"></span><small data-i18n="skipBuyHint"></small></span>
+        <input type="checkbox" id="skip-buy">
+      </label>
+      <label class="line"><span><span data-i18n="hideResults"></span><small data-i18n="hideResultsHint"></small></span>
+        <input type="checkbox" id="hide-results">
+      </label>
       <label class="line"><span><span data-i18n="trail"></span><small data-i18n="trailHint"></small></span>
         <select id="trail"><option value="0" data-i18n="none"></option><option value="3"></option><option value="8"></option><option value="99999" data-i18n="fullRound"></option></select>
       </label>
@@ -192,6 +223,8 @@
   <input id="image-file" type="file" accept="image/png,image/webp,image/svg+xml" hidden>
   <input id="cal-file" type="file" accept=".json" hidden>
   <div id="drop" hidden><div data-i18n="dropFiles"></div></div>
+  <div id="round-tip" role="tooltip" hidden></div>
+  <div role="status" id="round-banner" hidden></div>
   <div role="status" id="toast" hidden></div>
   <dialog id="shortcuts" aria-labelledby="guide-title">
     <div class="panel-head"><h2 id="guide-title" data-i18n="guide"></h2><button id="dismiss" data-title="close"><i data-icon="close"></i></button></div>

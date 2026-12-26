@@ -91,6 +91,7 @@ test('range checks cover event geometry, nested diagnostics and extreme camera s
 test('extra roster members cannot override observed state and event-derived counters', () => {
   const player = { ...data.players[0], hp: 7, armorType: 'extra', weapon: 'extra', kills: 4 }
   const replay = new Replay(validate({ ...data, players: [player], tracks: [data.tracks[0]],
+    rounds: data.rounds.map(({ loadouts, ...r }) => r),
     events: [], states: [{ p: player.id, t: 0, hp: 99, armorType: 'Light' }] }))
   const p = replay.frame(1).players[0]
   assert.equal(p.hp, 99)

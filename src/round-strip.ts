@@ -1,0 +1,121 @@
+import type { Board } from './board.js'
+import type { AssetRecord } from './catalog.js'
+import { join, roundCaption } from './descriptions.js'
+import { matchEconomy } from './economy.js'
+import type { Economy, TeamBuy } from './economy.js'
+import { clamp } from './geometry.js'
+import { number, t } from './i18n.js'
+import { side } from './model.js'
+import type { Team } from './model.js'
+import { timeText } from './playback.js'
+import type { Frame } from './playback.js'
+import { button, el, escapeHTML as esc, image } from './ui.js'
+
+export class RoundStrip {
+  private weapons?: AssetRecord[]
+  private gear?: AssetRecord[]
+  private prices: Economy[] = []
+  private last = ''
+  private nodes: HTMLButtonElement[] = []
+
+  constructor(private board: Board) {}
+
+  build() {
+    const { data, rounds } = this.board.replay
+    const strip = el('strip')
+    strip.replaceChildren()
+    this.nodes = data.rounds.map((round, i) => {
+      const { divider } = rounds[i]
+      if (divider) {
+        const line = document.createElement('span')
+        line.className = divider === 'switch' ? 'break' : 'overtime'
+        line.title = t(divider)
+        if (divider !== 'switch') line.textContent = t(divider === 'halftime' ? 'halfLabel' : 'overtime')
+        strip.append(line)
+      }
+      const node = document.createElement('button')
+      node.dataset.round = String(i)
+      node.textContent = String(round.number)
+      node.onpointerenter = () => this.preview(node)
+      node.onfocus = () => { if (node.matches(':focus-visible')) this.preview(node) }
+      node.onpointerleave = node.onblur = () => { el('round-tip').hidden = true }
+      strip.append(node)
+      return node
+    })
+    strip.onscroll = () => { el('round-tip').hidden = true }
+    el('round-tip').hidden = true
+    this.invalidate()
+  }
+
+  private preview(node: HTMLElement) {
+    const tip = el('round-tip'), rect = node.getBoundingClientRect()
+    tip.hidden = false
+    tip.textContent = node.getAttribute('aria-label') ?? ''
+    tip.style.top = rect.bottom + 6 + 'px'
+    tip.style.left = clamp(rect.x + rect.width / 2 - tip.offsetWidth / 2, 6, innerWidth - tip.offsetWidth - 6) + 'px'
+  }
+
+  reveal() {
+    const strip = el('strip'), current = strip.querySelector<HTMLElement>('.current')
+    if (!current || strip.scrollWidth <= strip.clientWidth) return
+    const r = current.getBoundingClientRect(), rail = strip.getBoundingClientRect()
+    if (r.left < rail.left || r.right > rail.right) strip.scrollLeft += r.left + (r.width - rail.width) / 2 - rail.left
+  }
+
+  private summary(i: number) {
+    const { replay, info } = this.board, r = replay.data.rounds[i]
+    const { score } = replay.rounds[i]
+    const value = (team: Team) => {
+      const price = this.prices[i][team]
+      const role = side(team, r)
+      return t(role === 'unknown' ? team : role) + ' ' + (price ? join(price.buy && t(price.buy), number(price.total)) : '—')
+    }
+    const clutches = replay.analysis[i].clutches.map(c => join(info.name(c.p), t('clutch', c.against),
+      c.won === undefined ? undefined : t(c.won ? 'won' : 'lost')))
+    const economy = this.prices[i].Red || this.prices[i].Blue ? [value('Red'), value('Blue')].join('  /  ') : ''
+    return [roundCaption(r), join(t('scoreAfter', score.Red, score.Blue), t('killCount', replay.kills[i].length),
+      t('roundLength', timeText(r.end - r.start))), economy, ...clutches].filter(Boolean).join('\n')
+  }
+
+  private budget(id: string, item: TeamBuy | undefined, show: boolean) {
+    const node = el(id), { art } = this.board
+    node.hidden = !show
+    if (!show) { node.replaceChildren(); return }
+    node.title = item ? join(t(item.basis === 'inventory' ? 'inventoryHelp' : 'equippedHelp'), t('buyHelp')) : t('unavailable')
+    const icon = image(art.credits, 'credit', art.creditsName ?? t('credits'))
+    node.innerHTML = `<span>${t(item?.basis === 'equipped' ? 'equipped' : 'loadout')}</span>
+      <strong>${icon}${item ? number(item.total) : '—'}</strong>
+      <b title="${esc(t('buyType'))}">${item?.buy ? t(item.buy) : '—'}</b>`
+  }
+
+  invalidate() { this.last = '' }
+
+  update(frame: Frame) {
+    const { replay, art, hideResults } = this.board, { index, round } = frame
+    const key = [index, hideResults, hideResults && frame.phase === 'POST-ROUND'].join()
+    if (this.last === key) return
+    this.last = key
+    if (this.weapons !== art.weaponCatalog || this.gear !== art.gearCatalog) {
+      this.weapons = art.weaponCatalog
+      this.gear = art.gearCatalog
+      this.prices = matchEconomy(replay.data, this.weapons, this.gear)
+    }
+    for (const [i, node] of this.nodes.entries()) {
+      const r = replay.data.rounds[i], current = i === index
+      const hidden = hideResults && (i > index || current && frame.phase !== 'POST-ROUND')
+      const caption = hidden ? t('round', r.number) : this.summary(i)
+      node.className = 'round ' + (hidden ? 'unknown' : side(r.winner, r)) + (current ? ' current' : '')
+      node.dataset.winner = hidden ? '' : r.winner ?? ''
+      node.setAttribute('aria-label', caption)
+      node.title = join(caption, t('jumpRound'))
+      node.setAttribute('aria-current', String(current))
+    }
+    const data = this.prices[index]
+    const red = round.attack !== 'Blue', show = !!(data.Red || data.Blue)
+    this.budget('attack-buy', red ? data.Red : data.Blue, show)
+    this.budget('defend-buy', red ? data.Blue : data.Red, show)
+    button('previous').disabled = index === 0
+    button('next').disabled = index + 1 === this.nodes.length
+    this.reveal()
+  }
+}

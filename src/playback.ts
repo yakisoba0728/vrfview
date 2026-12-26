@@ -54,6 +54,7 @@ export class Replay {
   readonly killList: ReplayEvent[] = []
   readonly killIndex = new Map<ReplayEvent, number>()
   readonly plants: (ReplayEvent | undefined)[]
+  readonly firstHits: (ReplayEvent | undefined)[]
   readonly analysis: RoundAnalysis[]
   readonly rounds: RoundInfo[]
   private readonly spikes: SpikeMoment[][]
@@ -76,6 +77,7 @@ export class Replay {
     this.kills = rounds.map(() => [])
     this.effects = rounds.map(() => [])
     this.plants = rounds.map(() => undefined)
+    this.firstHits = rounds.map(() => undefined)
     this.rounds = roundInfo(rounds)
     const teams = new Map(players.map(p => [p.id, p.team]))
     const add = (id: number, event: ReplayEvent, key: 'death' | 'kill' | 'revive') => {
@@ -92,6 +94,9 @@ export class Replay {
       if (!inRound(rounds, i, e.t)) continue
       this.events[i].push(e)
       if (e.kind === 'plant') this.plants[i] ??= e
+      if (e.kind === 'damage' && !e.estimate && e.p && e.target && teams.get(e.p) && teams.get(e.target) &&
+          teams.get(e.p) !== teams.get(e.target) && (e.amount ?? 0) > 0 &&
+          e.t >= (rounds[i].live ?? rounds[i].start) && e.t <= (rounds[i].post ?? rounds[i].end)) this.firstHits[i] ??= e
       if (utility.has(e.kind) || e.kind === 'ultimate' || e.kind === 'ability') this.effects[i].push(e)
       if (e.kind === 'kill') {
         this.kills[i].push(e)

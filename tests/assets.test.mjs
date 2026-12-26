@@ -339,3 +339,14 @@ test('a dedicated item takes precedence and a disposed art generation releases p
   assert.equal(changes, atDisposal)
   assert.deepEqual(released.sort(), created.sort())
 })
+
+test('ambiguous range names need a unique map path, and only A/B/C site names receive priority', async () => {
+  const { isSite } = await import('../dist/catalog.js')
+  const originals = ['Range', 'RangeV2'].map(name => ({ displayName: '사격장', mapUrl: '/Game/Maps/' + name + '/' + name }))
+  assert.equal(findMap(originals, { name: 'The Range' }), undefined)
+  assert.equal(findMap(originals, { name: 'RangeV2' }), originals[1])
+  assert.equal(findMap(originals, { name: 'RangeV2', url: originals[0].mapUrl }), originals[0])
+  assert.ok(isSite({ superRegionName: 'A', regionName: '스파이크 지점' }))
+  assert.ok(isSite({ superRegionName: 'C', regionName: 'Site' }))
+  assert.equal(isSite({ superRegionName: 'Mid', regionName: 'Site' }), false)
+})

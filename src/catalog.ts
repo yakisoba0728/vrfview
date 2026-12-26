@@ -45,8 +45,11 @@ function matches(group: Group, name: string, ...alternates: (string | undefined)
 }
 
 export function findMap(catalog: AssetRecord[], map: Bundle['map']) {
-  return catalog.find(m => !!m.mapUrl && m.mapUrl.toLowerCase() === map.url?.toLowerCase()) ??
-    catalog.find(m => matches('maps', map.name, m.displayName, m.mapUrl?.split('/').at(-1)))
+  const unique = (rows: AssetRecord[]) => rows.length === 1 ? rows[0] : undefined
+  const path = (m: AssetRecord) => m.mapUrl?.split('/').at(-1)
+  return unique(catalog.filter(m => !!m.mapUrl && m.mapUrl.toLowerCase() === map.url?.toLowerCase())) ??
+    unique(catalog.filter(m => normalize(path(m)) === normalize(map.name))) ??
+    unique(catalog.filter(m => matches('maps', map.name, m.displayName, path(m))))
 }
 
 export function findAgent(catalog: AssetRecord[], name: string) {
@@ -88,6 +91,8 @@ function accent(row: Record<string, unknown>) {
   return rgb && '#' + rgb
 }
 
+export const isSite = (c: Callout) => /^[ABC]$/.test(c.superRegionName ?? '') &&
+  ['Site', '지점', '스파이크 지점'].includes(c.regionName)
 export const calloutName = (c: Callout) => [c.superRegionName, c.regionName].filter(Boolean).join(' ')
 
 /** Retain only used fields, including after reading an existing cache entry. */

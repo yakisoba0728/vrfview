@@ -1,5 +1,6 @@
 import { Art, calloutName } from './assets.js'
 import type { ImageLayer } from './assets.js'
+import { Descriptions } from './descriptions.js'
 import { Sketch } from './drawing.js'
 import { apply, boundsOf, Camera, clamp, distance, imageBounds, radians } from './geometry.js'
 import type { Matrix } from './geometry.js'
@@ -75,7 +76,11 @@ export class Board {
   layers = defaultLayers()
   heat: Heat = { mode: 'positions', who: 'all', all: false }
   trail = 0
+  readonly info: Descriptions
   follow?: number
+  selectedEvent?: ReplayEvent
+  spotlight?: ReplayEvent
+  hideResults = false
   art = new Art()
   custom?: ImageLayer
   private background = document.createElement('canvas')
@@ -94,6 +99,7 @@ export class Board {
   private fitted?: ImageLayer
 
   constructor(readonly canvas: HTMLCanvasElement, readonly replay: Replay) {
+    this.info = new Descriptions(this)
     const bounds = boundsOf(replay.data.tracks)
     this.camera = new Camera(bounds)
     this.terrain = new Terrain(replay, bounds)
