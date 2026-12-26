@@ -89,3 +89,34 @@ test('runtime catalog fetch is mocked, omits credentials and matches developer n
   assert.equal(mediaURL(path + '?q=1'), undefined)
   assert.equal(mediaURL('https://example.invalid/agents/test/displayicon.png'), undefined)
 })
+
+test('warm caches retain only the required catalog fields and still work offline', async t => {
+  const entries = new Map()
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'caches')
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'caches', original)
+    else delete globalThis.caches
+  })
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: {
+    open: async () => ({
+      match: async url => entries.get(url)?.clone(),
+      put: async (url, value) => entries.set(url, value),
+    }),
+  } })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [
+    { displayName: 'Example', skins: ['unused'], displayIcon: 'https://example.invalid/test.png' },
+  ] }))
+  const controller = new AbortController()
+  const get = () => catalog('weapons', controller.signal)
+  const first = await get()
+  assert.equal(first[0].displayIcon, undefined)
+  assert.equal(entries.size, 1)
+  const [[url, stored]] = entries
+  assert.doesNotMatch(await stored.clone().text(), /unused|invalid/)
+  fetch.mock.mockImplementation(async () => { throw new Error('Offline') })
+  assert.deepEqual(await get(), first)
+  assert.equal(fetch.mock.callCount(), 1)
+  entries.set(url, new Response(await stored.text(), { headers: { 'x-vrfview-cached-at': '0' } }))
+  assert.deepEqual(await get(), first)
+  assert.equal(fetch.mock.callCount(), 2)
+})

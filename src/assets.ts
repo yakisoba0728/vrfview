@@ -57,14 +57,19 @@ async function request(url: string, signal: AbortSignal): Promise<Response> {
   const cache = await globalThis.caches?.open(cacheName).catch(() => undefined)
   const hit = await cache?.match(url).catch(() => undefined)
   const isIcon = url.endsWith('.png')
-  const fetched = Date.parse(hit?.headers.get('date') ?? '')
+  // Cross-origin Date is often invisible. Stamp our own reduced catalog on this device.
+  const fetched = Number(hit?.headers.get('x-vrfview-cached-at'))
   if (hit && (isIcon || Date.now() - fetched < 86400000)) return hit
   try {
-    const result = await fetch(url, {
+    let result = await fetch(url, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
       credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
     })
     if (!result.ok) throw new Error('Imagery unavailable')
+    if (!isIcon) {
+      const data = trimCatalog(await result.json())
+      result = Response.json({ data }, { headers: { 'x-vrfview-cached-at': String(Date.now()) } })
+    }
     if (cache) void cache.put(url, result.clone()).catch(() => {})
     return result
   } catch (error) {
@@ -73,18 +78,26 @@ async function request(url: string, signal: AbortSignal): Promise<Response> {
   }
 }
 
+/** Never retain unrelated metadata such as skins, biographies or alternate art. */
+function trimCatalog(result: unknown) {
+  if (!record(result) || !Array.isArray(result.data)) throw new Error('Imagery catalog unavailable')
+  const string = (s: unknown) => typeof s === 'string' ? s : undefined
+  const metric = (x: unknown) => typeof x === 'number' && Number.isFinite(x) ? x : undefined
+  return result.data.flatMap((r: unknown) => {
+    if (!record(r) || typeof r.displayName !== 'string') return []
+    return [{
+      displayName: r.displayName, developerName: string(r.developerName), mapUrl: string(r.mapUrl),
+      displayIcon: mediaURL(string(r.displayIcon)), killStreamIcon: mediaURL(string(r.killStreamIcon)),
+      role: record(r.role) ? { displayName: string(r.role.displayName) } : undefined, assetPath: string(r.assetPath),
+      xMultiplier: metric(r.xMultiplier), yMultiplier: metric(r.yMultiplier),
+      xScalarToAdd: metric(r.xScalarToAdd), yScalarToAdd: metric(r.yScalarToAdd),
+    }]
+  })
+}
+
 export async function catalog(kind: keyof Catalog, signal: AbortSignal): Promise<AssetRecord[]> {
   const response = await request(BASE + paths[kind], signal)
-  const result: unknown = await response.json()
-  if (!record(result) || !Array.isArray(result.data)) return []
-  // Discard unrelated fields, especially the large weapon skin trees.
-  return result.data.filter(r => record(r) && typeof r.displayName === 'string')
-    .map(r => ({
-      displayName: r.displayName, developerName: r.developerName, mapUrl: r.mapUrl, displayIcon: r.displayIcon,
-      killStreamIcon: r.killStreamIcon, role: r.role, assetPath: r.assetPath,
-      xMultiplier: r.xMultiplier, yMultiplier: r.yMultiplier,
-      xScalarToAdd: r.xScalarToAdd, yScalarToAdd: r.yScalarToAdd,
-    }))
+  return trimCatalog(await response.json())
 }
 
 export async function decodeImage(blob: Blob) {
