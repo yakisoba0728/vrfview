@@ -288,3 +288,21 @@ test('calibration rejects unrepresentable world corners and degenerate extents b
     assert.throws(() => calibration({ affine }), /range/)
   }
 })
+
+test('a late fuse sample supplies remaining time only and a terminal observation ends the countdown', () => {
+  const events = [
+    { t: 21000, kind: 'plant', at: [30, 25, 0] },
+    { t: 24100, kind: 'fuse', seconds: 35.2 },
+    { t: 25100, kind: 'defusing', p: 8, end: 29500 },
+    { t: 29500, kind: 'defuse', p: 8 },
+  ]
+  const match = new Replay(validate({ ...data, events }))
+  assert.equal(match.frame(23500).clock, 2500)
+  assert.equal(match.frame(26000).clock, 33300)
+  assert.equal(match.frame(26000).spike.duration, undefined)
+  assert.equal(match.frame(29500).phase, 'POST-ROUND')
+  assert.equal(match.frame(29500).clock, data.rounds[0].end - 29500)
+  assert.equal(match.frame(29500).spike.status, 'defused')
+  assert.equal(match.frame(24000).spike.seconds, undefined)
+  assert.equal(match.frame(25100).spike.status, 'defusing')
+})

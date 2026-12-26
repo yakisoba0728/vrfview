@@ -23,7 +23,7 @@ export function timelineTarget(x: number, width: number, round: Round, events: R
     const after = upperBound(events, time)
     const next = events[after], prior = events[after - 1]
     const nearby = !next || prior && time - prior.t <= next.t - time ? prior : next
-    if (Math.abs(markerX(nearby.t, round, width) - x) <= 8) {
+    if (Math.abs(markerX(nearby.t, round, width) - x) <= 10) {
       // Stable input order breaks timestamp ties in both preview and click.
       const first = events[upperBound(events, nearby.t - 1)]
       return { time: first.t, event: first }
@@ -35,7 +35,7 @@ export function timelineTarget(x: number, width: number, round: Round, events: R
 export function frameClock(frame: Frame): { text: string, hint: MessageKey, remaining?: string } {
   const { phase, spike, clock } = frame
   if (phase === 'POST-PLANT') {
-    if (spike?.seconds === undefined) return { text: timeText(clock), hint: 'afterPlant' }
+    if (spike?.seconds === undefined) return { text: '+' + timeText(clock), hint: 'afterPlant' }
     const tenths = Math.ceil(Math.max(clock, 0) / 100)
     return { text: timeText(tenths * 100) + '.' + tenths % 10,
       hint: 'spikeCountdown', remaining: (tenths / 10).toFixed(1) }
@@ -44,7 +44,7 @@ export function frameClock(frame: Frame): { text: string, hint: MessageKey, rema
     return { text: timeText(Math.ceil(clock / 1000) * 1000),
       hint: phase === 'BUY' ? 'buyCountdown' : 'roundEndCountdown' }
   }
-  return { text: timeText(clock), hint: 'roundElapsed' }
+  return { text: '+' + timeText(clock), hint: phase === 'LIVE' ? 'liveElapsed' : 'roundElapsed' }
 }
 
 export class Timeline {
@@ -64,7 +64,13 @@ export class Timeline {
     return timelineTarget(clientX - rect.left, rect.width, frame.round, this.markers, snap)
   }
 
-  hide() { el('tip').hidden = true }
+  localize() { this.index = -1; this.hide() }
+
+  hide() {
+    const tip = el('tip')
+    tip.hidden = true
+    tip.replaceChildren()
+  }
 
   preview(clientX: number, frame: Frame, snap = true) {
     const { event, time } = this.target(clientX, frame, snap)
@@ -89,11 +95,23 @@ export class Timeline {
       input('seek').min = String(round.start)
       input('seek').max = String(round.end - Number(index < replay.data.rounds.length - 1))
       setText('total', timeText(round.end - round.start))
-      button('first-hit').disabled = !replay.firstHits[index]
-      button('plant').disabled = !replay.plants[index]
+      const first = replay.firstAction(index), fallback = first?.kind === 'kill'
+      const actions = [
+        ['live', round.live !== undefined && round.live < round.end, 'jumpLiveHint', 'noLive'],
+        ['first-hit', !!first, fallback ? 'firstKillHint' : 'firstHitHint', 'noHit'],
+        ['plant', !!replay.plants[index], 'jumpPlantHint', 'noPlant'],
+      ] as const
+      for (const [key, available, hint, missing] of actions) {
+        const node = button(key)
+        node.disabled = !available
+        node.title = t(available ? hint : missing)
+      }
+      const labels = button('first-hit').querySelectorAll('span')
+      labels[0].textContent = t(fallback ? 'firstKill' : 'firstHit')
+      labels[1].textContent = t(fallback ? 'firstKill' : 'hitShort')
     }
     button('lead-in').disabled = frame.t <= round.start
-    setText('elapsed', timeText(frame.t - round.start))
+    setText('elapsed', '+' + timeText(frame.t - round.start))
     input('seek').value = String(frame.t)
     input('seek').setAttribute('aria-valuetext', join(t('round', round.number), preciseTime(frame.t - round.start)))
     const canvas = this.timeline
@@ -128,10 +146,17 @@ export class Timeline {
     for (const e of this.markers) {
       const pos = x(e.t)
       ctx.save(); ctx.translate(pos, mid)
+      const highlight = this.board.follow && (e.p === this.board.follow || e.target === this.board.follow)
       if (e.kind === 'kill') {
-        ctx.fillStyle = palette[side(this.board.info.players.get(e.p ?? 0)?.team, r)]
-        ctx.fillRect(-1, -10, 2, 15)
-        ctx.beginPath(); ctx.arc(0, -10, 2.5, 0, Math.PI * 2); ctx.fill()
+        const team = side(this.board.info.players.get(e.p ?? 0)?.team, r)
+        ctx.fillStyle = palette[team]
+        const width = highlight ? 4 : 2
+        ctx.fillRect(-width / 2, -10, width, 15)
+        ctx.beginPath()
+        if (team === 'attack') {
+          ctx.moveTo(0, -14); ctx.lineTo(4, -8); ctx.lineTo(-4, -8)
+        } else ctx.arc(0, -10, highlight ? 4 : 3, 0, Math.PI * 2)
+        ctx.fill()
       } else if (e.kind === 'damage') {
         ctx.rotate(Math.PI / 4)
         ctx.fillStyle = '#ffcc8e'
@@ -141,7 +166,8 @@ export class Timeline {
         const icon = e.kind === 'ultimate' ? art.skill(e, this.board.info.players.get(e.p ?? 0)?.agent)?.image : art.spike
         ctx.fillStyle = e.kind === 'defuse' ? palette.defend : e.kind === 'ultimate' ? '#c1aeff' : '#ffda78'
         ctx.fillRect(-1, -5, 2, 13)
-        if (icon) ctx.drawImage(icon, -6, 6, 12, 12)
+        if (icon) ctx.drawImage(icon, -6, e.kind === 'ultimate' ? -18 : 6, 12, 12)
+        else ctx.fillRect(-3, 7, 6, 6)
       }
       ctx.restore()
     }

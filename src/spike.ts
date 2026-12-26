@@ -54,7 +54,7 @@ export function nextSpike(previous: Spike | undefined, e: ReplayEvent, point?: V
     progress: e.seconds ?? previous.progress, attemptStart: e.active === false ? undefined : e.t,
     attemptEnd: e.active === false ? undefined : e.end, defuser: e.active === false ? undefined : e.p,
   }
-  if (e.kind === 'fuse') return { ...previous, seconds: e.seconds, duration: previous.duration ?? e.seconds, fuseAt: e.t }
+  if (e.kind === 'fuse') return { ...previous, seconds: e.seconds, fuseAt: e.t }
   if (e.kind === 'progress') return { ...previous, progress: e.seconds, progressAt: e.t }
   return undefined
 }

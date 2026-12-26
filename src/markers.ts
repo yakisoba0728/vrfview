@@ -28,11 +28,12 @@ export function combat(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
       ctx.beginPath(); ctx.moveTo(...from); ctx.lineTo(x, y)
       ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke()
     }
-  } else if (e.kind === 'damage' && layers.damage) {
+  } else if (e.kind === 'damage' && (layers.damage || board.preset === 'watch' && board.follow !== undefined &&
+    (board.follow === e.p || board.follow === e.target))) {
     const hit = e.at ? project(m, e.at) : player(e.target)
     if (hit) {
-      const value = e.amount === undefined ? '×' : '−' + Math.round(e.amount)
-      const at: Point = [hit[0] + 22, hit[1] - 25 - elapsed * 0.06]
+      const value = e.amount === undefined ? '?' : '−' + Math.round(e.amount)
+      const at: Point = [hit[0] + 22, hit[1] - 25 - (board.reduceMotion ? 0 : elapsed * 0.06)]
       const q = board.labels.reserve(at, 42, 18) ? at : board.labels.site(at, 42, 18)
       ctx.globalAlpha = 1 - elapsed / 540
       if (q) text(ctx, value, ...q, 13, '#ffc379')
@@ -121,10 +122,12 @@ export function drawSpike(board: Board, frame: Frame, m: Matrix) {
     disc(ctx, at, 2.5, tint)
   }
   if (active) {
-    const pulse = (frame.t % 1200) / 1200
-    ctx.globalAlpha = 1 - pulse
-    ring(ctx, p, 20 + pulse * 24, 1, tint, 1.8)
-    ctx.globalAlpha = 1
+    if (!board.reduceMotion) {
+      const pulse = (frame.t % 1200) / 1200
+      ctx.globalAlpha = 1 - pulse
+      ring(ctx, p, 20 + pulse * 13, 1, tint, 1.8)
+      ctx.globalAlpha = 1
+    }
     disc(ctx, p, 16, '#1e1d18', '#302e2a', 4)
     if (s.duration && frame.phase === 'POST-PLANT') ring(ctx, p, 16, frame.clock / 1000 / s.duration, tint, 2.8)
     if (s.status === 'defusing' && s.attemptStart !== undefined && s.attemptEnd !== undefined &&

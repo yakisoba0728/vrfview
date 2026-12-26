@@ -1,6 +1,7 @@
 /** Build a multiscale occupancy field once, independently of the current camera. */
 import { apply, clamp, distance, inverse } from './geometry.js'
 import { t } from './i18n.js'
+import type { Labels } from './labels.js'
 import { foundryFloor } from './foundry.js'
 import type { Bounds, Camera, Matrix } from './geometry.js'
 import { side, STRIDE } from './model.js'
@@ -298,7 +299,7 @@ export class Terrain {
     ctx.stroke(rim)
   }
 
-  annotations(ctx: CanvasRenderingContext2D, matrix: Matrix, scale: number) {
+  annotations(ctx: CanvasRenderingContext2D, matrix: Matrix, scale: number, labels: Labels) {
     ctx.save()
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -317,15 +318,19 @@ export class Terrain {
         ctx.strokeStyle = '#f5c962ba'
         ctx.stroke()
         ctx.setLineDash([])
-        ctx.font = `800 ${Math.floor(clamp(r * 0.86, 18, 36))}px system-ui`
+        const size = Math.floor(clamp(r * 0.86, 18, 36))
+        ctx.font = `800 ${size}px system-ui`
         ctx.fillStyle = '#ffe19cc7'
-        ctx.fillText(marker.label, x, y + 1)
+        if (labels.reserve([x, y], ctx.measureText(marker.label).width, size)) {
+          ctx.fillText(marker.label, x, y + 1)
+        }
       } else {
         const attacking = marker.kind === 'attack'
         ctx.font = '700 10px system-ui'
         ctx.letterSpacing = '1.1px'
         ctx.fillStyle = attacking ? '#ff9a8c' : '#77efe0'
-        ctx.fillText(t(attacking ? 'attackSpawn' : 'defendSpawn'), x, y)
+        const label = t(attacking ? 'attackSpawn' : 'defendSpawn')
+        if (labels.reserve([x, y], ctx.measureText(label).width, 15)) ctx.fillText(label, x, y)
         ctx.letterSpacing = '0px'
       }
     }

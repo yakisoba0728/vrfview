@@ -189,6 +189,8 @@ try {
   assert.ok(early.variance > 180 && late.variance > 180)
   const position = () => js('Number(document.getElementById("seek").value)')
   const before = await position()
+  assert.equal(await js('document.activeElement.dataset.panel'), 'map')
+  await js('document.getElementById("board").focus()')
   await key(' ')
   await check(`Number(document.getElementById("seek").value)>${before + 250}`)
   const fps = await js(`new Promise(resolve=>{
@@ -401,7 +403,8 @@ try {
   await check('!document.getElementById("game-alignment").hidden && document.getElementById("asset-state").dataset.state==="ready"')
   assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
   assert.ok(await js('[...document.querySelectorAll(".armor")].some(el=>el.textContent.includes("Armor"))'))
-  assert.equal(await js('document.getElementById("clock").title'), 'Time since the round started')
+  assert.equal(await js('document.getElementById("clock").title'), 'Time since the live phase began')
+  assert.equal(await js('document.getElementById("elapsed").title'), 'Time since the round started')
   await click('#align-game')
   for (const selector of ['#board', '#cal-image']) {
     const q = await rect(selector)

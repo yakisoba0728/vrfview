@@ -40,7 +40,7 @@ export class Hud {
     el('source').classList.toggle('demo', p.source === 'synthetic')
     this.strip.build()
     this.log.localize()
-    this.timeline.hide()
+    this.timeline.localize()
     select('heat-who').replaceChildren(new Option(t('both'), 'all'), new Option(t('attack'), 'attack'),
       new Option(t('defend'), 'defend'), ...data.players.map(p => new Option(this.board.info.name(p.id), String(p.id))))
     select('heat-who').value = String(this.board.heat.who)
@@ -57,19 +57,23 @@ export class Hud {
 
   private objective(frame: Frame, remaining?: string) {
     const s = frame.spike
-    const heading = !s ? t('noSpike') : t(s.status)
+    const { layers } = this.board.replay.data.provenance
+    const unknown = layers.plant === 'unavailable' && layers.carry === 'unavailable'
+    const heading = s ? t(s.status) : t(unknown ? 'spikeUnknown' : 'noSpike')
     const detail = s?.carrier ? this.board.info.name(s.carrier) : s?.site ? t('site', s.site) : ''
     const counting = !!remaining && (s?.status === 'planted' || s?.status === 'defusing')
-    const note = counting ? join(detail, t('remaining', remaining)) : detail
+    const note = counting ? join(detail, t(s?.status === 'defusing' ? 'untilExplosion' : 'remaining', remaining)) : detail
+    const attempt = s?.attemptStart !== undefined && s.status === 'defusing' ? t('attemptTime', ((frame.t - s.attemptStart) / 1000).toFixed(1)) : ''
     const actor = s?.defuser ? t(s.status === 'defusing' ? 'defuserActive' : 'defuser', this.board.info.name(s.defuser)) :
       s?.planter ? t('planter', this.board.info.name(s.planter)) : ''
     const duration = counting ? s?.duration : undefined
-    const key = [heading, Boolean(note), actor, duration].join()
+    const key = [heading, Boolean(note), actor, !!attempt, duration].join()
     if (key !== this.objectiveKey) {
       this.objectiveKey = key
       el('objective').innerHTML = `<strong>${this.board.info.spike()}${esc(heading)}</strong>${note ? '<span id="objective-note"></span>' : ''}
-        ${duration ? '<div class="fuse"><i id="fuse-meter"></i></div>' : ''}${actor ? '<span class="operator">' + esc(actor) + '</span>' : ''}`
+        ${duration ? '<div class="fuse"><i id="fuse-meter"></i></div>' : ''}${actor || attempt ? '<span class="operator" id="operator"></span>' : ''}`
     }
+    if (actor || attempt) setText('operator', join(actor, attempt))
     if (note) setText('objective-note', note)
     if (duration) el('fuse-meter').style.width = clamp(frame.clock / (duration * 10), 0, 100) + '%'
     setText('compact-spike', join(heading, s?.site))
@@ -77,13 +81,17 @@ export class Hud {
 
   private scoreboard(frame: Frame) {
     const { round, score, phase, spike } = frame, clock = frameClock(frame)
-    setText('attack-score', round.attack ? String(score[round.attack]).padStart(2, '0') : '–')
-    setText('defend-score', round.attack ? String(score[round.attack === 'Red' ? 'Blue' : 'Red']).padStart(2, '0') : '–')
-    const action = spike?.status === 'planting' || spike?.status === 'defusing' ? t(spike.status) : phaseName(phase)
+    const hasTeams = frame.players.every(p => p.team)
+    const attack = round.attack ?? 'Red'
+    setText('attack-score', hasTeams ? String(score[attack]).padStart(2, '0') : '–')
+    setText('defend-score', hasTeams ? String(score[attack === 'Red' ? 'Blue' : 'Red']).padStart(2, '0') : '–')
+    const action = spike && (spike.status === 'planting' || spike.status === 'defusing' ||
+      spike.status === 'exploded' || spike.status === 'defused') ? t(spike.status) : phaseName(phase)
     setText('phase', action)
     setText('clock', clock.text)
     const node = el('clock')
     node.title = t(clock.hint)
+    node.setAttribute('aria-label', join(node.title, clock.text))
     node.parentElement!.classList.toggle('post', phase === 'POST-PLANT')
     this.objective(frame, clock.remaining)
   }

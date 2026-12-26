@@ -1,5 +1,6 @@
 import { interpolate, sampleAfter } from './motion.js'
 import type { Pose } from './motion.js'
+import { labelFor } from './names.js'
 import { roundInfo } from './rounds.js'
 import type { RoundInfo } from './rounds.js'
 import { nextSpike, spikeAt } from './spike.js'
@@ -96,7 +97,8 @@ export class Replay {
       if (!inRound(rounds, i, e.t)) continue
       this.events[i].push(e)
       if (e.kind === 'plant') this.plants[i] ??= e
-      if (e.kind === 'damage' && !e.estimate && e.p && e.target && teams.get(e.p) && teams.get(e.target) &&
+      if (!this.firstHits[i] && e.kind === 'damage' && !e.estimate && e.p && e.target && teams.get(e.p) && teams.get(e.target) &&
+          (!e.weapon || labelFor('weapons', e.weapon) !== 'Spike') &&
           teams.get(e.p) !== teams.get(e.target) && (e.amount ?? 0) > 0 &&
           e.t >= (rounds[i].live ?? rounds[i].start) && e.t <= (rounds[i].post ?? rounds[i].end)) this.firstHits[i] ??= e
       if (utility.has(e.kind) || e.kind === 'ultimate' || e.kind === 'ability') this.effects[i].push(e)
@@ -130,6 +132,18 @@ export class Replay {
   }
 
   nextKill(t: number) { return this.killList[upperBound(this.killList, t)] as ReplayEvent | undefined }
+
+  firstAction(index: number) {
+    return this.firstHits[index] ?? this.analysis[index].kills.keys().next().value
+  }
+
+  nextInRound(t: number, selected?: ReplayEvent) {
+    const index = selected && this.killIndex.get(selected)
+    const next = index !== undefined ? this.killList[index + 1] : this.nextKill(t)
+    const rounds = this.data.rounds
+    if (next && roundIndex(rounds, next.t) === roundIndex(rounds, t)) return next
+    return undefined
+  }
 
   engagement(e: ReplayEvent) {
     const position = (id?: number) => id ? location(this.pose(id, e.t, true)) : undefined
@@ -178,7 +192,8 @@ export class Replay {
       clock = spike.seconds === undefined ? t - spike.plantedAt :
         Math.max(0, spike.seconds * 1000 - (t - (spike.fuseAt ?? t)))
     }
-    if (round.post !== undefined && t >= round.post || round.winner && t >= round.end) {
+    if (spike?.status === 'defused' || spike?.status === 'exploded' ||
+      round.post !== undefined && t >= round.post || round.winner && t >= round.end) {
       phase = 'POST-ROUND'
       clock = round.end - t
       if (round.winner) score[round.winner]++
@@ -203,8 +218,8 @@ export class Replay {
     return !times.length ? t : direction > 0 ? Math.min(...times) : Math.max(...times)
   }
 
-  advance(t: number, deltaMs: number, loop: boolean) {
-    return advanceTime(this.data.rounds, t, deltaMs, loop)
+  advance(t: number, deltaMs: number, loop: boolean, skipBuy = false) {
+    return advanceTime(this.data.rounds, t, deltaMs, loop, skipBuy)
   }
 }
 

@@ -52,11 +52,17 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   // before playback resumes. Continue the fade from this first visible step.
   const elapsed = frame.t - e.t
   ctx.globalAlpha = clamp(Math.min(0.3 + elapsed / 500, (remaining ?? (750 - elapsed)) / 360), 0, 1)
-  if (e.kind === 'smoke' && layers.smoke && q) {
-    const radius = e.radius ? Math.max(6, e.radius * camera.scale) : 18
+  if (q && !e.radius && (e.kind === 'smoke' || e.kind === 'ground' || e.kind === 'trap') && layers[e.kind]) {
+    // Only a position is known. Keep this locator the same size at every zoom.
+    const tint = e.kind === 'smoke' ? '#bdc6ff' : e.kind === 'trap' ? '#ff98d7' : '#ff9855'
+    ctx.setLineDash([4, 3])
+    ring(ctx, q, 14, 1, tint, 1.6)
+    skillIcon(board, e, frame, q, 15, tint)
+    board.labels.block(...q, 28)
+  } else if (e.kind === 'smoke' && layers.smoke && q && e.radius) {
+    const radius = Math.max(6, e.radius * camera.scale)
     const g = ctx.createRadialGradient(...q, 0, ...q, radius)
-    g.addColorStop(0, '#90a7e861'); g.addColorStop(0.86, '#94a6ef89'); g.addColorStop(1, '#818dd9c7')
-    if (!e.radius) ctx.setLineDash([3, 3])
+    g.addColorStop(0, '#90a7e82e'); g.addColorStop(0.86, '#94a6ef40'); g.addColorStop(1, '#818dd992')
     disc(ctx, q, radius, g, '#9dadf3b0')
     ctx.save(); ctx.clip()
     ctx.beginPath()
@@ -75,11 +81,10 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
       text(ctx, t('seconds', Math.ceil(remaining / 1000)), q[0], labelY, 10.5, '#f1f2ff')
     }
     board.labels.block(q[0], q[1], radius * 2)
-  } else if (q && ((e.kind === 'ground' && layers.ground) || (e.kind === 'trap' && layers.trap))) {
+  } else if (q && e.radius && ((e.kind === 'ground' && layers.ground) || (e.kind === 'trap' && layers.trap))) {
     const trap = e.kind === 'trap'
-    const radius = e.radius ? Math.max(5, e.radius * camera.scale) : trap ? 10 : 15
+    const radius = Math.max(5, e.radius * camera.scale)
     const tint = trap ? '#ff98d7' : '#ff9855'
-    if (!e.radius) ctx.setLineDash([4, 3])
     disc(ctx, q, radius, tint + '45', tint, 1.5)
     if (duration && remaining) ring(ctx, q, radius + 3, remaining / duration, tint, 1.4)
     skillIcon(board, e, frame, q, clamp(radius * 1.25, 13, 20), tint)

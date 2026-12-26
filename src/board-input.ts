@@ -55,7 +55,7 @@ export class BoardInput {
         return
       }
       if (pointer.id !== e.pointerId) return
-      pointer.moved ||= distance(q, pointer.start) > 3
+      pointer.moved ||= distance(q, pointer.start) > (e.pointerType === 'touch' ? 8 : 3)
       if (sketch.tool !== 'pan') sketch.move(board.camera.world(q))
       else if (pointer.moved) board.pan(q[0] - pointer.previous[0], q[1] - pointer.previous[1])
       pointer.previous = q
@@ -64,10 +64,10 @@ export class BoardInput {
     canvas.addEventListener('pointerup', e => {
       if (this.pointer?.id !== e.pointerId) return
       const q = local(e)
-      const click = !this.pointer.moved && distance(q, this.pointer.start) <= 3
+      const click = !this.pointer.moved && distance(q, this.pointer.start) <= (e.pointerType === 'touch' ? 8 : 3)
       this.pointer = undefined
       if (sketch.tool !== 'pan') sketch.finish()
-      else if (click) this.choose(q)
+      else if (click) this.choose(q, e.pointerType === 'touch')
       ui.refresh()
     }, { signal })
     const cancel = (e: PointerEvent) => {
@@ -134,8 +134,8 @@ export class BoardInput {
     this.place(hint, q)
   }
 
-  private choose(q: Point) {
-    const hits = this.board.pick(q)
+  private choose(q: Point, touch: boolean) {
+    const hits = this.board.pick(q, touch)
     if (!hits.length) return
     if (hits.length === 1) {
       const { p, death } = hits[0]

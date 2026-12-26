@@ -4,7 +4,8 @@ import { BoardInput } from './board-input.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
-import { guide, initializeControls, translateControls } from './controls.js'
+import { guide, initializeControls, Inspector, translateControls } from './controls.js'
+import type { Panel } from './controls.js'
 import type { Tool } from './drawing.js'
 import { Hud } from './hud.js'
 import { active, button, el, input, select } from './ui.js'
@@ -20,7 +21,8 @@ import type { Heat } from './playback.js'
 
 const query = new URL(location.href).searchParams
 const canvas = el<HTMLCanvasElement>('board')
-const inspector = el('inspector'), dialog = el<HTMLDialogElement>('shortcuts')
+const inspector = new Inspector(refresh), dialog = el<HTMLDialogElement>('shortcuts')
+let resumeAfterHelp: Transport | undefined
 let board!: Board, hud: Hud, maps: MapControls
 let transport: Transport
 let animation = 0, toastTimeout = 0
@@ -90,6 +92,9 @@ function syncLayers() {
   for (const box of document.querySelectorAll<HTMLInputElement>('[data-layer]')) {
     box.checked = board.layers[box.dataset.layer as Layer]
   }
+  active(button('watch'), board.preset === 'watch')
+  active(button('analyze'), board.preset === 'analyze')
+  el('custom-preset').hidden = board.preset !== 'custom'
   active(button('heat'), board.layers.heat)
   select('trail').value = String(board.trail)
   select('heat-who').value = String(board.heat.who)
@@ -100,32 +105,25 @@ function syncLayers() {
 }
 function toggleHeat() { board.layers.heat = !board.layers.heat; syncLayers() }
 
-const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings' } as const
-type Panel = keyof typeof panels
-let currentPanel: Panel | undefined
-
-function panel(which?: Panel) {
-  currentPanel = which
-  inspector.hidden = !which
-  inspector.classList.toggle('popover', which === 'heat')
-  el('panel-title').textContent = which ? tr(panels[which]) : ''
-  for (const node of document.querySelectorAll<HTMLElement>('.panel')) node.hidden = node.id !== which + '-panel'
-  for (const node of document.querySelectorAll<HTMLElement>('[data-panel]')) {
-    const selected = !!which && node.dataset.panel === which
-    node.classList.toggle('active', selected)
-    node.setAttribute('aria-expanded', String(selected))
-  }
-  refresh()
+function openPanel(which: Panel, trigger: HTMLElement) {
+  if (!el('tools').hidden) drawing(false)
+  pointer.hide()
+  if (maps.calibrating) { maps.cancel(false); syncLayers() }
+  canvas.classList.remove('draw')
+  inspector.show(which, trigger)
+  if (which === 'events' && inspector.open) hud.log.filter(undefined, frame().index)
 }
 function drawing(show: boolean) {
   if (show && maps.calibrating) return
-  if (show) { transport.play(false); panel(); showStage() }
+  if (show) { transport.play(false); inspector.show(); showStage() }
   el('tools').hidden = !show
   button('draw').setAttribute('aria-expanded', String(show))
   button('draw').classList.toggle('active', show)
   setTool(show ? 'pen' : 'pan')
 }
 function help() {
+  resumeAfterHelp = transport.running ? transport : undefined
+  pointer.hide()
   transport.play(false)
   guide(board.art)
   dialog.showModal()
@@ -143,7 +141,7 @@ function switchLanguage() {
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
   el('tip').hidden = true
   pointer.hide()
-  if (currentPanel) panel(currentPanel)
+  inspector.localize()
   loadAssets(document.body.classList.contains('pending'))
 }
 function loadAssets(defer = false) {
@@ -177,12 +175,12 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   transport = new Transport(board, hud, { refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open }, start)
   maps = new MapControls(board, {
     refresh, message,
-    begin: () => { panel(); transport.play(false); drawing(false); canvas.classList.add('draw') },
-    done: () => { canvas.classList.remove('draw'); panel('map'); syncLayers() },
+    begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
+    done: () => { canvas.classList.remove('draw'); inspector.show('map'); syncLayers() },
   })
   pointer = new BoardInput(board, maps, transport, { refresh, follow })
   showStage()
-  panel()
+  inspector.show()
   button('save-demo').hidden = !synthetic
   syncLayers()
   drawing(false)
@@ -273,12 +271,22 @@ button('undo').onclick = () => { board.sketch.undo(frame().index); refresh() }
 button('clear').onclick = () => { board.sketch.clear(frame().index); refresh() }
 button('help').onclick = help
 button('draw').onclick = () => drawing(el('tools').hidden)
-button('all-kills').onclick = () => { panel('events'); hud.log.filter('kill', frame().index) }
+button('all-kills').onclick = () => { openPanel('events', button('all-kills')); hud.log.filter('kill', frame().index) }
+for (const side of ['attack', 'defend']) {
+  button('compact-' + side).onclick = () => {
+    const group = el(side + '-players')
+    group.parentElement!.scrollIntoView({ block: 'start' })
+    group.querySelector('button')?.focus({ preventScroll: true })
+  }
+}
 button('dismiss').onclick = () => dialog.close()
-dialog.onclose = () => button('help').focus({ preventScroll: true })
+dialog.onclose = () => {
+  if (transport === resumeAfterHelp) transport.play(true)
+  resumeAfterHelp = undefined
+}
 input('hide-results').onchange = () => { board.hideResults = input('hide-results').checked; hud.invalidate(); refresh() }
 button('current-event').onclick = () => { hud.log.filter(undefined, frame().index); refresh() }
-button('close').onclick = () => panel()
+button('close').onclick = () => inspector.close()
 button('heat').onclick = toggleHeat
 input('assets').onchange = () => {
   assetsEnabled = input('assets').checked
@@ -286,6 +294,7 @@ input('assets').onchange = () => {
   loadAssets()
 }
 function preset(detail = false) {
+  board.preset = detail ? 'analyze' : 'watch'
   board.layers = defaultLayers()
   if (detail) Object.assign(board.layers, { guns: true, health: true, labels: true, shots: true, damage: true, cones: true, cells: true })
   board.trail = detail ? 3 : 0
@@ -299,7 +308,7 @@ button('defaults').onclick = () => {
   hud.invalidate()
   preset()
 }
-select('trail').onchange = () => { board.trail = Number(select('trail').value); refresh() }
+select('trail').onchange = () => { board.preset = 'custom'; board.trail = Number(select('trail').value); syncLayers() }
 for (const id of ['measure', 'heat-who', 'heat-all']) {
   el(id).onchange = () => {
     const who = select('heat-who').value
@@ -309,7 +318,15 @@ for (const id of ['measure', 'heat-who', 'heat-all']) {
   }
 }
 for (const box of document.querySelectorAll<HTMLInputElement>('[data-layer]')) {
-  box.onchange = () => { board.layers[box.dataset.layer as Layer] = box.checked; syncLayers() }
+  box.onchange = () => {
+    if (box.dataset.layer !== 'heat') board.preset = 'custom'
+    board.layers[box.dataset.layer as Layer] = box.checked
+    syncLayers()
+  }
+}
+select('event-filter').onchange = () => {
+  hud.log.filter(select('event-filter').value, Number(select('event-round').value))
+  refresh()
 }
 select('event-player').onchange = select('event-round').onchange = () => {
   const filter = document.querySelector<HTMLElement>('[data-filter].active')?.dataset.filter
@@ -321,7 +338,7 @@ document.addEventListener('click', event => {
   const node = event.target instanceof Element && event.target.closest('button')
   if (!node) return
   const d = node.dataset
-  if (d.panel) panel(node.classList.contains('active') ? undefined : d.panel as Panel)
+  if (d.panel) openPanel(d.panel as Panel, node)
   if (d.round) transport.round(Number(d.round))
   if (d.time) {
     const event = d.kill !== undefined ? board.replay.killList[Number(d.kill)] :
@@ -338,7 +355,7 @@ window.onkeydown = e => {
   if (e.key === 'Escape') {
     if (pointer.dismiss()) return
     if (maps.calibrating) maps.cancel()
-    else if (!inspector.hidden) panel()
+    else if (inspector.open) inspector.close()
     else if (!el('tools').hidden) drawing(false)
     else reset()
     return
@@ -347,7 +364,7 @@ window.onkeydown = e => {
   if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('select, textarea, input, dialog'))) return
   if (e.key === '?' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); help(); return }
   if (e.metaKey || e.ctrlKey) {
-    if (!e.shiftKey && e.key.toLowerCase() === 'z' && !el('tools').hidden) { e.preventDefault(); button('undo').click() }
+    if (!e.shiftKey && e.key.toLowerCase() === 'z' && !el('tools').hidden && !button('undo').disabled) { e.preventDefault(); button('undo').click() }
     return
   }
   if (e.key === ' ') {
@@ -358,9 +375,9 @@ window.onkeydown = e => {
   }
   const key = e.key.toLowerCase()
   if (key === 'arrowleft' || key === 'arrowright') {
-    if (e.target instanceof HTMLInputElement) return
     transport.round(frame().index + (key === 'arrowleft' ? -1 : 1))
   } else if (key === 'j' || key === 'l') transport.skip(key === 'j' ? -5000 : 5000)
+  else if (key === 'v') button('live').click()
   else if (key === 'k') button('next-kill').click()
   else if (key === 'p') button('plant').click()
   else if (key === 'f') button('first-hit').click()
@@ -383,7 +400,7 @@ document.addEventListener('visibilitychange', () => transport.resumeClock())
 window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })
-new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(el('stage'))
+new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(canvas)
 // Moving between displays can change the backing resolution without a CSS resize.
 function trackResolution() {
   const query = matchMedia('(resolution: ' + devicePixelRatio + 'dppx)')
@@ -394,6 +411,7 @@ function resize() {
   board.resize()
   maps.resize()
   hud.strip.reveal()
+  hud.log.resize()
   refresh()
 }
 trackResolution()

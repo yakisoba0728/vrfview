@@ -10,7 +10,7 @@ test('preview resolves an exact key event in CSS pixels and ordinary scrubbing s
   for (const width of [223, 390, 461.5, 820, 1200]) {
     for (const e of marks) {
       const x = markerX(e.t, round, width)
-      for (const dx of [-4, 0, 4]) {
+      for (const dx of [-8, -4, 0, 4, 8]) {
         const hit = timelineTarget(x + dx, width, round, marks)
         assert.equal(hit.event, e)
         assert.equal(hit.time, e.t)
@@ -47,9 +47,17 @@ test('Spike countdown is consistent to tenths, avoids false zero and distinguish
     assert.equal(sample.hint, 'spikeCountdown')
   }
   assert.deepEqual(frameClock({ clock: 3296, phase: 'POST-PLANT', spike: { status: 'planted' } }),
-    { text: '0:03', hint: 'afterPlant' })
+    { text: '+0:03', hint: 'afterPlant' })
   const drill = new Replay(demo('Bind'))
   const round = drill.data.rounds[DEMO_ROUND]
   assert.equal(frameClock(drill.frame(round.start + 53850)).text, '0:41.2')
   assert.equal(frameClock(drill.frame(round.live - 1)).text, '0:01')
+})
+
+test('observed environmental Spike damage never replaces the first player hit', () => {
+  const data = demo()
+  const time = data.rounds[0].live
+  const hit = { t: time + 2, kind: 'damage', p: 1, target: 6, amount: 15, weapon: 'Classic' }
+  const events = [{ ...hit, t: time, weapon: 'Spike' }, { ...hit, t: time + 1, weapon: '스파이크' }, hit]
+  assert.equal(new Replay({ ...data, events }).firstHits[0], hit)
 })

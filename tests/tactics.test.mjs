@@ -214,3 +214,14 @@ test('defuse arcs follow only the recorded attempt and ignore interrupted or ope
   assert.equal(match.frame(2500).spike.attemptStart, undefined)
   assert.equal(match.frame(1400).spike.attemptEnd, 1800)
 })
+
+test('auto-advance skips only known buys and carries elapsed time across several recorded segments', () => {
+  const third = { ...rounds[0], number: 3, start: 31000, live: undefined, post: 34000, end: 36000 }
+  const match = replay([], { rounds: [...rounds, third] })
+  assert.equal(match.advance(11950, 125, false, true), 15575)
+  assert.equal(match.advance(11950, 10625, false, true), 31075)
+  assert.equal(match.advance(11950, 125, true, true), 375)
+  assert.equal(match.advance(110, 40, true, true), 150)
+  assert.equal(match.advance(11950, 125, false), 15075)
+  assert.equal(match.advance(35000, 2000, false, true), 36000)
+})

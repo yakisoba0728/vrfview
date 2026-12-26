@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { defaultLayers, nearby } from '../dist/board.js'
 import { callouts } from '../dist/callouts.js'
 import { apply, Camera } from '../dist/geometry.js'
+import { effect } from '../dist/effects.js'
 import { Labels } from '../dist/labels.js'
 import { combat, drawSpike } from '../dist/markers.js'
 
@@ -99,4 +100,32 @@ test('ability kills use the resolved skill on the map, with distance only while 
   draw(true, true)
   draw(false, true)
   draw(true, false)
+})
+
+test('touch expands small player hit targets without moving the portrait', () => {
+  const target = { p: 1, q: [200, 80], radius: 16 }
+  assert.deepEqual(nearby([target], [220, 80]), [])
+  assert.deepEqual(nearby([target], [222, 80], undefined, true), [target])
+  assert.deepEqual(nearby([target], [223, 80], undefined, true), [])
+})
+
+test('reduced motion suppresses the pulse without hiding the countdown ring', () => {
+  const b = scene()
+  b.reduceMotion = true
+  drawSpike(b, { phase: 'POST-PLANT', clock: 20000, t: 600,
+    spike: { status: 'planted', at: [100, 90, 0], duration: 40 } }, m)
+  const rings = b.paint.filter(([key]) => key === 'arc')
+  assert.ok(rings.every(([, , , r]) => r <= 16))
+  assert.ok(rings.some(a => a[5] - a[4] === Math.PI))
+})
+
+test('an unknown smoke, trap or area radius gets a hollow locator', () => {
+  for (const kind of ['smoke', 'ground', 'trap']) {
+    const b = scene()
+    b.layers.ability = false
+    effect(b, { t: 900, kind, at: [200, 180, 0] }, { t: 1050, players: [] }, m)
+    assert.ok(b.paint.some(([key]) => key === 'setLineDash'))
+    assert.ok(b.paint.some(([key]) => key === 'stroke'))
+    assert.ok(!b.paint.some(([key]) => key === 'fill'))
+  }
 })

@@ -33,17 +33,20 @@ export function roundIndex(rounds: Round[], t: number) {
 }
 
 /** Skip unrecorded gaps without charging them to continuous playback. */
-export function advanceTime(rounds: Round[], t: number, delta: number, loop: boolean) {
+export function advanceTime(rounds: Round[], t: number, delta: number, loop: boolean, skipBuy = false) {
   let i = roundIndex(rounds, t)
-  const r = rounds[i], length = r.end - r.start
+  const r = rounds[i]
+  const entry = (r: Round) => skipBuy && r.live !== undefined && r.live < r.end ? r.live : r.start
   if (loop) {
-    const offset = (t - r.start + delta) % length
-    return r.start + (offset < 0 ? offset + length : offset)
+    const start = t + delta >= r.end ? entry(r) : r.start
+    const length = r.end - start
+    const offset = (t - start + delta) % length
+    return start + (offset < 0 ? offset + length : offset)
   }
   let target = t + delta
   if (delta >= 0) {
     while (i + 1 < rounds.length && target >= rounds[i].end) {
-      target += rounds[i + 1].start - rounds[i].end
+      target += entry(rounds[i + 1]) - rounds[i].end
       i++
     }
   } else {

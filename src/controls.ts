@@ -17,7 +17,7 @@ const groups = {
 
 const keys: [MessageKey, string[]][] = [
   ['shortcutPlay', ['Space']], ['shortcutStep', ['[', ']']], ['shortcutJump', ['J', 'L']],
-  ['firstHit', ['F']], ['jumpPlant', ['P']], ['nextKill', ['K']], ['leadIn', ['B']], ['nextMarker', [',', '.']],
+  ['jumpLive', ['V']], ['firstHit', ['F']], ['jumpPlant', ['P']], ['nextKill', ['K']], ['leadIn', ['B']], ['nextMarker', [',', '.']],
   ['shortcutRound', ['←', '→']], ['shortcutFollow', ['1–9', '0']], ['shortcutReset', ['R']],
   ['shortcutHeat', ['H']], ['shortcutUndo', ['Ctrl / ⌘', 'Z']], ['shortcutClose', ['Esc']], ['shortcutHelp', ['?']],
 ]
@@ -61,4 +61,45 @@ export function translateControls() {
   }
   el('keys').innerHTML = keys.map(([key, buttons]) =>
     `<dt>${t(key)}</dt><dd>${buttons.map(s => '<kbd>' + s + '</kbd>').join(' ')}</dd>`).join('')
+}
+
+const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings' } as const
+export type Panel = keyof typeof panels
+
+/** Keyboard and pointer users can open the same panel and return to its trigger. */
+export class Inspector {
+  private root = el('inspector')
+  private opener?: HTMLElement
+  private current?: Panel
+
+  constructor(private refresh: () => void) {}
+
+  get open() { return !!this.current }
+
+  close() {
+    const trigger = this.opener
+    this.show()
+    trigger?.focus({ preventScroll: true })
+  }
+
+  localize() {
+    el('panel-title').textContent = this.current ? t(panels[this.current]) : ''
+  }
+
+  show(which?: Panel, trigger?: HTMLElement) {
+    if (trigger && this.current === which) { this.close(); return }
+    this.current = which
+    this.opener = trigger
+    this.root.hidden = !which
+    this.localize()
+    for (const node of document.querySelectorAll<HTMLElement>('.panel')) node.hidden = node.id !== which + '-panel'
+    for (const node of document.querySelectorAll<HTMLElement>('[data-panel]')) {
+      const selected = !!which && node.dataset.panel === which
+      node.classList.toggle('active', selected)
+      node.setAttribute('aria-expanded', String(selected))
+    }
+    if (which === 'events') el('workspace').scrollTop = 0
+    if (trigger) el('close').focus({ preventScroll: true })
+    this.refresh()
+  }
 }

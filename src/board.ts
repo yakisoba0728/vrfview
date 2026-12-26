@@ -19,14 +19,14 @@ import type { Frame, Heat, PlayerFrame } from './playback.js'
 import { Terrain, polyline } from './terrain.js'
 
 export type Layer = keyof typeof displayOptions | 'heat'
-const optional = new Set<Layer>(['grid', 'guns', 'heat', 'health', 'height', 'shots', 'damage', 'cells'])
+const optional = new Set<Layer>(['grid', 'guns', 'heat', 'health', 'height', 'labels', 'cones', 'shots', 'damage', 'cells'])
 export const defaultLayers = () => Object.fromEntries([...Object.keys(displayOptions), 'heat'].map(k =>
   [k, !optional.has(k as Layer)])) as Record<Layer, boolean>
 
 export type Target = { p: number, q: Point, radius: number, death?: ReplayEvent }
 
-export function nearby(targets: Target[], point: Point, selected?: number) {
-  return targets.filter(t => distance(t.q, point) <= t.radius).sort((a, b) =>
+export function nearby(targets: Target[], point: Point, selected?: number, touch = false) {
+  return targets.filter(t => distance(t.q, point) <= Math.max(t.radius, touch ? 22 : 16)).sort((a, b) =>
     distance(a.q, point) - distance(b.q, point) || Number(b.p === selected) - Number(a.p === selected) ||
     Number(!!a.death) - Number(!!b.death) || a.p - b.p)
 }
@@ -36,6 +36,9 @@ export class Board {
   readonly camera: Camera
   readonly sketch = new Sketch()
   layers = defaultLayers()
+  preset: 'watch' | 'analyze' | 'custom' = 'watch'
+  private motion = matchMedia('(prefers-reduced-motion: reduce)')
+  get reduceMotion() { return this.motion.matches }
   heat: Heat = { mode: 'positions', who: 'all', all: false }
   trail = 0
   readonly info: Descriptions
@@ -91,7 +94,7 @@ export class Board {
     this.sketch.cancel()
   }
 
-  pick(screen: Point) { return nearby(this.hitTargets, screen, this.follow) }
+  pick(screen: Point, touch = false) { return nearby(this.hitTargets, screen, this.follow, touch) }
   title(target: Target) {
     if (target.death) return join(this.info.detail(target.death), t('inspectDeath'))
     const agent = this.info.players.get(target.p)?.agent
@@ -108,7 +111,7 @@ export class Board {
   get animating() { return !!this.travel }
   focus(id?: number) {
     this.follow = id
-    this.travel = id && !matchMedia('(prefers-reduced-motion: reduce)').matches ?
+    this.travel = id && !this.reduceMotion ?
       { start: performance.now(), from: this.camera.center, zoom: this.camera.zoom } : undefined
     if (!id) this.camera.reset()
     else if (!this.travel) this.camera.zoom = Math.max(this.camera.zoom, 1.55)
@@ -143,6 +146,7 @@ export class Board {
     const official = layers.image && !this.custom ? this.art.map : undefined
     if (this.fitted !== official) {
       this.fitted = official
+      this.redraw = true
       camera.fit(official && imageBounds(official.transform))
     }
     this.track(frame, now)
@@ -154,7 +158,6 @@ export class Board {
       const image = layers.image ? this.custom ?? this.art.map : undefined
       this.terrain.draw(bg, camera, image, layers.grid, layers.corridors)
       if (layers.heat) this.paintHeat(bg, frame, matrix)
-      if (layers.markers && !official) this.terrain.annotations(bg, matrix, camera.scale)
       this.redraw = false
       this.lastMatrix = key
       this.previousIndex = frame.index
@@ -179,12 +182,13 @@ export class Board {
       const [x, y] = position(p)
       this.labels.block(x, y, p.deadAt === undefined ? 42 : 30)
     }
+    if (layers.markers && !official) this.terrain.annotations(ctx, matrix, camera.scale, this.labels)
     if (this.trail > 0 && layers.players) {
       for (const p of players) this.trace(frame, p, matrix)
     }
     for (const e of frame.effects) effect(this, e, frame, matrix)
-    if (layers.players && layers.cones) {
-      for (const p of players) if (p.deadAt === undefined) {
+    if (layers.players) {
+      for (const p of players) if (p.deadAt === undefined && (layers.cones || this.preset === 'watch' && p.id === this.follow)) {
         cone(ctx, position(p), heading(matrix, p.pose!.yaw), p.id === this.follow ? clamp(camera.scale * 1580, 55, 165) : clamp(camera.scale * 1100, 36, 105), color(side(p.team, frame.round)))
       }
     }
@@ -295,7 +299,7 @@ export class Board {
       if (player.hp !== undefined) ring(ctx, q, r + 3.6, player.hp / 100, player.hp < 40 ? '#ffc04a' : '#eaffff', 1.4)
       if (player.armor != null) text(ctx, String(Math.ceil(player.armor)), x + r + 7, y + 9, 10, '#a3d2ff')
     }
-    const captions = [layers.labels && name, layers.guns && player.weapon && art.weapon(player.weapon)]
+    const captions = [(layers.labels || selected && this.preset === 'watch') && name, layers.guns && player.weapon && art.weapon(player.weapon)]
       .filter((v): v is string => !!v)
     if (captions.length) {
       ctx.font = '700 11.5px system-ui, "Noto Sans CJK KR", sans-serif'

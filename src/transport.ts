@@ -33,7 +33,11 @@ export class Transport {
     const loop = button('loop')
     active(loop, false)
     loop.onclick = () => { this.loop = !this.loop; active(loop, this.loop); this.ui.refresh() }
-    button('first-hit').onclick = () => this.action(this.board.replay.firstHits[this.index])
+    button('live').onclick = () => {
+      const live = this.board.replay.data.rounds[this.index].live
+      if (live !== undefined) this.jump(live)
+    }
+    button('first-hit').onclick = () => this.action(this.board.replay.firstAction(this.index))
     button('plant').onclick = () => this.action(this.board.replay.plants[this.index])
     button('next-kill').onclick = () => this.action(this.nextKill())
     button('lead-in').onclick = () => this.replayLead()
@@ -60,6 +64,7 @@ export class Transport {
     const { rounds } = this.board.replay.data
     this.clear()
     this.time = clamp(time, rounds[0].start, rounds.at(-1)!.end)
+    el('round-banner').hidden = true
     this.ui.cancel()
     this.last = 0
     this.ui.refresh()
@@ -94,11 +99,7 @@ export class Transport {
 
   private nextKill() {
     const { replay, selectedEvent } = this.board
-    const selected = this.lead?.event ?? selectedEvent
-    const index = selected && replay.killIndex.get(selected)
-    const next = index !== undefined ? replay.killList[index + 1] : replay.nextKill(this.lead?.time ?? this.time)
-    if (this.loop && next && roundIndex(replay.data.rounds, next.t) !== this.index) return
-    return next
+    return replay.nextInRound(this.lead?.time ?? this.time, this.lead?.event ?? selectedEvent)
   }
 
   marker(direction: number) {
@@ -118,7 +119,7 @@ export class Transport {
       this.board.spotlight = event
       this.fade = window.setTimeout(() => { this.board.spotlight = undefined; this.ui.refresh() }, 3200)
     }
-    this.hud.log.track(true)
+    this.hud.log.resume(this.index)
     this.ui.showStage()
   }
 
@@ -139,13 +140,11 @@ export class Transport {
       if (this.lead && this.time + delta >= this.lead.time) this.jump(this.lead.time, this.lead.event)
       else {
         if (this.board.selectedEvent) this.clear()
-        this.time = replay.advance(this.time, delta, this.loop)
+        this.time = replay.advance(this.time, delta, this.loop, input('skip-buy').checked)
         if (this.index !== prior) {
+          this.ui.showStage()
           this.ui.cancel()
           const round = replay.data.rounds[this.index]
-          if (input('skip-buy').checked && round.live !== undefined) {
-            this.time = Math.min(round.end - 1, round.live + (this.time - round.start))
-          }
           const banner = el('round-banner')
           banner.textContent = t('roundBegin', round.number)
           banner.hidden = false
@@ -156,7 +155,9 @@ export class Transport {
       }
     }
     this.last = this.running ? now : 0
-    button('next-kill').disabled = !this.nextKill()
+    const next = button('next-kill')
+    next.disabled = !this.nextKill()
+    next.title = t(next.disabled ? 'noNextKill' : 'nextKillHint')
     return this.frame()
   }
 
@@ -164,24 +165,36 @@ export class Transport {
 
   private scrubber() {
     const slider = input('seek'), { timeline } = this.hud
-    let drag: { id: number, x: number, moved: boolean, resume: boolean } | undefined
+    let drag: { id: number, x: number, moved: boolean, resume: boolean, time: number } | undefined
     const bound = (time: number) => {
       const rounds = this.board.replay.data.rounds
       return Math.min(time, rounds[this.index].end - Number(this.index < rounds.length - 1))
     }
-    slider.oninput = () => { if (!drag) this.seek(bound(Number(slider.value))) }
+    slider.oninput = () => { if (!drag && !this.ui.blocked()) this.seek(bound(Number(slider.value))) }
+    slider.onkeydown = e => {
+      if (drag || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || this.ui.blocked()) return
+      const r = this.board.replay.data.rounds[this.index], step = e.shiftKey ? 100 : 1000
+      const target: Record<string, number> = {
+        ArrowLeft: this.time - step, ArrowRight: this.time + step, ArrowUp: this.time + step, ArrowDown: this.time - step,
+        Home: r.start, End: r.end, PageUp: this.time + 5000, PageDown: this.time - 5000,
+      }
+      if (!Object.hasOwn(target, e.key)) return
+      e.preventDefault()
+      this.jump(bound(Math.max(r.start, Math.round(target[e.key]))))
+      timeline.hide()
+    }
     slider.onpointerdown = e => {
       if (e.button !== 0 || drag || this.ui.blocked()) return
       e.preventDefault()
       slider.focus({ preventScroll: true })
       slider.setPointerCapture(e.pointerId)
-      drag = { id: e.pointerId, x: e.clientX, moved: false, resume: this.running }
+      drag = { id: e.pointerId, x: e.clientX, moved: false, resume: this.running, time: this.time }
       this.play(false)
       timeline.preview(e.clientX, this.frame())
     }
     slider.onpointermove = e => {
       if (drag && drag.id !== e.pointerId) return
-      if (drag && (drag.moved ||= Math.abs(e.clientX - drag.x) > 3)) {
+      if (drag && (drag.moved ||= Math.abs(e.clientX - drag.x) >= (e.pointerType === 'touch' ? 8 : 4))) {
         this.seek(bound(timeline.target(e.clientX, this.frame(), false).time))
       }
       timeline.preview(e.clientX, this.frame(), !drag?.moved)
@@ -194,9 +207,15 @@ export class Transport {
       if (moved) { this.seek(bound(target.time)); this.play(resume) }
       else this.jump(bound(target.time), target.event)
       timeline.hide()
+      slider.blur()
     }
     slider.onpointercancel = slider.onlostpointercapture = () => {
-      if (drag) { this.play(drag.resume); drag = undefined }
+      if (drag) {
+        const { time, resume } = drag
+        drag = undefined
+        this.seek(time)
+        this.play(resume)
+      }
       timeline.hide()
     }
     slider.onpointerleave = () => { if (!drag) timeline.hide() }

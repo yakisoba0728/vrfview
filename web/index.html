@@ -17,9 +17,9 @@
       <div class="match-name"><span id="map-preview"></span><strong id="map-name"></strong><span id="source"></span></div>
     </div>
     <div class="scoreboard" role="group" data-label="scoreboard">
-      <div class="score attack"><span data-i18n="attack"></span><b id="attack-score">–</b></div>
+      <div class="score attack"><span><span id="attack-role"></span><small id="attack-count"></small></span><b id="attack-score">–</b></div>
       <div class="clock"><b id="round-number"></b><span id="phase"></span><strong id="clock"></strong></div>
-      <div class="score defend"><b id="defend-score">–</b><span data-i18n="defend"></span></div>
+      <div class="score defend"><b id="defend-score">–</b><span><span id="defend-role"></span><small id="defend-count"></small></span></div>
     </div>
     <nav class="actions">
       <button id="open" class="primary" data-title="openHint"><i data-icon="open"></i><span data-i18n="open"></span></button>
@@ -38,7 +38,7 @@
   </nav>
   <main id="workspace">
     <div id="compact">
-      <div class="compact-score"><b class="attack" id="compact-attack"></b><span id="compact-spike"></span><b class="defend" id="compact-defend"></b></div>
+      <div class="compact-score"><button class="attack" id="compact-attack" data-title="viewRoster"></button><span id="compact-spike"></span><button class="defend" id="compact-defend" data-title="viewRoster"></button></div>
       <div id="compact-feed"></div>
     </div>
     <section class="team attack" aria-labelledby="attack-title">
@@ -62,7 +62,7 @@
         <button id="reset" data-title="reset"><i data-icon="reset"></i></button>
         <button id="zoom-in" data-title="zoomIn"><i data-icon="plus"></i></button>
       </div>
-      <div id="spotlight" role="status" hidden></div>
+      <div id="spotlight" role="status" data-label="selectedEvent" hidden></div>
       <div id="player-choices" class="floating" role="group" data-label="selectPlayer" hidden></div>
       <output id="board-tip" role="tooltip" hidden></output>
       <button id="following" data-title="unfollow" hidden></button>
@@ -96,19 +96,20 @@
     </div>
     <div class="timeline-stack">
       <div class="track-wrap">
-        <time id="elapsed"></time>
+        <time id="elapsed" data-title="roundElapsed"></time>
         <div id="scrubber">
           <canvas id="timeline" aria-hidden="true"></canvas>
           <input type="range" id="seek" step="1" data-label="seek">
           <output id="tip" role="tooltip" hidden></output>
         </div>
-        <time id="total"></time>
+        <time id="total" data-title="roundDuration"></time>
       </div>
       <div id="jump-controls" role="group" data-label="quickJumps">
-        <button id="first-hit" data-title="firstHitHint" aria-keyshortcuts="F"><span data-i18n="firstHit"></span><kbd>F</kbd></button>
-        <button id="plant" data-title="jumpPlantHint" aria-keyshortcuts="P"><span data-i18n="jumpPlant"></span><kbd>P</kbd></button>
-        <button id="next-kill" data-title="nextKillHint" aria-keyshortcuts="K"><span data-i18n="nextKill"></span><kbd>K</kbd></button>
-        <button id="lead-in" data-title="leadInHint" aria-keyshortcuts="B"><span data-i18n="leadIn"></span><kbd>B</kbd></button>
+        <button id="live" data-title="jumpLiveHint" aria-keyshortcuts="V"><span data-i18n="jumpLive"></span><span class="brief" data-i18n="liveShort"></span><kbd>V</kbd></button>
+        <button id="first-hit" data-title="firstHitHint" aria-keyshortcuts="F"><span data-i18n="firstHit"></span><span class="brief" data-i18n="hitShort"></span><kbd>F</kbd></button>
+        <button id="plant" data-title="jumpPlantHint" aria-keyshortcuts="P"><span data-i18n="jumpPlant"></span><span class="brief" data-i18n="plantShort"></span><kbd>P</kbd></button>
+        <button id="next-kill" data-title="nextKillHint" aria-keyshortcuts="K"><span data-i18n="nextKill"></span><span class="brief" data-i18n="killShort"></span><kbd>K</kbd></button>
+        <button id="lead-in" data-title="leadInHint" aria-keyshortcuts="B"><span data-i18n="leadIn"></span><span class="brief" data-i18n="leadShort"></span><kbd>B</kbd></button>
       </div>
     </div>
     <nav class="dock" data-label="panel">
@@ -127,6 +128,7 @@
     <section class="panel" id="events-panel" hidden>
       <div class="line event-options">
         <select id="event-round" data-label="eventRound"></select>
+        <select id="event-filter" data-label="eventFilter"></select>
         <select id="event-player" data-label="eventPlayer"></select>
         <button id="current-event" data-title="currentEventHint" data-i18n="currentEvent"></button>
       </div>
@@ -139,6 +141,7 @@
         <button data-filter="rounds" data-i18n="rounds"></button>
       </div>
       <p data-i18n="logHelp"></p>
+      <small id="browsing" hidden></small>
       <div id="log"></div>
     </section>
     <section class="panel" id="heat-panel" hidden>
@@ -156,6 +159,7 @@
     </section>
     <section class="panel" id="layers-panel" hidden>
       <div class="line"><span data-i18n="displayHint"></span><button id="defaults" data-title="defaultHint" data-i18n="defaults"></button></div>
+      <small id="custom-preset" data-i18n="customPreset" hidden></small>
       <div class="presets">
         <button id="watch" data-title="spectatorHint" data-i18n="spectator"></button>
         <button id="analyze" data-title="analystHint" data-i18n="analyst"></button>
@@ -229,6 +233,7 @@
   <dialog id="shortcuts" aria-labelledby="guide-title">
     <div class="panel-head"><h2 id="guide-title" data-i18n="guide"></h2><button id="dismiss" data-title="close"><i data-icon="close"></i></button></div>
     <p class="intro" data-i18n="gettingStarted"></p>
+    <p class="intro touch-help" data-i18n="touchHelp"></p>
     <div class="guide-content">
       <section id="legend"></section>
       <section><h3 data-i18n="shortcuts"></h3><dl id="keys"></dl></section>
