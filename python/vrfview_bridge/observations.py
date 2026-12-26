@@ -86,31 +86,6 @@ def utility(path):
     return None
 
 
-def lifetime_events(export):
-    opened, ends, finished = {}, {}, []
-    for row in export.actors:
-        guid, t = row["actor_net_guid"], row["time_ms"]
-        if row["event"] == "close":
-            ends[guid] = t
-            if guid in opened:
-                event = opened.pop(guid)
-                if event["t"] <= t:
-                    event["end"] = t
-                    finished.append(event)
-                else:
-                    export.diag["invalidEffectInterval"] += 1
-        elif row["event"] == "open" and guid not in opened:
-            kind = utility(row.get("class_path") or "")
-            if not kind:
-                continue
-            point = coords(row, "spawn", export.diag)
-            if point:
-                opened[guid] = item(t=t, kind=kind, at=point)
-            else:
-                export.diag["noEffectPosition"] += 1
-    return [*finished, *opened.values()], ends
-
-
 def identity(export, redact):
     roster = export.manifest.get("players") or []
     if not isinstance(roster, list) or not roster:
@@ -246,15 +221,18 @@ def coverage(bundle, export, views):
         "blind": "blinds",
         "shot": "fields",
         "plant": "events",
+        "planting": "fields",
         "defuse": "events",
         "explode": "events",
         "carry": "fields",
         "drop": "fields",
         "defusing": "fields",
         "fuse": "fields",
+        "progress": "fields",
+        "switch": "events",
         "revive": "fields",
         "ability": "fields",
-        "ultimate": "events",
+        "ultimate": "fields",
         "patch": "ground_volumes",
         "cells": "cellular_patches",
     }
@@ -277,7 +255,19 @@ def coverage(bundle, export, views):
         layers[key] = "present" if snapshots[key] else "unavailable"
     if not tag_table(export.manifest) and "firing" not in views and not totals["shot"]:
         layers["shot"] = "unavailable"
-    for key in ("smoke", "ground", "wall", "trap"):
-        if events[key] and any(e["kind"] == key and "end" not in e for e in bundle["events"]):
+    for key in ("smoke", "ground", "wall", "trap", "blind", "patch", "cells", "planting", "defusing"):
+        if events[key] and any(
+            e["kind"] == key
+            and ("end" not in e or (key in ("smoke", "ground", "trap") and "radius" not in e))
+            for e in bundle["events"]
+        ):
             layers[key] = "partial"
+    totals["actorMotion"] = sum(len(e.get("motion", [])) // 4 for e in bundle["events"])
+    layers["actorMotion"] = (
+        "present" if totals["actorMotion"] else "empty" if "actor_tracks" in views else "unavailable"
+    )
+    if any(events[key] for key in ("smoke", "ground", "trap")):
+        bundle["provenance"]["notes"].append(
+            "Effect lifetimes follow actor opens and closes. Dashed symbols have no recorded radius."
+        )
     bundle["provenance"].update(counts=totals, layers=layers)

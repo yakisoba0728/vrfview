@@ -144,6 +144,10 @@ def fixture(folder):
     field(4, 2, "Money", 850)
     field(45, 10, "CurrentEquippable", 21)
     field(150, 88, "MulticastSetPhase.NewPhase", 4)
+    field(160, 2, "bUltimateActive", False)
+    field(170, 2, "bUltimateActive", True)
+    field(180, 2, "bUltimateActive", True)
+    field(200, 2, "bUltimateActive", False)
     for name, value in (
         ("248", "(20,40,50)"),
         ("ObjectValues", '[{"tag":13,"value":2}]'),
@@ -223,6 +227,10 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(events["plant"]["site"], "B")
         self.assertEqual(events["plant"]["at"], [4.1, 2, 5])
         self.assertEqual([e["end"] for e in doc["events"] if e["kind"] == "smoke"], [700, 3100])
+        self.assertEqual(events["ultimate"], {"kind": "ultimate", "p": 1, "t": 170})
+        self.assertEqual(doc["provenance"]["counts"]["ultimate"], 1)
+        self.assertEqual(doc["provenance"]["layers"]["smoke"], "partial")
+        self.assertNotIn("radius", events["smoke"])
         self.assertIn({"t": 591, "p": 2, "hp": 0}, doc["states"])
         self.assertIn({"t": 591, "p": 2, "armor": 0}, doc["states"])
 
@@ -250,6 +258,54 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(doc["provenance"]["redacted"])
         self.assertEqual(doc["players"][0]["label"], "private-host")
         self.assertNotIn("private-input", json.dumps(doc))
+
+    def test_extra_views_project_motion_and_private_attempts(self):
+        tools = self.folder / "tools"
+        tools.mkdir()
+        (tools / "extract_spike_interactions.py").write_text(
+            """import json, sys
+from pathlib import Path
+data = {"schema_version":1,"counts":{"attempts":2},
+        "plant_attempts":[{"planter_net_guid":10,"start_time_ms":700,
+                           "end_time_ms":800,"outcome":"planted","subject":"private-host"}],
+        "defuse_attempts":[{"defuser_net_guid":12,"start_time_ms":1200,
+                            "end_time_ms":1600,"outcome":"cancelled","subject":"private-guest"}]}
+Path(sys.argv[sys.argv.index("--out")+1]).write_text(json.dumps(data))
+""",
+            encoding="utf-8",
+        )
+        (tools / "extract_active_effects.py").write_text(
+            """import pyarrow as pa, pyarrow.parquet as pq, sys
+def write(flag, rows):
+    pq.write_table(pa.Table.from_pylist(rows),sys.argv[sys.argv.index(flag)+1])
+effect={"actor_net_guid":33,"open_ms":500,"close_ms":700,"effect_type":"smoke",
+        "actor_kind":"zone","spawn_x":100,"spawn_y":200,"spawn_z":300}
+write("--out",[effect,dict(effect,actor_kind="projectile")])
+write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement",
+                   "x":10,"y":20,"z":30} for t in [550,550,552,705]])
+""",
+            encoding="utf-8",
+        )
+        doc = pack(self.export, tools=tools)
+        raw = json.dumps(doc, allow_nan=False)
+        self.assertNotIn("private-", raw)
+        self.assertNotIn("actor_net_guid", raw)
+        self.assertEqual(doc["provenance"]["counts"]["smoke"], 1)
+        self.assertEqual(doc["provenance"]["counts"]["actorMotion"], 2)
+        events = {e["kind"]: e for e in doc["events"]}
+        self.assertEqual(events["smoke"]["motion"], [550, 10, 20, 30, 552, 10, 20, 30])
+        self.assertEqual(events["planting"]["p"], 1)
+        self.assertEqual(
+            events["defusing"], {"kind": "defusing", "outcome": "cancelled", "p": 2, "t": 1200, "end": 1600}
+        )
+
+    def test_rejected_tools_fall_back_to_parquet(self):
+        (self.folder / "extract_spike_interactions.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+        (self.folder / "extract_active_effects.py").write_text("raise SystemExit(2)\n", encoding="utf-8")
+        doc = pack(self.export, tools=self.folder)
+        self.assertEqual(doc["provenance"]["extractors"]["active_effects"]["status"], "rejected")
+        self.assertEqual(doc["provenance"]["counts"]["smoke"], 2)
+        self.assertEqual(doc["provenance"]["counts"]["plant"], 1)
 
     def test_unavailable_layers_remain_visible(self):
         for table in ("actors", "fields", "events", "net_guids"):

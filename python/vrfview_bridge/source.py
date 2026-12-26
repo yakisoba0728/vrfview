@@ -32,7 +32,7 @@ COLUMNS = (
 # Filter dictionary *values*, before Arrow expands millions of rows to Python.
 FIELDS = (
     r"^(241|Money|NumUltimatePoints|AggregateAssists|CurrentEquippable|NewCurrentEquippable|"
-    r"SpawnedCharacter|UltimateActive|MulticastSetPhase.NewPhase|RoundResults\[\d+\]\."
+    r"SpawnedCharacter|bUltimateActive|MulticastSetPhase\.NewPhase|RoundResults\[\d+\]\."
     r"(WinningTeam|WinningTeamRole|RoundResult|RoundNumber)|"
     r"Owner|Instigator|CurrentDefuser|TimeRemainingToExplode|DefuseProgress|PlantedAtSite|"
     r"Bomb(PlantedRPC\.(BombPlanter|PlantSite|PlantLocation)|PlantStartRPC\.Planter|"

@@ -47,6 +47,9 @@ export type ReplayEvent = {
   vector?: Vec
   points?: Point[]
   times?: number[]
+  /** Observed updates to the event's starting position, interleaved t,x,y,z. */
+  motion?: number[]
+  outcome?: 'planted' | 'cancelled' | 'superseded' | 'open_at_end' | 'completed' | 'bomb_closed'
   radius?: number
   site?: string
   weapon?: string
@@ -161,6 +164,17 @@ export function validate(value: unknown): Bundle {
         check(e.at === undefined || point(e.at, 3), 'event position')
         check(e.vector === undefined || point(e.vector, 3), 'event direction')
         check(e.site === undefined || label(e.site), 'site')
+        check(e.outcome === undefined || (typeof e.outcome === 'string' &&
+          ['planted', 'cancelled', 'superseded', 'open_at_end', 'completed', 'bomb_closed'].includes(e.outcome)),
+          'interaction result')
+        if (e.motion !== undefined) {
+          const a = e.motion
+          check(Array.isArray(a) && a.length > 0 && a.length % 4 === 0, 'actor motion stride')
+          for (let i = 0; i < a.length; i += 4) {
+            check(timestamp(a[i]) && a[i] >= e.t && (!i || a[i] > a[i - 4]), 'actor motion order')
+            check(finite(a[i + 1]) && finite(a[i + 2]) && finite(a[i + 3]), 'actor position')
+          }
+        }
         check(e.points === undefined || (Array.isArray(e.points) && e.points.every(v => point(v, 2))), 'geometry')
         check(e.times === undefined || (Array.isArray(e.times) && Array.isArray(e.points) &&
           e.points.length === e.times.length && e.times.every(timestamp)), 'geometry clocks')

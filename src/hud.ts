@@ -103,6 +103,7 @@ export class Hud {
     if (e.kind === 'kill') return `${this.name(e.p)} → ${this.name(e.target)}${e.weapon ? ' · ' + e.weapon : ''}`
     if (e.kind === 'plant') return 'Planted' + (e.site ? ' at ' + e.site : '') + (e.p ? ' · ' + this.name(e.p) : '')
     if (e.kind === 'defusing' && e.active === false) return 'Defuse stopped'
+    if (e.outcome) return [label(e.kind), e.p ? this.name(e.p) : '', label(e.outcome)].filter(Boolean).join(' · ')
     if (e.kind === 'ultimate') return 'Ultimate marker · ' + this.name(e.p)
     if (e.kind === 'blind') return 'Blind · ' + this.name(e.target ?? e.p)
     return label(e.kind) + (e.p ? ' · ' + this.name(e.p) : '')

@@ -7,7 +7,7 @@ import { glyphs, roleIcon } from './glyphs.js'
 import type { Icon } from './glyphs.js'
 import { side, STRIDE } from './model.js'
 import type { Point, ReplayEvent, Side, Vec } from './model.js'
-import { heatmap, Replay, sampleAfter } from './playback.js'
+import { heatmap, positionAt, Replay, sampleAfter } from './playback.js'
 import type { Frame, Heat, PlayerFrame } from './playback.js'
 import { Terrain, polyline } from './terrain.js'
 
@@ -216,20 +216,24 @@ export class Board {
 
   private effect(e: ReplayEvent, frame: Frame, m: Matrix) {
     const { ctx, layers, camera } = this
-    const q = e.at && project(m, e.at)
+    const position = positionAt(e, frame.t)
+    const q = position && project(m, position)
     const duration = e.end === undefined ? undefined : e.end - e.t
     const remaining = e.end === undefined ? undefined : e.end - frame.t
     ctx.save()
     ctx.globalAlpha = clamp(Math.min(frame.t - e.t, remaining ?? 1000) / 360, 0, 1)
     if (e.kind === 'smoke' && layers.smoke && q) {
-      const radius = Math.max(6, (e.radius ?? 440) * camera.scale)
+      const radius = e.radius ? Math.max(6, e.radius * camera.scale) : 18
       const g = ctx.createRadialGradient(...q, 0, ...q, radius)
       g.addColorStop(0, '#90a7e861'); g.addColorStop(0.86, '#94a6ef89'); g.addColorStop(1, '#818dd9c7')
       if (!e.radius) ctx.setLineDash([3, 3])
       disc(ctx, q, radius, g, '#9dadf3b0')
       ctx.save(); ctx.clip()
       ctx.beginPath()
-      for (let i = -2 * radius; i < 2 * radius; i += 6) {
+      // Limit stripes to the visible canvas even for distant, zoomed-in effects.
+      const left = Math.max(-2 * radius, -q[0] - radius)
+      const right = Math.min(2 * radius, camera.width - q[0])
+      for (let i = left; i < right; i += 6) {
         ctx.moveTo(q[0] + i, q[1] - radius); ctx.lineTo(q[0] + i + radius, q[1] + radius)
       }
       ctx.strokeStyle = '#c8d0ff29'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore()
@@ -237,7 +241,7 @@ export class Board {
       if (remaining && radius > 14) text(ctx, Math.ceil(remaining / 1000) + 's', q[0], q[1], 10, '#e2e6ff')
     } else if (q && ((e.kind === 'ground' && layers.ground) || (e.kind === 'trap' && layers.trap))) {
       const trap = e.kind === 'trap'
-      const radius = Math.max(5, (e.radius ?? (trap ? 150 : 340)) * camera.scale)
+      const radius = e.radius ? Math.max(5, e.radius * camera.scale) : trap ? 10 : 15
       const tint = trap ? '#ff98d7' : '#ff9855'
       if (!e.radius) ctx.setLineDash([4, 3])
       disc(ctx, q, radius, tint + '45', tint, 1.5)

@@ -17,6 +17,8 @@ from .source import counters
 REPORTS = {
     "rounds": None,
     "spike_carrier": None,
+    "spike_interactions": None,
+    "active_effects": None,
     "damage_events": None,
     "firing": "shots",
     "blinds": "entries",
@@ -29,7 +31,7 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
     if tools is None:
         provenance["notes"].append(
             "Direct Parquet projection. Pass --tools for validated blinds, "
-            "cell geometry, carrier intervals and firing reports."
+            "cell geometry, moving effects, spike attempts and firing reports."
         )
         return {}
     views = {}
@@ -61,6 +63,12 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
                 if report
                 else ["--export", root, "--out", destination]
             )
+            tracks = Path(work) / "tracks.parquet"
+            if name == "active_effects":
+                flags.extend(("--tracks", tracks))
+            if name == "spike_interactions":
+                destination = Path(work) / "view.json"
+                flags[-1] = destination
             result = subprocess.run(
                 [sys.executable, "-B", script.resolve(), *flags],
                 env=env,
@@ -78,17 +86,40 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
             if result.returncode:
                 status["status"] = "rejected"
                 continue
-            if report:
+            if name == "spike_interactions":
+                data = json.loads(destination.read_bytes())
+                if data.get("schema_version") != 1:
+                    status["status"] = "unsupported"
+                    continue
+                status["counts"] = counters(data.get("counts", {}))
+                views[name] = _attempts(data)
+            elif report:
                 with (destination / f"{report}.ndjson").open(encoding="utf-8") as handle:
                     views[name] = [_project(name, json.loads(line)) for line in handle]
             else:
                 with pq.ParquetFile(destination) as table:
                     columns = [c for c in table.schema_arrow.names if "subject" not in c]
                     views[name] = table.read(columns=columns, use_threads=False).to_pylist()
+                if name == "active_effects" and tracks.is_file():
+                    with pq.ParquetFile(tracks) as table:
+                        views["actor_tracks"] = table.read(
+                            columns=["actor_net_guid", "time_ms", "source", "x", "y", "z"],
+                            use_threads=False,
+                        ).to_pylist()
+                    status["motionRows"] = len(views["actor_tracks"])
             status.update(status="ok", rows=len(views[name]))
     if any(v["status"] != "ok" for v in provenance["extractors"].values()):
         provenance["notes"].append("Some extractor views are unavailable. See extractor status for details.")
     return views
+
+
+def _attempts(data):
+    attempts = []
+    keys = ("start_time_ms", "end_time_ms", "outcome", "planter_net_guid", "defuser_net_guid")
+    for kind in ("plant", "defuse"):
+        for row in data[kind + "_attempts"]:
+            attempts.append({"kind": kind, **{key: row.get(key) for key in keys}})
+    return attempts
 
 
 def _project(name, row):

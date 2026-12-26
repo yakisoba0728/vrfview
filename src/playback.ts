@@ -17,7 +17,7 @@ export interface PlayerFrame extends Player, Partial<Omit<State, 't' | 'p'>> {
   carrier: boolean
 }
 type Spike = {
-  status: 'carried' | 'dropped' | 'planted' | 'defusing' | 'defused' | 'exploded'
+  status: 'carried' | 'dropped' | 'planting' | 'planted' | 'defusing' | 'defused' | 'exploded'
   carrier?: number
   at?: Vec
   seconds?: number
@@ -27,6 +27,9 @@ type Spike = {
   progressAt?: number
   plantedAt?: number
   site?: string
+  expires?: number
+  attemptEnd?: number
+  motion?: number[]
 }
 type Moment = { t: number }
 type SpikeMoment = Moment & Spike
@@ -44,14 +47,21 @@ export function upperBound<T extends Moment>(items: T[], t: number) {
 const lastAt = <T extends Moment>(rows: T[], t: number): T | undefined => rows[upperBound(rows, t) - 1]
 
 /** First sample strictly after t, returned as an offset in the interleaved buffer. */
-export function sampleAfter(a: ArrayLike<number>, t: number) {
-  let low = 0, high = a.length / STRIDE
+export function sampleAfter(a: ArrayLike<number>, t: number, stride = STRIDE) {
+  let low = 0, high = a.length / stride
   while (low < high) {
     const mid = (low + high) >>> 1
-    if (a[mid * STRIDE] <= t) low = mid + 1
+    if (a[mid * stride] <= t) low = mid + 1
     else high = mid
   }
-  return low * STRIDE
+  return low * stride
+}
+
+/** Placed objects hold their last observed location. Do not tween through walls. */
+export function positionAt(e: { at?: Vec, motion?: number[] }, t: number): Vec | undefined {
+  const a = e.motion
+  const i = a ? sampleAfter(a, t, 4) : 0
+  return a && i ? [a[i - 3], a[i - 2], a[i - 1]] : e.at
 }
 
 export function angleDelta(a: number, b: number) {
@@ -95,21 +105,36 @@ export type Frame = {
   feed: ReplayEvent[]
 }
 
+function spikeAt(last: SpikeMoment | undefined, t: number): Spike | undefined {
+  if (!last || last.expires !== undefined && t >= last.expires) return
+  if (last.attemptEnd !== undefined && t >= last.attemptEnd) {
+    if (last.status === 'defusing') return { ...last, status: 'planted', attemptEnd: undefined }
+    if (last.status === 'planting') return last.carrier ? { ...last, status: 'carried', attemptEnd: undefined } : undefined
+  }
+  return last.motion ? { ...last, at: positionAt(last, t) } : last
+}
+
 function nextSpike(previous: Spike | undefined, e: ReplayEvent, point?: Vec): Spike | undefined {
   if (previous?.status === 'exploded' || previous?.status === 'defused') return
-  if (e.kind === 'carry' && previous?.plantedAt === undefined) return { status: 'carried', carrier: e.p }
-  if (e.kind === 'drop' && previous?.plantedAt === undefined) return { status: 'dropped', at: e.at ?? point }
+  if (e.kind === 'carry' && previous?.plantedAt === undefined) return { status: 'carried', carrier: e.p, expires: e.end }
+  if (e.kind === 'drop' && previous?.plantedAt === undefined) return {
+    status: 'dropped', at: e.at ?? point, motion: e.motion, expires: e.end,
+  }
+  if (e.kind === 'planting' && previous?.plantedAt === undefined && e.end !== undefined) return {
+    status: 'planting', carrier: e.p ?? previous?.carrier, expires: previous?.expires, attemptEnd: e.end,
+  }
   if (e.kind === 'plant') return {
     status: 'planted', at: e.at ?? point, plantedAt: e.t, site: e.site,
     seconds: e.seconds, duration: e.seconds, fuseAt: e.t,
   }
   if (e.kind === 'defuse' || e.kind === 'explode') {
-    return { ...previous, status: e.kind === 'defuse' ? 'defused' : 'exploded', carrier: undefined }
+    return { ...previous, status: e.kind === 'defuse' ? 'defused' : 'exploded', carrier: undefined,
+      at: e.at ?? previous?.at, expires: undefined, attemptEnd: undefined }
   }
   if (previous?.plantedAt === undefined) return
   if (e.kind === 'defusing') return {
     ...previous, status: e.active === false ? 'planted' : 'defusing', progressAt: e.t,
-    progress: e.seconds ?? previous.progress,
+    progress: e.seconds ?? previous.progress, attemptEnd: e.end,
   }
   if (e.kind === 'fuse') return { ...previous, seconds: e.seconds, duration: previous.duration ?? e.seconds, fuseAt: e.t }
   if (e.kind === 'progress') return { ...previous, progress: e.seconds, progressAt: e.t }
@@ -164,7 +189,8 @@ export class Replay {
         if (e.target) add(e.target, e.t, 'death')
       }
       if (e.kind === 'revive' && e.p) add(e.p, e.t, 'revive')
-      const entries = this.spikes[i], previous = entries.at(-1)
+      if (!objective.has(e.kind) && e.kind !== 'progress' && e.kind !== 'fuse') continue
+      const entries = this.spikes[i], previous = spikeAt(entries.at(-1), e.t)
       const owner = e.kind === 'plant' ? e.p : previous?.carrier
       const pos = (e.kind === 'drop' || e.kind === 'plant') && owner ? this.pose(owner, e.t) : undefined
       const spike = nextSpike(previous, e, pos && [pos.x, pos.y, pos.z])
@@ -177,7 +203,7 @@ export class Replay {
   frame(t: number): Frame {
     const index = roundIndex(this.data.rounds, t)
     const round = this.data.rounds[index], score = { ...this.scores[index] }
-    const spike = lastAt(this.spikes[index], t)
+    const spike = spikeAt(lastAt(this.spikes[index], t), t)
     const effects = this.effects[index].filter(e => e.t <= t && t < (e.end ?? e.t + 750))
     const events = this.events[index], kills = this.kills[index]
     const n = upperBound(kills, t)

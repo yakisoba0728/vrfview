@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Camera, apply, calibration, compose, distance, inverse, twoPoint } from '../dist/geometry.js'
-import { Replay, angleDelta, interpolate, sampleAfter, heatmap } from '../dist/playback.js'
+import { Replay, angleDelta, interpolate, positionAt, sampleAfter, heatmap } from '../dist/playback.js'
 import { boundsOf } from '../dist/geometry.js'
 import { boundaries, density, landmarks } from '../dist/terrain.js'
 import { validate, side } from '../dist/model.js'
@@ -105,6 +105,42 @@ test('heat bins count observed positions and distinguish kill from death coordin
   assert.equal(sum(heat('kills', 'attack')) + sum(heat('kills', 'defend')), sum(heat('deaths')))
   assert.equal(sum(heat('kills', 4)), 0)
   assert.notDeepEqual(heat('kills'), heat('deaths'))
+})
+
+test('effect motion respects observed timestamps and rejects malformed coordinates', () => {
+  const event = { t: 100, kind: 'smoke', at: [1, 2, 3], motion: [200, 4, 5, 6, 500, 7, 8, 9] }
+  assert.deepEqual(positionAt(event, 150), [1, 2, 3])
+  assert.deepEqual(positionAt(event, 200), [4, 5, 6])
+  assert.deepEqual(positionAt(event, 499), [4, 5, 6])
+  assert.deepEqual(positionAt(event, 500), [7, 8, 9])
+  for (const motion of [[1, 1, 2], [200, 0, NaN, 2], [200, 0, 1, 2, 150, 0, 1, 2]]) {
+    assert.throws(() => validate({ ...data, events: [{ ...event, motion }] }))
+  }
+})
+
+test('spike attempts expire at observed ends and remain seekable after restarts', () => {
+  const events = [
+    { t: 100, kind: 'carry', p: 1, end: 400 },
+    { t: 200, kind: 'planting', p: 1, end: 260, outcome: 'cancelled' },
+    { t: 500, kind: 'drop', at: [20, 20, 0], motion: [520, 30, 30, 0] },
+    { t: 1000, kind: 'plant', at: [100, 10, 0], seconds: 45 },
+    { t: 1100, kind: 'defusing', p: 9, end: 1500, outcome: 'cancelled' },
+    { t: 1200, kind: 'progress', seconds: 0.1 },
+    { t: 1400, kind: 'fuse', seconds: 44.6 },
+    { t: 2000, kind: 'defusing', p: 9, end: 9000, outcome: 'completed' },
+    { t: 9000, kind: 'defuse', p: 9 },
+  ]
+  const match = new Replay(validate({ ...data, events }))
+  const spike = t => match.frame(t).spike
+  assert.equal(spike(202).status, 'planting')
+  assert.equal(spike(260).status, 'carried')
+  assert.equal(spike(400), undefined)
+  assert.deepEqual(spike(530).at, [30, 30, 0])
+  assert.equal(spike(1400).status, 'defusing')
+  assert.equal(spike(1500).status, 'planted')
+  assert.equal(spike(8500).status, 'defusing')
+  assert.equal(spike(9000).status, 'defused')
+  assert.equal(spike(1200).progress, 0.1)
 })
 
 test('movement footprint yields closed corridors and robust spawns and plant sites', () => {

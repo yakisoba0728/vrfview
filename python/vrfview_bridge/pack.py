@@ -6,6 +6,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 
+from .effects import Effects
 from .observations import (
     agent,
     coords,
@@ -13,7 +14,6 @@ from .observations import (
     event_groups,
     identity,
     item,
-    lifetime_events,
     shot,
     snapshot_fields,
     tag_table,
@@ -30,7 +30,6 @@ TIMELINE = {
     "spikePlanted": "plant",
     "spikeDefused": "defuse",
     "spikeExploded": "explode",
-    "characterUltimateUsed": "ultimate",
     "switchTeams": "switch",
 }
 SCALARS = {"Money": "credits", "NumUltimatePoints": "ult", "AggregateAssists": "assists"}
@@ -51,7 +50,9 @@ class Projection:
         self.source, self.views = source, views
         self.diag = source.diag
         self.players, self.states, self.pawns, self.subjects = identity(source, redact)
-        self.zones, self.ends = lifetime_events(source)
+        self.effects = Effects(source, views)
+        self.ends = self.effects.ends
+        self.active_ult = {}
         self.tags = tag_table(source.manifest)
         self.events, self.changes = [], []
         self.results, self.phases = defaultdict(dict), defaultdict(list)
@@ -75,6 +76,10 @@ class Projection:
                     player["agent"] = player["agent"] or agent(self.source.classes.get(value))
             elif name in SCALARS and state and finite(value):
                 self.changes.append({"t": t, "p": state, SCALARS[name]: value})
+            elif name == "bUltimateActive" and state and type(value) is bool:
+                if value and not self.active_ult.get(state):
+                    self.events.append(item(t=t, kind="ultimate", p=state))
+                self.active_ult[state] = value
             elif name in ("CurrentEquippable", "NewCurrentEquippable") and body and value is not None:
                 self.changes.append({"t": t, "p": body, "weapon": weapon(self.source.classes.get(value))})
             elif name == "MulticastSetPhase":
@@ -133,7 +138,7 @@ class Projection:
                     site=_site(values.get("PlantSite")),
                 )
             )
-        elif name == "BombPlantStartRPC":
+        elif name == "BombPlantStartRPC" and "spike_interactions" not in self.views:
             self.events.append(item(t=t, kind="planting", p=self.pawns.get(values.get("Planter"))))
         elif name == "BombDefusedRPC":
             self.defusers.append((t, self.pawns.get(values.get("DefusingCharacter"))))
@@ -141,12 +146,14 @@ class Projection:
             p = self.pawns.get(value)
             owner = self.source.classes.get(value, "")
             if p or "GroundPickup" in owner or "PickupProjectile" in owner:
-                self.carriers.append(item(t=t, kind="carry" if p else "drop", p=p, end=self.ends.get(actor)))
+                end = self.ends.get(actor)
+                pose = {} if p else self.effects.dropped(value, t, end)
+                self.carriers.append(item(t=t, kind="carry" if p else "drop", p=p, end=end, **pose))
             elif value:
                 self.diag["unresolvedCarrier"] += 1
                 self.carriers.append(item(t=t))
         elif "TimedBomb" in cls:
-            if name == "CurrentDefuser" and value is not None:
+            if name == "CurrentDefuser" and value is not None and "spike_interactions" not in self.views:
                 self.events.append(item(t=t, kind="defusing", p=self.pawns.get(value), active=bool(value)))
             if name in ("TimeRemainingToExplode", "DefuseProgress") and finite(value):
                 self.events.append(
@@ -172,6 +179,25 @@ class Projection:
         )
 
     def enrich(self):
+        for row in self.views.get("spike_interactions", ()):
+            start, end = row["start_time_ms"], row["end_time_ms"]
+            if start is None or (end is not None and end < start):
+                self.diag["unplacedAttempts"] += 1
+                continue
+            plant = row["kind"] == "plant"
+            outcome = row["outcome"]
+            self.events.append(
+                item(
+                    t=start,
+                    end=end,
+                    kind="planting" if plant else "defusing",
+                    p=self.pawns.get(row["planter_net_guid"] if plant else row["defuser_net_guid"]),
+                    outcome=outcome
+                    if outcome
+                    in ("planted", "cancelled", "superseded", "open_at_end", "completed", "bomb_closed")
+                    else None,
+                )
+            )
         for row in self.views.get("damage_events", ()):
             self.damage(
                 row["time_ms"],
@@ -187,8 +213,9 @@ class Projection:
         for row in self.views.get("spike_carrier", ()):
             p = self.pawns.get(row["carrier_pawn_guid"])
             if p or row["holder_kind"] == "loose":
+                pose = {} if p else self.effects.dropped(row["owner_net_guid"], row["from_ms"], row["to_ms"])
                 self.carriers.append(
-                    item(t=row["from_ms"], end=row["to_ms"], kind="carry" if p else "drop", p=p)
+                    item(t=row["from_ms"], end=row["to_ms"], kind="carry" if p else "drop", p=p, **pose)
                 )
             else:
                 self.diag["unresolvedCarrier"] += 1
@@ -225,18 +252,8 @@ class Projection:
 
     def geometry(self):
         for guid, points in self.walls.items():
-            if len(points) >= 2:
-                self.zones.append(
-                    item(
-                        t=points[0][0],
-                        kind="wall",
-                        at=points[0][1],
-                        end=self.ends.get(guid),
-                        points=[pt[:2] for _, pt in points],
-                        times=[t for t, _ in points],
-                    )
-                )
-        self.events.extend(self.zones)
+            self.effects.wall(guid, points)
+        self.events.extend(self.effects.zones)
         cells = {}
         for row in self.views.get("ground_volumes", ()):
             if row["population"] != "fields":
@@ -337,6 +354,9 @@ class Projection:
             if event.get("lethal"):
                 lethal[event["target"]].append(event)
         for row in self.source.timeline:
+            if row["group"] == "characterUltimateUsed":
+                # Repeated event markers alone cannot establish activation count.
+                self.diag["ultimateMarkers"] += 1
             t, kind = row["time1"], TIMELINE.get(row["group"])
             if not kind:
                 continue
@@ -347,25 +367,24 @@ class Projection:
             segment = rounds[index]
             checked = trusted.get(segment.get("sourceNumber"))
             event = {"kind": kind, "t": t}
-            if kind in ("kill", "ultimate"):
+            if kind == "kill":
                 if "payload_name" in row and not row["payload_name"]:
                     self.diag["unverifiedEventLayout"] += 1
                 else:
                     event.update(item(p=self.pawns.get(row.get("word0"))))
-                    if kind == "kill":
-                        victim = self.pawns.get(row.get("word1"))
-                        event.update(item(target=victim))
-                        matches = [e for e in lethal[victim] if abs(e["t"] - t) <= 100]
-                        if len(matches) == 1:
-                            event.update(
-                                {
-                                    k: matches[0][k]
-                                    for k in ("head", "weapon", "wallbang", "at")
-                                    if k in matches[0]
-                                }
-                            )
-                        else:
-                            self.diag["unmatchedKillDamage"] += 1
+                    victim = self.pawns.get(row.get("word1"))
+                    event.update(item(target=victim))
+                    matches = [e for e in lethal[victim] if abs(e["t"] - t) <= 100]
+                    if len(matches) == 1:
+                        event.update(
+                            {
+                                k: matches[0][k]
+                                for k in ("head", "weapon", "wallbang", "at")
+                                if k in matches[0]
+                            }
+                        )
+                    else:
+                        self.diag["unmatchedKillDamage"] += 1
             elif kind == "plant":
                 plants = [e for e in self.plants if segment["start"] <= e["t"] < segment["end"]]
                 if len(plants) == 1:
