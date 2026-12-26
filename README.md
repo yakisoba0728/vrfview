@@ -2,7 +2,7 @@
 
 A 2D tactical replay viewer for [vrfkit](https://github.com/yakisoba0728/vrfkit). Open a local match, follow a player, inspect a fight or draw a route on a round. The browser renders the replay using TypeScript and Canvas 2D. There is no replay backend.
 
-**Try the demo first.** Foundry is an original 26-round scenario with ten fictional players, three sites, a side swap and overtime. It opens paused during a post-plant. Press **Space** to play, **H** to compare density and **?** for controls. The scenario is generated locally from source.
+**Try the demo first.** Foundry is an original 26-round scenario with ten fictional players, three sites, a side swap and overtime. It opens paused during a post-plant. Press **Space** to play, **H** to compare density and **?** for controls. The scenario is generated locally from source. Choose **Data → Download Foundry demo** for a portable v1 file.
 
 ## Run the viewer
 

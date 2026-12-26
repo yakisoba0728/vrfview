@@ -1,6 +1,7 @@
 import { decodeImage, release, restoreMap, saveMap } from './assets.js'
 import type { LocalMap } from './assets.js'
 import type { Board } from './board.js'
+import { download } from './download.js'
 import { boundTransform, calibration, determinant, neutral, orientImage, twoPoint } from './geometry.js'
 import { active, button, el, input, select } from './hud.js'
 import type { Point } from './model.js'
@@ -73,12 +74,7 @@ export class MapControls {
     button('cal-save').onclick = () => {
       if (!this.board.custom) return
       const data = JSON.stringify({ affine: this.board.custom.transform }, null, 2)
-      const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
-      const link = document.createElement('a')
-      link.download = 'map-calibration.json'
-      link.href = url
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      download(new Blob([data], { type: 'application/json' }), 'map-calibration.json')
     }
     button('start-cal').onclick = () => this.begin()
     button('cancel-cal').onclick = () => this.cancel()

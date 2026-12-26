@@ -2,6 +2,7 @@ import { Art } from './assets.js'
 import { Board, defaultLayers, layerNames } from './board.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
+import { downloadDemo } from './download.js'
 import { tools } from './drawing.js'
 import type { Tool } from './drawing.js'
 import { clamp, distance } from './geometry.js'
@@ -174,6 +175,7 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   loop = false
   active(button('loop'), loop)
   panel()
+  button('save-demo').hidden = !synthetic
   syncLayers()
   setTool('pan')
   loadAssets(deferImagery)
@@ -210,6 +212,12 @@ function openFiles(files: File[]) {
 }
 
 button('demo').onclick = () => { worker?.terminate(); worker = undefined; message(''); install(demo(), true) }
+button('save-demo').onclick = async () => {
+  const save = button('save-demo')
+  save.disabled = true
+  try { await downloadDemo() } catch (reason) { error(reason) }
+  finally { save.disabled = false }
+}
 button('open').onclick = () => input('file').click()
 button('map-open').onclick = () => input('image-file').click()
 button('cal-open').onclick = () => input('cal-file').click()

@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { gzipSync } from 'node:zlib'
+import { gzipSync, gunzipSync } from 'node:zlib'
 import { demo } from '../dist/demo.js'
 import { chromium, until } from './chrome.mjs'
 
@@ -144,6 +144,31 @@ try {
   await capture('foundry-heatmap')
   await click('#close')
   await key('h')
+  const stroke = async (tool, points) => {
+    await click('[data-tool="' + tool + '"]')
+    const [start, ...rest] = points.map(([x, y]) => [stage.left + stage.width * x, stage.top + stage.height * y])
+    await mouse('mousePressed', ...start)
+    for (const p of rest) await mouse('mouseMoved', ...p)
+    await mouse('mouseReleased', ...rest.at(-1))
+    await tick()
+  }
+  await stroke('arrow', [[0.2, 0.83], [0.092, 0.68]])
+  await stroke('pen', [[0.092, 0.64], [0.09, 0.61], [0.091, 0.55], [0.128, 0.517], [0.154, 0.487], [0.166, 0.449]])
+  await stroke('circle', [[0.18, 0.385], [0.22, 0.405]])
+  await stroke('ruler', [[0.78, 0.795], [0.85, 0.661]])
+  await mouse('mouseMoved', 3, 3)
+  await capture('foundry-coaching')
+  assert.notEqual((await pixels()).digest, initial.digest)
+  await click('#clear')
+  await click('[data-tool="pan"]')
+  assert.equal((await pixels()).digest, initial.digest)
+  await click('#data-button')
+  await click('#save-demo')
+  const exported = join(work, 'Foundry.vrfview.json.gz')
+  await until(() => existsSync(exported), 'demo bundle download')
+  const fileBytes = readFileSync(exported)
+  assert.ok(gunzipSync(fileBytes).toString() === JSON.stringify(demo()), 'demo download changed the match')
+  await click('#close')
   await click('[data-round="3"]')
   assert.equal(await js('document.getElementById("round-number").textContent'), 'R4')
   const early = await pixels()
@@ -268,6 +293,7 @@ try {
   await click('#close')
   await send('Page.navigate', { url: base + '/?bundle=sample.vrfview.json.gz' })
   await check('document.getElementById("map-name")?.textContent==="Test grid"')
+  assert.equal(await js('document.getElementById("save-demo").hidden'), true)
   // Pistol rounds only use sidearms. The mock weapon is a rifle.
   await click('[data-round="1"]')
   await check('document.getElementById("map-mode")?.textContent==="Minimap" && document.querySelector(".badge img") && document.querySelector(".weapon-image")!==null')
@@ -302,6 +328,13 @@ try {
   await click('#demo')
   await file('#file', [local])
   await check('document.getElementById("map-name").textContent==="Test grid"')
+  const unsupported = join(work, 'unsupported.json')
+  writeFileSync(unsupported, JSON.stringify({ format: 'vrfview', version: 7 }))
+  await file('#file', [unsupported])
+  await check('document.getElementById("toast").textContent.includes("Invalid vrfview")')
+  assert.equal(await js('document.getElementById("map-name").textContent'), 'Test grid')
+  await file('#file', [exported])
+  await check('document.getElementById("map-name").textContent==="Foundry" && document.getElementById("round-number").textContent==="R1"')
   // Optional local-only packer smoke. No screenshots after the synthetic section.
   const inputs = JSON.parse(process.env.VRFVIEW_SMOKE_INPUTS || '[]')
   for (const files of inputs) {
@@ -316,7 +349,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ consoleAndPageErrors: errors.length, variance: [initial.variance, early.variance, late.variance],
-    fps, mockCacheEntries: cached, localInputSets: inputs.length, checks: 'ok' }))
+    fps, demoGzipBytes: fileBytes.length, mockCacheEntries: cached, localInputSets: inputs.length, checks: 'ok' }))
 } finally {
   if (client) await client.close()
   server.close()
