@@ -42,14 +42,18 @@ const rotates: Point[][] = [
   [[94, 43], [103, 43], [114, 43], [114, 40], [123, 40], [131, 40]],
 ]
 
-function path(id: number, r: number, attack: boolean, site: number): Point[] {
+function path(id: number, r: number, attack: boolean, site: number, retake: boolean): Point[] {
   const local = (id - 1) % 5
   const featured = r === DEMO_ROUND
-  const lane = featured ? (attack ? [1, 2, 3, 4, 5] : [0, 1, 3, 4, 6])[local] :
+  const lane = retake ? [1, 3, 5][site] : featured ? (attack ? [1, 2, 3, 4, 5] : [0, 1, 3, 4, 6])[local] :
     local === 1 ? [0, 2, 5][site] : (2 * local + r * 3 + Number(attack)) % 7
   const spawn: Point = [72 + local * 4, (attack ? 89 : 10) + (local % 2) * 2]
   const route = (attack ? attacks : defense)[lane]
   const points = [spawn, ...route]
+  if (retake) {
+    const location: Point = [sites[site][0] + 1.45, sites[site][1] + 1.1]
+    return [...points, route[5], route[5], location, location, location, route[5]]
+  }
   if (featured && (local !== 1 || !attack)) {
     const contact: Point[] = attack ? [[35, 59], [68, 46], [89, 63], [110, 58], [136, 62]] :
       [[14, 33], [49, 24], [80, 26], [103, 32], [143, 30]]
@@ -69,12 +73,12 @@ function path(id: number, r: number, attack: boolean, site: number): Point[] {
 }
 
 const times = [0, 9400, 18400, 25500, 32800, 40500, 50000, 55300, 65000, 73000, 81000, 87500, 93500, 104000]
-function at(route: Point[], ms: number, id: number, planting = false): Vec {
+function at(route: Point[], ms: number, id: number, stationary = false): Vec {
   const j = Math.max(1, times.findIndex(t => t >= ms))
   const a = route[j - 1], b = route[j]
   const u = (ms - times[j - 1]) / (times[j] - times[j - 1])
   const move = u * u * (3 - 2 * u)
-  const sway = planting ? 0 : 0.6
+  const sway = stationary ? 0 : 0.6
   return world([a[0] + (b[0] - a[0]) * move + Math.sin(ms / 2900 + id) * sway,
     a[1] + (b[1] - a[1]) * move + Math.cos(ms / 1630 + id) * sway])
 }
@@ -103,14 +107,26 @@ export function demo() {
     const post = result === 'detonation' ? 95000 : result === 'defuse' ? 90100 : 93100
     const end = start + post + 6000
     rounds.push({ number: r + 1, start, live: start + 18500, post: start + post, end, attack, winner, result })
-    const routes = players.map(p => path(p.id, r, p.team === attack, site))
-    const position = (id: number, ms: number) => at(routes[id - 1], ms, id, id === a + 2 && Math.abs(ms - 50000) <= 300)
+    const routes = players.map(p => path(p.id, r, p.team === attack, site, result === 'defuse' && p.id === d + 3))
+    const position = (id: number, ms: number) => {
+      if (id === a + 2 && r % 3 === 2 && ms >= 29000 && ms < 40500) {
+        ms = 29000 + Math.max(0, ms - 32500) * 11500 / 8000
+      }
+      // Reach the site before starting the plant and hold through completion.
+      if (plant && id === a + 2 && ms >= 40500 && ms <= 50000) {
+        ms = Math.min(50000, 40500 + (ms - 40500) * 9500 / 5400)
+      }
+      const stationary = (plant && id === a + 2 && Math.abs(ms - 50000) <= 300) ||
+        (result === 'defuse' && id === d + 3 && ms >= 81000 && ms <= 90500)
+      return at(routes[id - 1], ms, id, stationary)
+    }
     const add = (ms: number, kind: ReplayEvent['kind'], fields: Omit<ReplayEvent, 't' | 'kind'> = {}) => {
       if (fields.p) fields.p = seat(fields.p)
       if (fields.target) fields.target = seat(fields.target)
       events.push({ ...fields, kind, t: start + ms })
     }
     const gun = (id: number) => r === 0 || r === 12 ? id % 2 ? 'Ghost' : 'Classic' : weapons[(id + 9 + r) % 10]
+    const armor = (id: number) => r === 0 || r === 12 ? 0 : id % 3 ? 50 : 25
     if (r === 12 || r >= 24) add(0, 'switch')
     add(1000, 'carry', { p: a + 2 })
     if (r % 3 === 2) {
@@ -118,8 +134,9 @@ export function demo() {
       add(32500, 'carry', { p: a + 2 })
     }
     if (plant) {
-      add(46000, 'planting', { p: a + 2, end: start + 50000 })
+      add(46000, 'planting', { p: a + 2, end: start + 50000, outcome: 'planted' })
       add(50000, 'plant', { p: a + 2, at: world(target), site: 'ABC'[site], seconds: 45 })
+      for (let t = 55000; t < post; t += 5000) add(t, 'fuse', { seconds: (95000 - t) / 1000 })
     }
     const losses = new Map<number, number>()
     function burst(t: number, shooter: number, victim: number, fatal: boolean) {
@@ -127,7 +144,7 @@ export function demo() {
       const length = Math.max(1, Math.hypot(from[0] - hit[0], from[1] - hit[1]))
       const vector = hit.map((v, i) => (v - from[i]) / length) as Vec
       for (let n = 0; n < 4; n++) add(t - 290 + n * 92, 'shot', { p: shooter, at: from, vector, weapon: gun(shooter), burst: n })
-      const amount = fatal ? 124 : 36
+      const amount = fatal ? 156 : 36
       add(t, 'damage', { p: shooter, target: victim, amount, at: hit, weapon: gun(shooter), lethal: fatal })
       if (fatal) {
         losses.set(victim, t)
@@ -135,10 +152,16 @@ export function demo() {
         const helper = shooter === a + 2 ? a + 3 : shooter === d + 3 ? d + 2 : undefined
         if (helper) states.push({ p: seat(helper), t: start + t, assists: ++assists[seat(helper)] })
       }
-      states.push({ p: seat(victim), t: start + t, hp: fatal ? 0 : 76, armor: fatal ? 0 : 14 })
+      const absorbed = Math.min(armor(victim), amount * 2 / 3)
+      states.push({ p: seat(victim), t: start + t, hp: fatal ? 0 : 100 - amount + absorbed, armor: fatal ? 0 : armor(victim) - absorbed })
     }
     burst(26000, d + 2, a + 1, false)
     burst(34200, d + 3, a + 4, true)
+    if (r === 0) {
+      add(39900, 'revive', { p: a + 4 })
+      states.push({ t: start + 39900, p: seat(a + 4), hp: 100, armor: 0 })
+      losses.delete(a + 4)
+    }
     burst(46600, a + 1, d + 2, false)
     burst(53300, a + 2, d + 1, true)
     burst(53920, d + 3, a + 3, false)
@@ -162,20 +185,23 @@ export function demo() {
     }
     add(40500, 'trap', { p: d + 3, at: world([142, 53]), end: start + 79000, radius: 195 })
     add(45500, 'wall', { p: d + 5, points: [[110, 49], [116, 44], [123, 44]].map(p =>
-      world(p as Point).slice(0, 2) as Point), end: start + 62000 })
+      world(p as Point).slice(0, 2) as Point), times: [45500, 45800, 46100].map(t => start + t), end: start + 62000 })
     add(49800, 'ground', { p: a + 5, at: world([54, 65]), end: start + 57800, radius: 415 })
     add(54300, 'blind', { p: d + 4, target: a + 3, end: start + 56200 })
     add(63700, 'cells', { p: d + 5, points: [[-1000, 1200], [-900, 1200], [-1100, 1400]], end: start + 71800 })
+    add(71600, 'patch', { p: a + 5, points: [[400, 1050], [730, 750], [1050, 880], [900, 1350], [510, 1320]],
+      active: true, end: start + 79700 })
     add(27400, 'ability', { slot: 1, p: a + 2, at: position(a + 2, 27400) })
     add(75100, 'ultimate', { p: d + 3 })
     if (result === 'detonation') add(95000, 'explode', { at: world(target) })
     if (result === 'defuse') {
-      add(83100, 'defusing', { p: d + 3, active: true, seconds: 0 })
+      add(83100, 'defusing', { p: d + 3, active: true, end: start + 90100, outcome: 'completed', seconds: 0 })
+      for (let t = 83600; t < 90100; t += 500) add(t, 'progress', { seconds: (t - 83100) / 1000 })
       add(90100, 'defuse', { p: d + 3, at: world(target) })
     }
     for (const p of players) {
       const id = p.id, samples = tracks[seat(id) - 1].samples
-      states.push({ t: start, p: seat(id), hp: 100, armor: r === 0 || r === 12 ? 0 : id % 3 ? 50 : 25,
+      states.push({ t: start, p: seat(id), hp: 100, armor: armor(id),
         weapon: gun(id), credits: 200 + ((id * 11 + r * 7) % 40) * 100,
         ult: (id * 3 + r) % 8, assists: openingAssists[seat(id)] })
       const limit = losses.get(id) ?? end - start - 1
@@ -190,7 +216,11 @@ export function demo() {
     start = end
   }
   const counts: Record<string, number> = {
-    players: players.length, rounds: rounds.length, movement: tracks.reduce((n, tr) => n + tr.samples.length / 6, 0),
+    players: players.length, teams: players.length, rounds: rounds.length,
+    movement: tracks.reduce((n, tr) => n + tr.samples.length / 6, 0),
+  }
+  for (const s of states) for (const key of Object.keys(s)) {
+    if (key !== 't' && key !== 'p') counts[key] = (counts[key] ?? 0) + 1
   }
   for (const e of events) counts[e.kind] = (counts[e.kind] ?? 0) + 1
   return validate({ format: 'vrfview', version: 1, map: { name: 'Foundry' }, players, rounds, tracks,
@@ -200,7 +230,7 @@ export function demo() {
       notes: ['Generated locally. The layout, callsigns, movement and events are fictional.',
         'Two regulation halves and two overtime rounds.'],
       counts, diagnostics: { nonFinite: 0 }, manifest: { duration_ms: start },
-      layers: Object.fromEntries([...KINDS, 'movement', 'teams', 'credits', 'weapon', 'armor', 'hp', 'ult', 'assists']
+      layers: Object.fromEntries([...KINDS, 'movement', 'teams', 'players', 'rounds', 'credits', 'weapon', 'armor', 'hp', 'ult', 'assists']
         .map(k => [k, KINDS.includes(k as ReplayEvent['kind']) && !counts[k] ? 'empty' : 'present'])),
     } })
 }

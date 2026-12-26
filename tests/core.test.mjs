@@ -122,6 +122,36 @@ test('round playback restores life, side, score, feed and spike on backward seek
   assert.ok(replay.step(initial.start, -1) < initial.start)
 })
 
+test('Foundry interactions hold at the objective and each scripted death and revival is seekable', () => {
+  for (const events of replay.events) {
+    const plant = events.find(e => e.kind === 'plant')
+    for (const e of events) {
+      const actor = t => replay.frame(t).players.find(p => p.id === e.p)
+      if (e.kind === 'revive') {
+        assert.ok(actor(e.t - 1).deadAt)
+        assert.equal(actor(e.t).deadAt, undefined)
+        assert.equal(actor(e.t).hp, 100)
+      }
+      if (e.kind === 'kill') {
+        const victim = replay.frame(e.t).players.find(p => p.id === e.target)
+        assert.equal(victim.deadAt, e.t)
+        assert.equal(victim.hp, 0)
+        assert.equal(actor(e.t).deadAt, undefined)
+      }
+      if (e.kind === 'planting' || e.kind === 'defusing') {
+        assert.ok(plant.at)
+        const p = actor(e.t).pose
+        assert.ok(distance(plant.at, [p.x, p.y]) < 200)
+        for (let t = e.t; t < e.end; t += 50) {
+          assert.equal(replay.frame(t).spike.status, e.kind)
+          const q = actor(t).pose
+          assert.ok(distance([p.x, p.y], [q.x, q.y]) < 2)
+        }
+      }
+    }
+  }
+})
+
 test('heat bins count observed positions and distinguish kill from death coordinates', () => {
   const sum = bins => bins.reduce((n, b) => n + b.count, 0)
   const heat = (mode, who = 'all', all = false) => heatmap(replay, initial, { mode, who, all })
