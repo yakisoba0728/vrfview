@@ -1,7 +1,7 @@
 /** Runtime imagery. No replay-derived string ever enters an asset URL. */
 import { calibration, neutral } from './geometry.js'
 import type { Matrix, Orientation } from './geometry.js'
-import { language, locales } from './i18n.js'
+import { language, locales, ViewerError } from './i18n.js'
 import type { Language } from './i18n.js'
 import { finite, record } from './model.js'
 import type { Bundle, ReplayEvent } from './model.js'
@@ -156,7 +156,7 @@ export async function decodeImage(blob: Blob) {
   image.src = URL.createObjectURL(blob)
   try { await image.decode() } catch {
     URL.revokeObjectURL(image.src)
-    throw new Error('Choose a valid PNG, WebP or SVG map.')
+    throw new ViewerError('imageError')
   }
   return image
 }
