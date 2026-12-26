@@ -777,10 +777,11 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 @container (max-height: 310px) and (max-width: 435px) {
   #heat-legend div { display: none; }
 }
-@container (max-width: 370px), (max-height: 310px) and (max-width: 710px) {
+@container (max-width: 510px), (max-height: 310px) {
   #following { display: grid; grid-template-columns: auto auto; width: max-content; gap: 2px 6px; }
   #following .focus-info { display: contents; }
-  #following .focus-info > span { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
+  #following .focus-info > * { white-space: normal; overflow-wrap: anywhere; }
+  #following .focus-info > span { grid-column: 1 / -1; }
   #following strong { grid-area: 1 / 2; }
 }
 @container (max-height: 190px) and (max-width: 604px) {
