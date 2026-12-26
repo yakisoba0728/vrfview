@@ -234,3 +234,25 @@ test('caster, blind target and ultimate interval remain distinct on seeks', () =
   assert.throws(() => validate({ ...data, events: [{ ...events[1], effectAgent: '/not/a/name' }] }))
   assert.throws(() => validate({ ...data, states: [{ t: 0, p: 1, ultReady: 'yes' }] }))
 })
+
+test('Bind drill has ten distinct agents, three armor types and site-aligned interactions', () => {
+  const data = demo('Bind'), drill = new Replay(data)
+  assert.equal(data.map.url, '/Game/Maps/Duality/Duality')
+  assert.equal(data.provenance.source, 'synthetic')
+  assert.equal(new Set(data.players.map(p => p.agent)).size, 10)
+  const frame = drill.frame(data.rounds[DEMO_ROUND].start + DEMO_TIME)
+  assert.equal(frame.spike.site, 'B')
+  assert.deepEqual(new Set(frame.players.map(p => p.armorType)), new Set(['Light', 'Heavy', 'Plasma']))
+  assert.ok(frame.players.some(p => p.ultimateActive))
+  assert.ok(frame.effects.some(e => e.kind === 'smoke' && e.slot === 5))
+  assert.ok(frame.effects.some(e => e.kind === 'wall' && e.slot === 3))
+  for (const events of drill.events) {
+    const plant = events.find(e => e.kind === 'plant')
+    for (const e of events) if (e.kind === 'planting' || e.kind === 'defusing') {
+      for (const t of [e.t, e.end - 1]) {
+        const { x, y } = drill.pose(e.p, t)
+        assert.ok(distance([x, y], plant.at) < 200)
+      }
+    }
+  }
+})
