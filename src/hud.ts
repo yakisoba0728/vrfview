@@ -150,7 +150,7 @@ export class Hud {
     node.hidden = false
   }
 
-  update(frame: Frame) {
+  update(frame: Frame, timeline: DOMRect) {
     const changed = frame.index !== this.lastRound
     if (changed) {
       this.lastRound = frame.index
@@ -164,7 +164,7 @@ export class Hud {
     this.strip.update(frame)
     this.roster.update(frame)
     this.log.update(frame, changed)
-    this.timeline.update(frame)
+    this.timeline.update(frame, timeline)
     this.spotlight(frame)
     button('next-kill').classList.toggle('active', this.board.selectedEvent?.kind === 'kill')
   }

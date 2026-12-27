@@ -5,7 +5,7 @@ import type { Hud } from './hud.js'
 import { t } from './i18n.js'
 import type { ReplayEvent } from './model.js'
 import { lastSeekTime, liveStart, roundIndex } from './time.js'
-import { active, button, el, input, select } from './ui.js'
+import { active, button, el, input, select, setDisabled } from './ui.js'
 
 type Controls = { refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean }
 type Selection = { time: number, event?: ReplayEvent }
@@ -45,7 +45,7 @@ export class Transport {
     this.play(false)
   }
 
-  private get index() { return roundIndex(this.board.replay.data.rounds, this.time) }
+  get index() { return roundIndex(this.board.replay.data.rounds, this.time) }
   frame() { return this.board.replay.frame(this.time) }
 
   localize() {
@@ -170,9 +170,8 @@ export class Transport {
       }
     }
     this.last = this.running ? now : 0
-    const next = button('next-kill')
-    next.disabled = !this.nextKill()
-    next.title = t(next.disabled ? 'noNextKill' : 'nextKillHint')
+    const next = this.nextKill()
+    setDisabled('next-kill', !next, t(next ? 'nextKillHint' : 'noNextKill'))
     return this.frame()
   }
 

@@ -13,6 +13,19 @@ const data = demo()
 const replay = new Replay(data)
 const initial = data.rounds[DEMO_ROUND]
 
+test('replay reuses each movement array and transferred samples keep wire precision', () => {
+  const tracks = data.tracks.map(track => ({ ...track, samples: new Float64Array(track.samples) }))
+  const imported = new Replay({ ...data, tracks })
+  for (const { p, samples } of tracks) {
+    assert.equal(imported.tracks.get(p), samples)
+    assert.equal(replay.tracks.get(p), data.tracks.find(row => row.p === p).samples)
+  }
+  for (const t of [initial.start, DEMO_TIME, initial.end, DEMO_TIME - 123.5]) {
+    assert.deepEqual(imported.frame(t), replay.frame(t))
+  }
+  assert.throws(() => validate({ ...data, tracks }), /track stride/)
+})
+
 test('camera inverts all 16 orientations and preserves the world point under the cursor', () => {
   const camera = new Camera({ minX: -1100, maxX: 2400, minY: -3300, maxY: 2100 })
   camera.width = 1044; camera.height = 526

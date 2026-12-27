@@ -166,10 +166,10 @@ The original viewer controls, code and fictional scenarios are [Apache-2.0](LICE
 | Area | Responsibility |
 | --- | --- |
 | `python/vrfview_pack.py`, `python/vrfview_bridge/` | CLI entry point, bounded Parquet reads, upstream reports, redacted projection and atomic packing |
-| `python/vrfview_bridge/classes.json` | Shared public game-class mappings used by the bridge and browser build |
-| `src/model.ts`, `src/file-controls.ts`, `src/reader.ts`, `src/import-worker.ts`, `src/importers.ts` | Wire validation, cancellable loading, gzip and streamed table reads |
+| `python/vrfview_bridge/classes.json` | Shared class mappings, wire aliases, ability slots and coverage keys |
+| `src/model.ts`, `src/file-controls.ts`, `src/reader.ts`, `src/import-worker.ts`, `src/importers.ts` | Wire validation, cancellable loading, gzip, streamed tables and transfer of movement buffers |
 | `src/interchange*.ts`, `src/projection.ts` | Actor lifetimes, typed fields, inventory, walls, Spike and movement from JSONL and valplay |
-| `src/playback.ts`, `src/vitals.ts`, `src/motion.ts`, `src/spike.ts`, `src/time.ts` | Movement buffers, life changes, binary search and seekable round state |
+| `src/playback.ts`, `src/lives.ts`, `src/vitals.ts`, `src/motion.ts`, `src/spike.ts`, `src/time.ts` | Movement, life changes, combat and effect intervals and seekable round state |
 | `src/rounds.ts`, `src/economy.ts`, `src/tactics.ts` | Round results, observed equipment values, engagements and tactical tags |
 | `src/geometry.ts`, `src/terrain.ts`, `src/heat.ts` | World transforms, occupancy contours, elevation and density |
 | `src/board.ts`, `src/board-input.ts`, `src/markers.ts`, `src/effects.ts`, `src/drawing.ts` | Canvas, hit testing, overlays and per-round drawings |

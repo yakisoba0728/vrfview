@@ -106,13 +106,15 @@ try {
       worker.onerror = worker.onmessageerror = reject
       worker.postMessage([new File([content], name)])
     })
+    const equal = doc => doc?.tracks.every(tr => tr.samples instanceof Float64Array) &&
+      JSON.stringify(doc, (_, v) => v instanceof Float64Array ? [...v] : v) === json
     try {
       for (const [data, name] of [[json, 'same.json'], [gzip, 'same.json.gz']]) {
-        if (JSON.stringify((await read(data, name)).bundle) !== json) return false
+        if (!equal((await read(data, name)).bundle)) return false
       }
       const rejected = await read(gzip.slice(0, gzip.size - 8), 'incomplete.json.gz')
       if (rejected.error?.key !== 'jsonError' || 'bundle' in rejected) return false
-      if (JSON.stringify((await read(gzip, 'recovery.json.gz')).bundle) !== json) return false
+      if (!equal((await read(gzip, 'recovery.json.gz')).bundle)) return false
     } finally { worker.terminate() }
     const choose = (id, file) => {
       const transfer = new DataTransfer(), picker = document.getElementById(id)

@@ -8,7 +8,7 @@ import { initializeControls, Inspector, translateControls } from './controls.js'
 import type { Panel } from './controls.js'
 import type { Tool } from './drawing.js'
 import { Hud } from './hud.js'
-import { active, button, el, input, select } from './ui.js'
+import { active, button, el, input, select, setDisabled } from './ui.js'
 import { errorNotice, initialLanguage, language, number, setLanguage, t as tr } from './i18n.js'
 import type { InlineValue, MessageKey, Notice } from './i18n.js'
 import { fileControls } from './file-controls.js'
@@ -71,15 +71,17 @@ function render(now: number) {
     hud.invalidate()
   }
   const frame = transport.tick(now)
+  const timeline = hud.timeline.measure()
   board.draw(frame, now)
   pointer.refreshHover()
   maps.annotate()
-  hud.update(frame)
+  hud.update(frame, timeline)
   canvas.classList.toggle('zoomed', board.camera.zoom > 1)
-  button('undo').disabled = button('clear').disabled = !board.sketch.count(frame.index)
+  const empty = !board.sketch.count(frame.index)
+  setDisabled('undo', empty)
+  setDisabled('clear', empty)
   if (transport.running || board.animating) refresh()
 }
-const frame = () => transport.frame()
 function setTool(tool: Tool) {
   pointer.cancel()
   board.sketch.tool = tool
@@ -126,7 +128,7 @@ function openPanel(which: Panel, trigger: HTMLElement) {
   if (maps.calibrating) { maps.cancel(false); syncLayers() }
   canvas.classList.remove('draw')
   inspector.show(which, trigger)
-  if (which === 'events' && inspector.open) hud.log.filter(undefined, frame().index)
+  if (which === 'events' && inspector.open) hud.log.filter(undefined, transport.index)
 }
 function drawing(show: boolean) {
   if (show && maps.calibrating) return
@@ -247,11 +249,11 @@ button('zoom-in').onclick = () => centerZoom(1.25)
 button('zoom-out').onclick = () => centerZoom(0.8)
 button('reset').onclick = reset
 button('following').onclick = reset
-button('undo').onclick = () => { board.sketch.undo(frame().index); refresh() }
-button('clear').onclick = () => { board.sketch.clear(frame().index); refresh() }
+button('undo').onclick = () => { board.sketch.undo(transport.index); refresh() }
+button('clear').onclick = () => { board.sketch.clear(transport.index); refresh() }
 button('help').onclick = help
 button('draw').onclick = () => drawing(el('tools').hidden)
-button('all-kills').onclick = () => { openPanel('events', button('all-kills')); hud.log.filter('kill', frame().index) }
+button('all-kills').onclick = () => { openPanel('events', button('all-kills')); hud.log.filter('kill', transport.index) }
 for (const side of ['attack', 'defend']) {
   button('compact-' + side).onclick = () => {
     const group = el(side + '-players')
@@ -265,7 +267,7 @@ dialog.onclose = () => {
   resumeAfterHelp = undefined
 }
 input('hide-results').onchange = () => { board.hideResults = input('hide-results').checked; hud.invalidate(); refresh() }
-button('current-event').onclick = () => { hud.log.filter(undefined, frame().index); refresh() }
+button('current-event').onclick = () => { hud.log.filter(undefined, transport.index); refresh() }
 button('close').onclick = () => inspector.close()
 button('heat').onclick = toggleHeat
 input('assets').onchange = () => {
@@ -356,7 +358,7 @@ window.onkeydown = e => {
   }
   const key = e.key.toLowerCase()
   if (key === 'arrowleft' || key === 'arrowright') {
-    transport.round(frame().index + (key === 'arrowleft' ? -1 : 1))
+    transport.round(transport.index + (key === 'arrowleft' ? -1 : 1))
   } else if (key === 'j' || key === 'l') transport.skip(key === 'j' ? -5000 : 5000)
   else if (key === 'v') button('live').click()
   else if (key === 'k') button('next-kill').click()

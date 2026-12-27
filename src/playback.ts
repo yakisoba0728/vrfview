@@ -11,7 +11,7 @@ import type { Lives } from './lives.js'
 import { indexVitals } from './vitals.js'
 import { advanceTime, inRound, lastAt, lastSeekTime, roundIndex, upperBound } from './time.js'
 import { side, STRIDE } from './model.js'
-import type { Bundle, Player, Point, ReplayEvent, Round, State, Team, Vec } from './model.js'
+import type { Bundle, Player, Point, ReplayEvent, Round, Samples, State, Team, Vec } from './model.js'
 
 export * from './motion.js'
 export * from './time.js'
@@ -35,7 +35,6 @@ const location = (pose?: Pose): Vec | undefined => pose && [pose.x, pose.y, pose
 
 export const utility = new Set(['smoke', 'wall', 'ground', 'trap', 'patch', 'cells', 'blind'])
 export const objective = new Set(['plant', 'defuse', 'explode', 'planting', 'defusing', 'drop', 'carry'])
-export const significant = new Set(['kill', 'revive', 'plant', 'defuse', 'explode', 'ultimate', 'switch'])
 export type Frame = {
   t: number
   index: number
@@ -51,10 +50,32 @@ export type Frame = {
   feed: ReplayEvent[]
 }
 
+class ActiveEvents {
+  private events: ReplayEvent[] = []
+  private ends: number[] = []
+  private latest: number[] = []
+
+  add(e: ReplayEvent, end: number) {
+    this.events.push(e)
+    this.ends.push(end)
+    this.latest.push(Math.max(this.latest.at(-1) ?? 0, end))
+  }
+
+  at(t: number) {
+    const active: ReplayEvent[] = []
+    // A short event can end before an earlier one. Stop only when the entire prefix has expired.
+    for (let i = upperBound(this.events, t) - 1; i >= 0 && this.latest[i] > t; i--) {
+      if (this.ends[i] > t) active.push(this.events[i])
+    }
+    return active.reverse()
+  }
+}
+
 export class Replay {
-  readonly tracks = new Map<number, Float64Array>()
+  readonly tracks = new Map<number, Samples>()
   readonly events: ReplayEvent[][]
-  readonly effects: ReplayEvent[][]
+  private readonly effects: ActiveEvents[]
+  private readonly flashes: ActiveEvents[]
   readonly kills: ReplayEvent[][]
   readonly killList: ReplayEvent[] = []
   readonly killIndex = new Map<ReplayEvent, number>()
@@ -69,9 +90,10 @@ export class Replay {
 
   constructor(readonly data: Bundle) {
     const { rounds, players } = data
-    for (const track of data.tracks) this.tracks.set(track.p, new Float64Array(track.samples))
+    for (const track of data.tracks) this.tracks.set(track.p, track.samples)
     this.kills = rounds.map(() => [])
-    this.effects = rounds.map(() => [])
+    this.effects = rounds.map(() => new ActiveEvents())
+    this.flashes = rounds.map(() => new ActiveEvents())
     this.plants = rounds.map(() => undefined)
     this.firstHits = rounds.map(() => undefined)
     this.rounds = roundInfo(rounds)
@@ -88,7 +110,10 @@ export class Replay {
           (!e.weapon || labelFor('weapons', e.weapon) !== 'Spike') &&
           teams.get(e.p) !== teams.get(e.target) && (e.taken ?? e.amount ?? 0) > 0 &&
           e.t >= (rounds[i].live ?? rounds[i].start) && e.t <= (rounds[i].post ?? rounds[i].end)) this.firstHits[i] ??= e
-      if (utility.has(e.kind) || e.kind === 'ultimate' || e.kind === 'ability') this.effects[i].push(e)
+      if (utility.has(e.kind) || e.kind === 'ultimate' || e.kind === 'ability') this.effects[i].add(e, e.end ?? e.t + 750)
+      if (e.kind === 'kill' || e.kind === 'shot' || e.kind === 'damage') {
+        this.flashes[i].add(e, e.t + (e.kind === 'kill' ? 1900 : e.kind === 'shot' ? 160 : 540))
+      }
       if (e.kind === 'kill') {
         this.kills[i].push(e)
         this.killIndex.set(e, this.killList.length)
@@ -163,12 +188,16 @@ export class Replay {
     const round = this.data.rounds[index], analysis = this.analysis[index]
     const score = { ...(this.rounds[index - 1]?.score ?? { Red: 0, Blue: 0 }) }
     const spike = spikeAt(lastAt(this.spikes[index], t), t)
-    const effects = this.effects[index].filter(e => e.t <= t && t < (e.end ?? e.t + 750))
-    const events = this.events[index], kills = this.kills[index]
+    const effects = this.effects[index].at(t), flashes = this.flashes[index].at(t)
+    const blind = new Set<number>(), active = new Set<number>()
+    for (const e of effects) {
+      const target = e.target ?? e.p
+      if (e.kind === 'blind' && target) blind.add(target)
+      if (e.kind === 'ultimate' && e.p && e.end !== undefined) active.add(e.p)
+    }
+    const kills = this.kills[index]
     const n = upperBound(kills, t)
     const feed = kills.slice(Math.max(0, n - 5), n).reverse()
-    const flashes = events.slice(upperBound(events, t - 1900), upperBound(events, t))
-      .filter(e => e.kind === 'kill' || (e.kind === 'shot' && t - e.t < 160) || (e.kind === 'damage' && t - e.t < 540))
     const players = this.data.players.map(p => {
       const stats = lastAt(this.stats.get(p.id)!, t)
       const death = stats?.death && stats.death.t >= round.start ? stats.death : undefined
@@ -183,8 +212,7 @@ export class Replay {
         deathPosition: death && (location(pose) ?? death.at),
         roundKills: tally.kills, roundDamage: tally.damage, clutch: clutch?.against,
         kills: stats?.kills ?? 0, deaths: stats?.deaths ?? 0,
-        blind: effects.some(e => e.kind === 'blind' && (e.target ?? e.p) === p.id),
-        ultimateActive: effects.some(e => e.kind === 'ultimate' && e.p === p.id && e.end !== undefined),
+        blind: blind.has(id), ultimateActive: active.has(id),
         carrier: !spike?.carrierProxy && spike?.carrier === p.id,
       }
     })

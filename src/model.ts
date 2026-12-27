@@ -111,7 +111,8 @@ export type ReplayEvent = {
   estimate?: boolean
 }
 export const STRIDE = 6
-export type Track = { p: number, samples: number[], cuts?: number[], gaps?: number[] }
+export type Samples = number[] | Float64Array
+export type Track<T extends Samples = number[]> = { p: number, samples: T, cuts?: number[], gaps?: number[] }
 export type Status = 'present' | 'partial' | 'empty' | 'unavailable'
 export type Provenance = {
   source: string
@@ -135,7 +136,7 @@ export type Bundle = {
   map: { name: string, url?: string }
   players: Player[]
   rounds: Round[]
-  tracks: Track[]
+  tracks: Track<Samples>[]
   events: ReplayEvent[]
   states: State[]
   provenance: Provenance

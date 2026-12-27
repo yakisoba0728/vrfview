@@ -28,6 +28,23 @@ function replay(events, extra) {
 const at = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 const tags = (m, e, i = 0) => m.analysis[i].kills.get(e) ?? {}
 
+test('overlapping utility and combat intervals preserve source order on mixed seeks', () => {
+  const rows = [{ kind: 'smoke', t: 125, end: 4000 }, { kind: 'ultimate', t: 300, end: 940, p: 2 },
+    { kind: 'blind', t: 300, end: 330, p: 1, target: 2 }, { kind: 'ability', t: 300, p: 3 },
+    ...Array.from({ length: 200 }, (_, i) => ({ kind: 'shot', t: 300 + 3 * i, p: 1 })),
+    damage(915, 1, 6, 19, false), kill(940, 1, 6), { kind: 'trap', t: 1100, end: 1100 }]
+  const game = replay(rows)
+  const ms = { shot: 160, damage: 540, kill: 1900 }
+  const cases = [124, 125, 300, 329, 330, 459, 460, 914, 915, 939, 940, 1049, 1050, 1100, 1455, 2840, 3999, 4000]
+  for (const t of [...cases, ...cases.toReversed(), 15000, 300, 940]) {
+    const frame = game.frame(t)
+    assert.deepEqual(frame.effects, rows.filter(e => !ms[e.kind] && e.t <= t && t < (e.end ?? e.t + 750)))
+    assert.deepEqual(frame.flashes, rows.filter(e => e.t <= t && t - e.t < ms[e.kind]))
+    assert.equal(frame.players[1].blind, t >= 300 && t < 330)
+    assert.equal(frame.players[1].ultimateActive, t >= 300 && t < 940)
+  }
+})
+
 test('contact timestamps obey the same endpoint rule as their owning round', () => {
   const withContact = r => ({ ...r, tactics: { firstHit: { t: r.end, p: 1, target: 6 } } })
   assert.throws(() => replay([], { rounds: [withContact(rounds[0]), rounds[1]] }), /first contact/)

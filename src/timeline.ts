@@ -3,7 +3,7 @@ import type { Board } from './board.js'
 import { join } from './descriptions.js'
 import { t } from './i18n.js'
 import { side } from './model.js'
-import { button, el, input, setText, escapeHTML as esc } from './ui.js'
+import { button, el, input, setDisabled, setText, escapeHTML as esc } from './ui.js'
 import { clamp } from './geometry.js'
 import type { MessageKey } from './i18n.js'
 import type { ReplayEvent, Round } from './model.js'
@@ -64,7 +64,7 @@ export class Timeline {
     return markers[i] as ReplayEvent | undefined
   }
 
-  target(clientX: number, index: number, snap = true, rect = this.timeline.getBoundingClientRect()) {
+  target(clientX: number, index: number, snap = true, rect = this.measure()) {
     const { rounds } = this.board.replay.data
     return timelineTarget(clientX - rect.left, rect.width, rounds[index], this.markers[index], snap, lastSeekTime(rounds, index))
   }
@@ -78,7 +78,7 @@ export class Timeline {
   }
 
   preview(clientX: number, index: number, snap = true) {
-    const rect = this.timeline.getBoundingClientRect()
+    const rect = this.measure()
     const target = this.target(clientX, index, snap, rect)
     const { event, time } = target
     const tip = el('tip')
@@ -95,7 +95,9 @@ export class Timeline {
     return target
   }
 
-  update(frame: Frame) {
+  measure() { return this.timeline.getBoundingClientRect() }
+
+  update(frame: Frame, { width: w, height: h }: DOMRect) {
     const { round, index } = frame, { replay } = this.board
     if (this.index !== index) {
       this.index = index
@@ -109,22 +111,17 @@ export class Timeline {
         ['first-hit', !!first, fallback ? 'firstKillHint' : 'firstHitHint', 'noHit'],
         ['plant', !!replay.plants[index], 'jumpPlantHint', 'noPlant'],
       ] as const
-      for (const [key, available, hint, missing] of actions) {
-        const node = button(key)
-        node.disabled = !available
-        node.title = t(available ? hint : missing)
-      }
+      for (const [key, available, hint, missing] of actions) setDisabled(key, !available, t(available ? hint : missing))
       const labels = button('first-hit').querySelectorAll('span')
       labels[0].textContent = t(fallback ? 'firstKill' : 'firstHit')
       labels[1].textContent = t(fallback ? 'firstKill' : 'hitShort')
     }
-    button('lead-in').disabled = frame.t <= round.start
+    setDisabled('lead-in', frame.t <= round.start)
     setText('elapsed', '+' + timeText(frame.t - round.start))
     input('seek').value = String(frame.t)
     input('seek').setAttribute('aria-valuetext', join(t('round', round.number), preciseTime(frame.t - round.start)))
     const canvas = this.timeline
     const dpr = Math.min(3, devicePixelRatio || 1)
-    const { width: w, height: h } = canvas.getBoundingClientRect()
     if (!w || !h) return
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
