@@ -6,6 +6,7 @@ import type { RoundInfo } from './rounds.js'
 import { nextSpike, spikeAt } from './spike.js'
 import type { Spike, SpikeMoment } from './spike.js'
 import { RoundAnalysis } from './tactics.js'
+import { indexVitals } from './vitals.js'
 import { advanceTime, inRound, lastAt, roundIndex, upperBound } from './time.js'
 import type { Moment } from './time.js'
 import { side, STRIDE } from './model.js'
@@ -61,20 +62,14 @@ export class Replay {
   readonly analysis: RoundAnalysis[]
   readonly rounds: RoundInfo[]
   private readonly spikes: SpikeMoment[][]
-  private readonly changes = new Map<number, State[]>()
+  private readonly vitals: ReturnType<typeof indexVitals>
   private readonly stats = new Map<number, (Moment & Stats)[]>()
 
   constructor(readonly data: Bundle) {
     const { rounds, players } = data
     for (const track of data.tracks) this.tracks.set(track.p, new Float64Array(track.samples))
-    for (const p of players) {
-      this.stats.set(p.id, [])
-      this.changes.set(p.id, [])
-    }
-    for (const change of data.states) {
-      const array = this.changes.get(change.p)!
-      array.push({ ...array.at(-1), ...change })
-    }
+    for (const p of players) this.stats.set(p.id, [])
+    this.vitals = indexVitals(data)
     this.spikes = rounds.map(() => [])
     this.events = rounds.map(() => [])
     this.kills = rounds.map(() => [])
@@ -128,7 +123,9 @@ export class Replay {
     const samples = this.tracks.get(id)
     if (this.data.provenance.roster === 'actors' && samples && t > samples[samples.length - STRIDE]) return
     const round = this.data.rounds[roundIndex(this.data.rounds, t)]
-    return interpolate(samples, t, round.start, round.end, fresh)
+    const bounds = this.vitals.get(id)?.motionBounds(t, round.start, round.end)
+    if (!bounds) return
+    return interpolate(samples, t, bounds[0], bounds[1], fresh)
   }
 
   nextKill(t: number) { return this.killList[upperBound(this.killList, t)] as ReplayEvent | undefined }
@@ -170,7 +167,7 @@ export class Replay {
       const death = stats?.death && stats.death.t >= round.start ? stats.death : undefined
       const tally = analysis.at(p.id, t)
       const clutch = analysis.clutches.find(c => c.p === p.id && c.t <= t && t < (c.end ?? round.post ?? round.end))
-      const change = lastAt(this.changes.get(p.id)!, t)
+      const change = this.vitals.get(p.id)!.at(t)
       // Identity metadata cannot supply or override time-indexed state.
       const { id, team, agent, label, role } = p
       const pose = this.pose(id, death?.t ?? t, !!death)

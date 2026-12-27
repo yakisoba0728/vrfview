@@ -8,6 +8,14 @@ import { timeText } from './playback.js'
 import type { Frame, PlayerFrame } from './playback.js'
 import { button, el, escapeHTML as esc, image, setText } from './ui.js'
 
+function extraHealth(p: PlayerFrame) {
+  return p.deadAt === undefined && p.overheal && p.overheal > 0 ? t('overheal') + ' +' + Math.ceil(p.overheal) : ''
+}
+
+function reserve(p: PlayerFrame) {
+  return p.deadAt === undefined && p.regenPool != null ? t('regenPool') + ' ' + Math.ceil(p.regenPool) : ''
+}
+
 export class Roster {
   readonly hotkeys: number[]
   private readonly counts: boolean
@@ -41,10 +49,14 @@ export class Roster {
     const gun = weapon ? art.weapon(weapon) : t('noWeapon')
     const gunTitle = weapon ? info.weaponHint(weapon) : gun
     const shield = armorType ? art.armor(armorType) : t('armor')
+    const shieldHint = armorType === null && armor === 0 ? t('noShield') :
+      join(armorType ? info.shieldHint(armorType) : shield, armor == null && t('noArmorBalance'), reserve(player))
+    const hpHint = join(t('hp'), extraHealth(player))
     const ultimate = art.abilities.get(key)?.get('Ultimate')
     const status = dead ? '' : player.ultimateActive ? t('ultActive') : player.ultReady ? t('ultReady') : ''
     const ultHint = join(ultimate && skillHint(ultimate), t('ult') + ' ' + (ult ?? '–'), status)
-    const hint = join(selected ? t('unfollow') : t('followHint', label), agent, role, gun, player.blind && t('blind'), player.carrier && t('carried'))
+    const hint = join(selected ? t('unfollow') : t('followHint', label), agent, role, gun, extraHealth(player), reserve(player),
+      player.blind && t('blind'), player.carrier && t('carried'))
     // Keep the button itself alive while playback updates the values under a pointer or keyboard focus.
     let card = this.cards.get(id)
     if (!card) {
@@ -71,8 +83,8 @@ export class Roster {
       </span>
       <span class="vitals">
         <span class="hp${(hp ?? 100) < 40 ? ' low' : ''}" title="${t('hp')}"><i style="width:${dead ? 0 : clamp(hp ?? 0, 0, 100)}%"></i></span>
-        <b title="${t('hp')}">${dead ? t('eliminated') : hp === undefined ? '–' : Math.ceil(hp)}</b>
-        <span class="armor" title="${esc(join(armorType ? info.shieldHint(armorType) : shield, armor == null && t('noArmorBalance')))}">
+        <b title="${esc(hpHint)}">${dead ? t('eliminated') : hp === undefined ? '–' : Math.ceil(hp)}${extraHealth(player) ? '<em>+' + Math.ceil(player.overheal!) + '</em>' : ''}</b>
+        <span class="armor" title="${esc(shieldHint)}">
           ${(armorType && image(art.gear.get(armorType), 'gear', shield)) || esc(shield)}
           ${dead || armor == null ? '–' : Math.ceil(armor)}
         </span>
@@ -85,7 +97,7 @@ export class Roster {
 
   update(frame: Frame) {
     const key = [this.board.follow, frame.index, ...frame.players.flatMap(p =>
-      [p.hp, p.armor, p.armorType, p.credits, p.ult, p.ultReady, p.ultimateActive, p.weapon, p.kills, p.deaths,
+      [p.hp, p.overheal, p.armor, p.armorType, p.regenPool, p.credits, p.ult, p.ultReady, p.ultimateActive, p.weapon, p.kills, p.deaths,
         p.assists, p.deadAt, p.carrier, p.blind, p.clutch, p.roundDamage, p.roundKills, !!p.pose]), this.board.selectedEvent && this.board.replay.killIndex.get(this.board.selectedEvent), ...frame.feed.map(e => this.board.replay.killIndex.get(e))].join(',')
     if (key === this.rosterKey) return
     this.rosterKey = key
@@ -163,7 +175,7 @@ export class Roster {
     const shield = t('armor') + ' ' + (p.armor == null || p.deadAt !== undefined ? '—' : Math.ceil(p.armor))
     const stats = join('K/D/A ' + this.kda(p),
       t('roundKills', this.counts ? p.roundKills : '—'), t('roundDamage', p.roundDamage === undefined ? '—' : Math.round(p.roundDamage)))
-    const details = join(agent, gun, hp, shield)
+    const details = join(agent, gun, hp, extraHealth(p), shield, reserve(p))
     pill.title = join(title, details, stats, t('unfollow'))
     pill.setAttribute('aria-label', pill.title)
     pill.innerHTML = `<span class="focus-info"><b>${esc(join(title, !p.pose && !p.deathPosition && t('noPosition'), p.clutch && t('clutch', p.clutch)))}</b>

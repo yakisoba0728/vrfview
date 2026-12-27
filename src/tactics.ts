@@ -120,7 +120,8 @@ export class RoundAnalysis {
       if (!lifeChanged) continue
       // Apply every death in a tick before declaring a last survivor.
       const alive = roster.map(ids => ids.filter(id => !dead.has(id)))
-      if (confident && !alive.every(ids => ids.every(id => present(id, t)))) confident = false
+      const confirmed = (id: number) => present(id, t) || group.some(e => e.kind === 'revive' && e.p === id && !e.estimate)
+      if (confident && !alive.every(ids => ids.every(confirmed))) confident = false
       for (const [index, team] of sides.entries()) {
         const own = alive[index], other = alive[1 - index]
         const current = active.get(team)

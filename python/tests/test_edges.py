@@ -268,6 +268,44 @@ class ProjectionTests(unittest.TestCase):
         self.assertIsNone(weapon("/Game/Characters/Clay/S0/Ability_4/Unverified"))
         self.assertIsNone(weapon("/Game/Equippables/Bomb/Bomb_Defuser.Bomb_Defuser_C"))
 
+    def test_regen_reserve_follows_the_slot_and_never_sets_armor_life(self):
+        def owner(t, body):
+            return {
+                "time_ms": t,
+                "section_net_guid": 8,
+                "character_net_guid": body,
+                "item_net_guid": 21,
+                "item_class": "PlasmaArmorItem",
+            }
+
+        def slot(t, body, item):
+            return {"time_ms": t, "character_net_guid": body, "slot": item, "item_class": "PlasmaArmorItem"}
+
+        entries = [
+            {"time_ms": 15, "section_net_guid": 8, "pool": 50},
+            owner(15, 33),
+            {"time_ms": 20, "section_net_guid": 8, "life": 10},
+            {"time_ms": 22, "section_net_guid": 8, "pool": 45},
+            owner(30, 33),
+            {"time_ms": 35, "section_net_guid": 8, "life": 25},
+            owner(40, 34),
+        ]
+        slots = [slot(15, 33, 21), slot(25, 33, 0), slot(40, 34, 21)]
+        diag = Counter()
+        changes = list(armor_changes(entries, {33: 1, 34: 2}, diag, slots))
+        self.assertEqual(
+            changes,
+            [
+                {"p": 1, "t": 15, "armorType": "Plasma", "armor": None},
+                {"p": 1, "t": 15, "regenPool": 50},
+                {"p": 1, "t": 20, "armor": 10},
+                {"p": 1, "t": 22, "regenPool": 45},
+                {"p": 1, "t": 25, "armorType": None, "armor": 0},
+                {"p": 2, "t": 40, "armorType": "Plasma", "armor": None, "regenPool": 45},
+            ],
+        )
+        self.assertEqual(diag["unplacedArmorLife"], 1)
+
     def test_inventory_snapshots_require_unambiguous_live_slot_contents(self):
         actors = self.read("actors")
         actors.append(
@@ -317,6 +355,8 @@ class ProjectionTests(unittest.TestCase):
             ),
         )
         doc = pack(self.root)
+        self.assertIn({"p": 1, "t": 150, "armorType": "Heavy", "armor": None}, doc["states"])
+        self.assertIn({"p": 1, "t": 2150, "armorType": None, "armor": 0}, doc["states"])
         self.assertEqual(
             doc["rounds"][0]["loadouts"],
             [{"p": 1, "primary": "Vandal", "sidearm": "Classic", "armorType": "Heavy"}],

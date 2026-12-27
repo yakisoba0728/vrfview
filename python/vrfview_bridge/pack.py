@@ -208,7 +208,6 @@ class Projection:
                 self.events.append(
                     item(t=row["time_ms"], kind="revive", p=p, caster=self.states.get(row["caster"]))
                 )
-        self.changes.extend(armor_changes(self.views.get("armor", ()), self.pawns, self.diag))
         for row in self.views.get("spike_interactions", ()):
             start, end = row["start_time_ms"], row["end_time_ms"]
             if not timestamp(start) or (end is not None and (not timestamp(end) or end < start)):
@@ -357,7 +356,8 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     projection.enrich()
     rounds = projection.rounds.segments(tracks, projection.last_t, projection.events)
     projection.rounds.timeline(rounds, projection.events)
-    projection.inventory.attach(rounds, projection.pawns, source.classes)
+    shields = projection.inventory.attach(rounds, projection.pawns, source.classes)
+    projection.changes.extend(armor_changes(views.get("armor", ()), projection.pawns, source.diag, shields))
     projection.changes.sort(key=lambda e: e["t"])
     bundle = {
         "format": "vrfview",

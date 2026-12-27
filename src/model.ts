@@ -29,8 +29,10 @@ export type State = {
   t: number
   p: number
   hp?: number
+  overheal?: number
   armor?: number | null
   armorType?: ArmorType | null
+  regenPool?: number | null
   credits?: number
   weapon?: string | null
   ult?: number
@@ -216,8 +218,8 @@ export function validate(value: unknown): Bundle {
         check(e.radius === undefined || (spatial(e.radius) && e.radius > 0), 'radius')
       }
       if (key === 'states') check(e.ultReady === undefined || typeof e.ultReady === 'boolean', 'ultimate readiness')
-      for (const k of ['hp', 'armor', 'credits', 'ult', 'assists', 'amount', 'ammo', 'seconds', 'burst', 'slot']) {
-        check(e[k] === undefined || (k === 'armor' && e[k] === null) || finite(e[k]), 'non-finite ' + k)
+      for (const k of ['hp', 'overheal', 'armor', 'regenPool', 'credits', 'ult', 'assists', 'amount', 'ammo', 'seconds', 'burst', 'slot']) {
+        check(e[k] === undefined || (k === 'armor' || k === 'regenPool') && e[k] === null || finite(e[k]), 'non-finite ' + k)
       }
     }
   }

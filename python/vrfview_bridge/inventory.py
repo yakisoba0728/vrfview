@@ -1,4 +1,4 @@
-"""Project complete buy-end inventories from typed, main-stream slot references only."""
+"""Follow shield changes and capture complete buy-end inventories from typed slots."""
 
 from __future__ import annotations
 
@@ -37,27 +37,49 @@ class Inventory:
         self.writes.append((row["time_ms"], row["actor_net_guid"], key, value))
 
     def attach(self, rounds, pawns, classes):
+        shields = []
         if not self.writes:
-            return
+            return shields
         bindings = defaultdict(dict)
         contents = {}
         touched = {}
         self.writes.sort(key=lambda entry: entry[0])
         i = 0
-        for segment in rounds:
-            live = segment.get("live")
-            if live is None:
-                continue
-            while i < len(self.writes) and self.writes[i][0] <= live:
+
+        def consume(limit):
+            nonlocal i
+            while i < len(self.writes) and (limit is None or self.writes[i][0] <= limit):
                 t, body, key, value = self.writes[i]
                 i += 1
                 if body not in pawns:
                     continue
+                slots = bindings[body]
                 if isinstance(key, str):
-                    bindings[body][key] = value
+                    slots[key] = value
+                    if key != "armorType":
+                        continue
+                    if value and (body, value) not in contents:
+                        continue
+                    value = contents.get((body, value))
                 else:
                     contents[body, key] = value
                     touched[body] = t
+                    if slots.get("armorType") != key:
+                        continue
+                shields.append(
+                    {
+                        "time_ms": t,
+                        "character_net_guid": body,
+                        "slot": value,
+                        "item_class": classes.get(value),
+                    }
+                )
+
+        for segment in rounds:
+            live = segment.get("live")
+            if live is None:
+                continue
+            consume(live)
             candidates = defaultdict(list)
             for body, slots in bindings.items():
                 if touched.get(body, -1) < segment["start"]:
@@ -68,6 +90,8 @@ class Inventory:
                 for p, options in sorted(candidates.items())
                 if len(options) == 1 and options[0]
             ]
+        consume(None)
+        return shields
 
 
 def _loadout(body, slots, contents, classes):

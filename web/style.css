@@ -178,6 +178,7 @@ html[lang="ko"] #language [lang="ko"], html[lang="en"] #language [lang="en"] { c
 .hp i, .fuse i { display: block; height: 100%; background: var(--team); border-radius: inherit; }
 .hp.low i { background: var(--gold); }
 .vitals b { font-weight: 650; }
+.vitals em { color: #84f1cb; font-style: normal; margin-inline-start: 2px; }
 .armor { gap: 4px; color: #c1d3e9; margin-left: 3px; }
 .gear-image { width: 15px; height: 16px; }
 .kda { margin-left: auto; font-weight: 650; letter-spacing: .02em; }

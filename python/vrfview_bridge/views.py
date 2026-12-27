@@ -251,23 +251,18 @@ def _attempts(data):
 
 
 def _armor(folder):
-    # Join main-stream writes in physical order, independently of checkpoint evidence.
     entries = []
+    sections = {}
     with (folder / "ownership.ndjson").open(encoding="utf-8") as rows:
         for line in rows:
             row = json.loads(line)
-            entries.append(
-                {
-                    key: row[key]
-                    for key in (
-                        "physical_row_ordinal",
-                        "section_net_guid",
-                        "character_net_guid",
-                        "item_class",
-                        "time_ms",
-                    )
-                }
-            )
+            opening = row.get("actor_open_ordinal")
+            if opening is not None:
+                section = row["section_net_guid"]
+                if sections.setdefault(opening, section) != section:
+                    sections[opening] = None
+            keys = ("physical_row_ordinal", "section_net_guid", "character_net_guid", "item_class", "time_ms")
+            entries.append({"item_net_guid": row.get("item_net_guid"), **{key: row[key] for key in keys}})
     with (folder / "observations.ndjson").open(encoding="utf-8") as rows:
         for line in rows:
             row = json.loads(line)
@@ -275,15 +270,18 @@ def _armor(folder):
             if (
                 row.get("population") == "fields"
                 and row.get("status") == "decoded"
-                and event.get("kind") == "set_life"
+                and event.get("kind") in ("set_life", "pool")
                 and row.get("parameters")
             ):
+                pool = event["kind"] == "pool"
+                # Pool observations identify the actor opening, not the life section.
+                section = sections.get(event.get("actor_open_ordinal")) if pool else event["section_net_guid"]
                 entries.append(
                     {
                         "physical_row_ordinal": row["physical_row_ordinal"],
                         "time_ms": row["parameters"][0]["time_ms"],
-                        "section_net_guid": event["section_net_guid"],
-                        "life": event.get("value"),
+                        "section_net_guid": section,
+                        "pool" if pool else "life": event.get("value"),
                     }
                 )
     return sorted(entries, key=lambda r: r["physical_row_ordinal"])

@@ -146,6 +146,33 @@ test('backwards seeking restores sparse state and bounds Spike, utility, ultimat
   assert.equal(at(match, 15010).pose, undefined)
 })
 
+test('life resets expire old HP and equipment before new writes and bound motion on both sides of a revive', () => {
+  const states = [
+    { t: 100, p: 1, weapon: 'Ghost', armorType: 'Plasma', hp: 43, overheal: 22, armor: 9, regenPool: 31, ult: 7, ultReady: true },
+    { t: 100, p: 2, weapon: 'Vandal', armorType: 'Light', hp: 70, armor: 23, credits: 700 },
+    { t: 100, p: 3, weapon: 'Vandal', armorType: 'Light', hp: 70, armor: 23, credits: 700 },
+    { t: 200, p: 1, armorType: 'Heavy', ult: 1 },
+    { t: 800, p: 1, hp: 0 },
+    { t: 1000, p: 1, hp: 100, weapon: 'Classic' },
+  ]
+  const match = replay([kill(800, 8, 1), revive(1000, 1), kill(1200, 9, 2)], { states })
+  const restored = at(match, 1000)
+  assert.equal(restored.pose, undefined)
+  assert.ok(at(match, 1100).pose)
+  assert.equal(restored.overheal, undefined)
+  assert.equal(restored.armorType, undefined)
+  assert.equal(restored.hp, 100)
+  assert.equal(restored.weapon, 'Classic')
+  for (const value of ['armor', 'regenPool', 'ultReady']) assert.equal(at(match, 200)[value], undefined)
+  assert.equal(at(match, 199).regenPool, 31)
+  const returned = at(match, 15000, 2)
+  for (const value of ['deadAt', 'armorType', 'armor', 'hp', 'weapon']) assert.equal(returned[value], undefined)
+  assert.equal(returned.credits, 700)
+  assert.equal(at(match, 15000, 3).armor, 23)
+  assert.equal(at(match, 15000, 3).hp, undefined)
+  assert.equal(at(match, 199).overheal, 22)
+})
+
 test('post-round damage remains in the round inspector but cannot create a live trade or clutch', () => {
   const first = kill(10950, 1, 6), post = kill(11050, 7, 1)
   const match = replay([first, damage(11010, 1, 6, 23), post])
