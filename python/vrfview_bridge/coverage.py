@@ -56,7 +56,14 @@ def coverage(bundle, export, views, direct_resets=()):
     )
     if totals["teams"] < totals["players"]:
         layers["teams"] = "partial" if totals["teams"] else "unavailable"
-    if any(r.get("live") is None for r in bundle["rounds"]):
+    if (
+        export.diag.get("conflictingResults")
+        or export.diag.get("rejectedResults")
+        or any(
+            r.get("live") is None or r.get("winner") and not (r.get("attack") and r.get("result"))
+            for r in bundle["rounds"]
+        )
+    ):
         layers["rounds"] = "partial"
     for origin, names in CLASSES["layerSources"].items():
         missing = "empty" if origin in views or origin in export.tables else "unavailable"

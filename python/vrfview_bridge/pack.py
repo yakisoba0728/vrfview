@@ -94,7 +94,7 @@ class Projection:
             elif name == "MulticastSetPhase":
                 self.rounds.phases[values.get("NewPhase")].append(t)
             elif name.startswith("RoundResults["):
-                self.rounds.results[name].update(values)
+                self.rounds.result(actor, component, name, values)
             elif name.startswith("MulticastNotifyDamage_") and body and "damage_events" not in self.views:
                 self.damage(
                     t,
@@ -308,6 +308,8 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
         "notes": [],
     }
     views = collect(source.root, Path(tools).resolve() if tools else None, provenance)
+    if provenance["extractors"].get("rounds", {}).get("status") == "rejected":
+        source.diag["rejectedResults"] += 1
     provenance["projection"] = "enriched" if views else "parquet"
     projection = Projection(source, views, redact)
     projection.read()

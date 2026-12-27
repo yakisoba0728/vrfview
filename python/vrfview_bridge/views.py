@@ -32,7 +32,7 @@ REPORTS = {
     "rounds": Report(
         required="round_number winning_team result attacker_team buy_end_ms post_round_ms plant_ms "
         "plant_site planter_guid defuser_guid plant_x plant_y plant_z",
-        optional="reset_ms start_ms score_award has_played_result",
+        optional="reset_ms start_ms score_award has_played_result winning_role",
         clock=None,
     ),
     "engagements": Report(

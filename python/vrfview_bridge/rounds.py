@@ -156,11 +156,46 @@ class RoundLog:
         self.source = source
         self.diag = source.diag
         self.pawns = pawns
-        self.verified = {
-            r["round_number"]: r for r in views.get("rounds", ()) if timestamp(r["round_number"])
-        }
-        self.results, self.phases = defaultdict(dict), defaultdict(list)
+        self.verified, self.results, self.seen = {}, {}, {}
+        self.conflicts = set()
+        for row in views.get("rounds", ()):
+            number = row["round_number"]
+            if timestamp(number) and self.verified.setdefault(number, row) != row:
+                self.conflicts.add(number)
+        self.phases = defaultdict(list)
         self.casts = []
+
+    def result(self, actor, component, name, values):
+        raw = name.removeprefix("RoundResults[").removesuffix("]")
+        if len(raw) > 16 or not timestamp(index := int(raw)):
+            return
+        identity = actor, component or 0
+        source, facts = self.seen.setdefault(index, (identity, {}))
+        if source != identity:
+            self.conflicts.add(index)
+        number = values.get("RoundNumber")
+        if "RoundNumber" in values and (not timestamp(number) or number != index):
+            self.conflicts.add(index)
+            if timestamp(number):
+                self.conflicts.add(number)
+        if (
+            "WinningTeam" in values
+            and values["WinningTeam"] not in TEAMS
+            or "WinningTeamRole" in values
+            and values["WinningTeamRole"] not in ("attacker", "defender")
+            or "RoundResult" in values
+            and values["RoundResult"] not in OUTCOMES
+            or any(k in facts and facts[k] != v for k, v in values.items())
+        ):
+            self.conflicts.add(index)
+        facts.update(values)
+        # Select one coherent packet. Compatible deltas can confirm it without adding a role.
+        if (
+            number == index
+            and values.get("WinningTeam") in TEAMS
+            and self.results.get(index, {}).keys() <= values.keys()
+        ):
+            self.results[index] = values
 
     def phase(self, trusted, key, code, start, stop):
         value = trusted.get(key)
@@ -222,7 +257,6 @@ class RoundLog:
         )
         if not timestamp(end):
             raise ExportError("Export round boundaries exceed the replay clock")
-        results = {v["RoundNumber"]: v for v in self.results.values() if timestamp(v.get("RoundNumber"))}
         rounds = []
         epochs = {}
         for index, (start, number, native) in enumerate(starts):
@@ -230,7 +264,16 @@ class RoundLog:
             if stop <= start:
                 raise ExportError("Export contains duplicate or reversed round boundaries")
             trusted = self.verified.get(number, {})
-            entry = results.get(number, {})
+            entry = self.results.get(number, {})
+            if any(
+                trusted.get(column) is not None and key in entry and entry[key] != trusted[column]
+                for key, column in (
+                    ("WinningTeam", "winning_team"),
+                    ("WinningTeamRole", "winning_role"),
+                    ("RoundResult", "result"),
+                )
+            ):
+                self.conflicts.add(number)
             result = trusted.get("result", entry.get("RoundResult"))
             award = trusted.get("score_award")
             played = trusted.get("has_played_result")
@@ -239,8 +282,12 @@ class RoundLog:
             winner = trusted.get("winning_team", entry.get("WinningTeam"))
             role = entry.get("WinningTeamRole")
             attack = trusted.get("attacker_team")
-            if not attack and winner in TEAMS and role in ("attacker", "defender"):
+            if winner in TEAMS and role in ("attacker", "defender"):
+                if attack in TEAMS and (attack == winner) != (role == "attacker"):
+                    self.conflicts.add(number)
                 attack = winner if role == "attacker" else TEAMS[1 - TEAMS.index(winner)]
+            if number in self.conflicts or self.diag.get("rejectedResults"):
+                winner = result = attack = award = played = None
             limit = stop + (index == len(starts) - 1)
             live = self.phase(trusted, "buy_end_ms", 4, start, limit)
             post = self.phase(trusted, "post_round_ms", 5, start, limit)
@@ -264,6 +311,8 @@ class RoundLog:
                     hasPlayedResult=played if type(played) is bool else None,
                 )
             )
+        if self.conflicts:
+            self.diag["conflictingResults"] += len(self.conflicts)
         for cast in self.casts:
             time = cast.time(epochs.get(cast.number), self.diag)
             if time is not None:

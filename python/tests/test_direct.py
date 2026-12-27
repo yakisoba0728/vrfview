@@ -12,6 +12,55 @@ from vrfview_bridge.source import Export, sample_frames
 
 
 class DirectTests(FieldCase):
+    def test_round_result_resends_are_checked_by_index_actor_and_packet(self):
+        first = {
+            "RoundNumber": 0,
+            "WinningTeam": "Blue",
+            "WinningTeamRole": "defender",
+            "RoundResult": "elimination",
+        }
+        base = self.rows[:]
+        for actor, index, delta, accepted in [
+            (88, 0, first, True),
+            (88, 0, {"WinningTeam": "Blue"}, True),
+            (88, 0, dict(first, WinningTeam="Red", WinningTeamRole="attacker"), False),
+            (88, 0, {"WinningTeam": "Red"}, False),
+            (88, 0, {"WinningTeamRole": "attacker"}, False),
+            (88, 0, {"RoundResult": "defuse"}, False),
+            (88, 0, {"RoundResult": "unknown"}, False),
+            (89, 0, first, False),
+            (88, 3, first, False),
+            (88, 0, {"RoundNumber": 3}, False),
+        ]:
+            with self.subTest(actor=actor, index=index, delta=delta):
+                self.rows = base[:]
+                self.rpc(1802, actor, f"RoundResults[{index}]", **delta)
+                self.rpc(2401, 88, "RoundResults[1]", **dict(first, RoundNumber=1, WinningTeam="Red"))
+                doc = self.project()
+                rounds = doc["rounds"]
+                self.assertEqual(
+                    [(r["start"], r.get("winner"), r.get("attack"), r.get("result")) for r in rounds],
+                    [
+                        (10, "Blue", "Red", "elimination") if accepted else (10, None, None, None),
+                        (2100, "Red", "Blue", "elimination"),
+                    ],
+                )
+                self.assertEqual(
+                    bool(doc["provenance"]["diagnostics"].get("conflictingResults")), not accepted
+                )
+                self.assertEqual(doc["provenance"]["layers"]["rounds"], "present" if accepted else "partial")
+                self.assertEqual(sum(e["kind"] == "kill" for e in doc["events"]), 1)
+                self.assertTrue(doc["tracks"])
+
+    def test_legacy_winner_only_does_not_acquire_a_role_from_a_different_packet(self):
+        self.rows = [r for r in self.rows if not r["field_name"].startswith("RoundResults")]
+        self.rpc(1801, 88, "RoundResults[0]", RoundNumber=0, WinningTeam="Red")
+        self.field(1801, 88, "RoundResults[0].WinningTeamRole", "attacker", packet_id=1802)
+        doc = self.project()
+        self.assertEqual(doc["rounds"][0]["winner"], "Red")
+        self.assertNotIn("attack", doc["rounds"][0])
+        self.assertEqual(doc["provenance"]["layers"]["rounds"], "partial")
+
     def test_damage_uses_packet_order_at_projectile_close_and_reopen(self):
         actors = [dict(row, packet_id=row["time_ms"]) for row in self.read("actors")]
         grenade = "/Characters/Clay/Ability_4/Projectile_Clay_4_Projectile_Secondary"

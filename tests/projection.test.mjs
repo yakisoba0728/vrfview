@@ -903,6 +903,46 @@ test('ammo needs a matching component and outer plus a verified modern or class-
   assert.equal(m.data.provenance.diagnostics.unverifiedFieldLayout, 3)
 })
 
+test('only compatible round resends can affect the score or attacking side', async () => {
+  const first = { RoundNumber: 0, WinningTeam: 'Red', WinningTeamRole: 'attacker', RoundResult: 'elimination' }
+  const second = { ...first, RoundNumber: 1, WinningTeam: 'Blue' }
+  for (const [actor, index, delta, accepted] of [
+    [88, 0, first, true], [88, 0, { WinningTeam: 'Red' }, true],
+    [88, 0, { ...first, WinningTeam: 'Blue', WinningTeamRole: 'defender' }, false],
+    [88, 0, { WinningTeam: 'Blue' }, false], [88, 0, { WinningTeamRole: 'defender' }, false],
+    [88, 0, { RoundResult: 'defuse' }, false], [88, 0, { RoundResult: 'unknown' }, false],
+    [89, 0, first, false], [88, 3, first, false], [88, 0, { RoundNumber: 3 }, false],
+  ]) {
+    const timeline = [0, 500].map((time1, word0) => ({ time1, group: 'roundStarted', word0 }))
+    const fields = [...rpc(450, 88, 'RoundResults[0]', first), ...rpc(450, actor, 'RoundResults[' + index + ']', delta, 451),
+      ...rpc(900, 88, 'RoundResults[1]', second)]
+    const inputs = [[table('events', timeline), table('fields', fields), table('movement', [move(10), move(10, 700)])]]
+    if (index === 0 && (delta.RoundNumber ?? 0) === 0) inputs.push([ndjson('events', [
+      ...timeline.map(row => ({ ...row, type: 'server_timeline_event' })),
+      property(450, 88, { RoundResults: [first] }), property(451, actor, { RoundResults: [{ RoundNumber: 0, ...delta }] }),
+      property(900, 88, { RoundResults: [second] }),
+    ]), ndjson('movement', [valMove(10), valMove(10, 700)])])
+    for (const files of inputs) {
+      const doc = await loadFiles([manifest(), ...files]), replay = new Replay(doc)
+      assert.deepEqual(doc.rounds.map(r => [r.winner, r.attack, r.result]), [
+        accepted ? ['Red', 'Red', 'elimination'] : [undefined, undefined, undefined], ['Blue', 'Blue', 'elimination'],
+      ])
+      assert.equal(!!doc.provenance.diagnostics.conflictingResults, !accepted)
+      assert.equal(doc.provenance.layers.rounds, 'partial')
+      assert.deepEqual(replay.rounds[1].score, { Red: Number(accepted), Blue: 1 })
+      assert.deepEqual([700, 0, 700].map(t => [replay.frame(t).round.start, !!replay.pose(1, t)]), [[500, true], [0, true], [500, true]])
+    }
+  }
+})
+
+test('a role in a different packet cannot complete a legacy winner-only record', async () => {
+  const rows = [...rpc(100, 88, 'RoundResults[0]', { RoundNumber: 0, WinningTeam: 'Red' }),
+    ...rpc(100, 88, 'RoundResults[0]', { WinningTeamRole: 'attacker' }, 101)]
+  const data = await loadFiles([manifest(), table('events', [{ group: 'roundStarted', time1: 0, word0: 0 }]),
+    table('fields', rows), table('movement', [move(10)])])
+  assert.deepEqual([data.rounds[0].winner, data.rounds[0].attack, data.provenance.layers.rounds], ['Red', undefined, 'partial'])
+})
+
 test('a started surrender is scored separately and unstarted award rows do not create rounds', async () => {
   const result = [0, 1].map(RoundNumber => ({ RoundNumber, WinningTeam: 'Blue', RoundResult: 'surrendered' }))
   const entry = { group: 'roundStarted', time1: 0, word0: 0 }

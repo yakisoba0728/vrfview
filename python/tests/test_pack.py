@@ -20,6 +20,19 @@ from vrfview_bridge.vitals import armor_changes
 
 
 class BridgeTests(ExportCase):
+    def test_rejected_round_verification_cannot_fall_back_to_disputed_winners(self):
+        self.assertEqual(pack(self.root, tools=self.folder)["rounds"][0]["winner"], "Blue")
+        (self.folder / "extract_rounds.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+        doc = pack(self.root, tools=self.folder)
+        details = doc["provenance"]
+        self.assertEqual(details["extractors"]["rounds"]["status"], "rejected")
+        self.assertEqual(details["diagnostics"]["rejectedResults"], 1)
+        self.assertEqual(details["layers"]["rounds"], "partial")
+        self.assertEqual([r["start"] for r in doc["rounds"]], [10, 2100])
+        self.assertTrue(all(not {"result", "winner", "attack"}.intersection(r) for r in doc["rounds"]))
+        self.assertEqual(sum(e["kind"] == "plant" for e in doc["events"]), 1)
+        self.assertTrue(doc["tracks"])
+
     def test_redaction_and_typed_evidence(self):
         doc = pack(self.root)
         self.assertEqual((doc["format"], doc["version"]), ("vrfview", 1))

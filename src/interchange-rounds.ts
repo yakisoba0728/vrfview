@@ -5,6 +5,38 @@ import { finite, record, timestamp } from './model.js'
 import type { ReplayEvent, Round, Vec } from './model.js'
 
 type Cast = { state: number, body: number, seen: number, number: number, slot: number, clock: number, phase?: number, at?: Vec }
+type ResultWrite = { t: number, packet?: unknown, actor: number, component: number, index: number, row: Row }
+const resultKeys = ['RoundNumber', 'WinningTeam', 'WinningTeamRole', 'RoundResult'] as const
+
+function checkedResults(writes: ResultWrite[], diag: Record<string, number>) {
+  const seen = new Map<number, ResultWrite>(), results = new Map<number, Row>(), conflicts = new Set<number>()
+  for (const write of writes) {
+    const { index, row, actor, component } = write
+    const prior = seen.get(index) ?? { ...write, row: {} as Row }
+    if (actor !== prior.actor || component !== prior.component) conflicts.add(index)
+    if ('RoundNumber' in row && row.RoundNumber !== index) {
+      conflicts.add(index)
+      if (timestamp(row.RoundNumber)) conflicts.add(row.RoundNumber)
+    }
+    if ('WinningTeam' in row && !team(row.WinningTeam) ||
+        'WinningTeamRole' in row && row.WinningTeamRole !== 'attacker' && row.WinningTeamRole !== 'defender' ||
+        'RoundResult' in row && (typeof row.RoundResult !== 'string' || !Object.hasOwn(resultNames, row.RoundResult))) {
+      conflicts.add(index)
+    }
+    for (const k of resultKeys) if (Object.hasOwn(row, k)) {
+      if (Object.hasOwn(prior.row, k) && prior.row[k] !== row[k]) conflicts.add(index)
+      prior.row[k] = row[k]
+    }
+    seen.set(index, prior)
+    // Compare resends member by member, but display only members seen together.
+    const accepted = results.get(index)
+    if (index === row.RoundNumber && team(row.WinningTeam) && (!accepted ||
+        resultKeys.every(k => !Object.hasOwn(accepted, k) || Object.hasOwn(row, k)))) results.set(index, row)
+  }
+  for (const n of conflicts) results.delete(n)
+  diag.conflictingResults += conflicts.size
+  return results
+}
 
 function even(ms: number) {
   const lo = Math.floor(ms)
@@ -31,8 +63,7 @@ function castTime(cast: Cast, round: Round, buy: number, final: boolean, diag: R
 export class RoundObservations {
   readonly timeline: { t: number, number?: number }[] = []
   readonly phases: [number, number][] = []
-  private results = new Map<number, Row>()
-  private resultFields = new Map<string, Row>()
+  private resultWrites: ResultWrite[] = []
   private subjects = new Map<string, number | undefined>()
   private casts: Cast[] = []
   private arrays = new Map<string, Map<number, Row>>()
@@ -47,19 +78,25 @@ export class RoundObservations {
     this.subjects.set(subject, ambiguous ? undefined : state)
   }
 
-  property(t: number, body: number, component: number, key: string, value: unknown) {
+  property(t: number, body: number, component: number, key: string, value: unknown, packet?: unknown) {
     const member = /^RoundResults\[(\d+)\]\.(RoundNumber|WinningTeam|WinningTeamRole|RoundResult)$/.exec(key)
     if (member) {
-      const row = this.resultFields.get(member[1]) ?? {}
-      row[member[2]] = value
-      this.resultFields.set(member[1], row)
+      const index = Number(member[1]), field = member[2], prior = this.resultWrites.at(-1)
+      if (!timestamp(index)) return
+      if (prior && prior.t === t && prior.actor === body && prior.component === component && prior.packet === packet &&
+          prior.index === index && !Object.hasOwn(prior.row, field)) prior.row[field] = value
+      else this.resultWrites.push({ t, actor: body, component, packet, index, row: { [field]: value } })
+      return
     }
     if (!Array.isArray(value)) {
       if (key === 'AbilityCastsThisRound') { this.begin(t, body, component); this.commit(-1) }
       return
     }
     if (key === 'RoundResults') {
-      for (const row of value) if (record(row) && timestamp(row.RoundNumber)) this.results.set(row.RoundNumber, row)
+      // Valplay sends a compact array of changed rows, without original indexes.
+      for (const row of value) if (record(row) && timestamp(row.RoundNumber)) {
+        this.resultWrites.push({ t, actor: body, component, packet, index: row.RoundNumber, row })
+      }
     }
     if (key === 'AbilityCastsThisRound') {
       this.begin(t, body, component)
@@ -122,7 +159,7 @@ export class RoundObservations {
 
   build(duration: number, events: ReplayEvent[], resolve: Resolve, diag: Record<string, number>, notes: string[]): Round[] {
     this.commit()
-    for (const row of this.resultFields.values()) if (timestamp(row.RoundNumber)) this.results.set(row.RoundNumber, row)
+    const results = checkedResults(this.resultWrites, diag)
     const byStart = new Map<number, Set<number | undefined>>(), occurrences = new Map<number, number>()
     for (const { t, number } of this.timeline.sort((a, b) => a.t - b.t)) {
       const ids = byStart.get(t) ?? new Set()
@@ -166,7 +203,7 @@ export class RoundObservations {
     const rounds = starts.map(({ t, number }, i) => {
       const end = starts[i + 1]?.t ?? duration
       const phase = (v: number) => this.phases.find(([at, code]) => code === v && at >= t && at < end + Number(i === starts.length - 1))?.[0]
-      const result = number === undefined ? undefined : this.results.get(number)
+      const result = number === undefined ? undefined : results.get(number)
       const winner = team(result?.WinningTeam)
       const attack = !winner ? undefined : result?.WinningTeamRole === 'attacker' ? winner :
         result?.WinningTeamRole === 'defender' ? opposite(winner) : undefined

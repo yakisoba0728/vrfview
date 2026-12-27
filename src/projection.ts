@@ -46,7 +46,7 @@ export class Projection {
   private increases = new Map<number, Map<number, number>>()
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
-    legacyDeathLayout: 0, ambiguousShotOrigin: 0, ambiguousRounds: 0, ambiguousCastClock: 0,
+    legacyDeathLayout: 0, ambiguousShotOrigin: 0, ambiguousRounds: 0, conflictingResults: 0, ambiguousCastClock: 0,
     sparseCastArrays: 0, invalidCastArrays: 0, rejectedWallPoint: 0, unorderedResetSamples: 0, incompleteShots: 0,
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     missingArmorSection: 0, invalidShield: 0,
@@ -189,7 +189,7 @@ export class Projection {
     } else if ((k === 'CurrentEquippable' || k === 'NewCurrentEquippable') && time(v)) {
       this.gear.record(t, () => this.gear.equip(t, id, v, k === 'CurrentEquippable'))
     } else if (k === 'CurrentRegenPool') this.gear.record(t, () => this.gear.pool(t, id, v))
-    else if (k.startsWith('RoundResults') || k === 'AbilityCastsThisRound') this.rounds.property(t, id, component, k, v)
+    else if (k.startsWith('RoundResults') || k === 'AbilityCastsThisRound') this.rounds.property(t, id, component, k, v, packet)
     else {
       if (k === 'Owner' && time(v)) this.gear.record(t, () => this.gear.owner(t, id, v))
       if (actorProperties.has(k)) this.actors.observe(t, id, k, v, packet)

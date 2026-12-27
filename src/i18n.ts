@@ -301,6 +301,8 @@ export const messages = {
   invalidPhaseOrder: ['Out-of-order round phases', '라운드 단계 순서 오류'],
   duplicateBoundaries: ['Duplicate round starts', '중복된 라운드 시작 기록'],
   ambiguousRounds: ['Rounds with conflicting numbers', '라운드 번호가 충돌한 구간'],
+  conflictingResults: ['Conflicting round results excluded', '서로 일치하지 않아 제외한 라운드 결과'],
+  rejectedResults: ['Round results excluded after verification failed', '검증에 실패해 제외한 라운드 결과'],
   ambiguousCastClock: ['Casts with two possible times', '시점을 하나로 확정할 수 없는 스킬 사용'],
   sparseCastArrays: ['Cast updates without array size', '목록 크기가 없는 스킬 사용 기록'],
   invalidCastArrays: ['Inconsistent cast updates', '형식이 맞지 않는 스킬 사용 기록'],
