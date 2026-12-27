@@ -12,6 +12,8 @@ import { writeMapVolumes } from './volumes.js'
 import type { VolumeOptions } from './volumes.js'
 
 export { lineInstances } from './mesh.js'
+export { createFloorSampler } from './grounding.js'
+export type { FloorSampler } from './grounding.js'
 export type { Color, Geometry, Mesh, Lines } from './mesh.js'
 export type { CameraPreset, DirectorState } from './director.js'
 export type { LabelAnchor, View } from './labels3d.js'

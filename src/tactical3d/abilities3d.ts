@@ -9,6 +9,7 @@ import type { Frame, Replay } from '../playback.js'
 import { playerPoint } from './anchors.js'
 import { teamColor, writeCombat, writeSpike } from './combat.js'
 import type { CombatOptions } from './combat.js'
+import type { FloorSampler } from './grounding.js'
 import { alpha, Batches, lift, tint, up } from './mesh.js'
 import type { Color } from './mesh.js'
 
@@ -21,7 +22,7 @@ export type AbilityOptions = CombatOptions & {
   smokeShape?: 'sphere' | 'dome'
   floorCm?: number
   /** Ground height under XY-only geometry. All three arguments and the result are UE centimetres. */
-  floorAt?: (x: number, y: number, hintZ: number) => number | undefined
+  floorAt?: FloorSampler
 }
 export type EffectAnchor = {
   event: ReplayEvent
