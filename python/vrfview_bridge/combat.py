@@ -7,6 +7,23 @@ from collections import defaultdict
 from .observations import item
 from .source import timestamp
 
+REGIONS = {0: "normal", 1: "head", 2: "legs"}
+
+
+def hit_flags(region, bone, zoomed, wallbang):
+    # A neck hit can be either normal damage or a headshot. The region decides.
+    area = REGIONS.get(region) if type(region) is int else None
+    head = area == "head" if area else None
+    if region is None and isinstance(bone, str) and bone.lower() != "neck":
+        head = bone.lower() == "head"
+    return item(
+        hitRegion=area,
+        head=head,
+        zoomed=zoomed if type(zoomed) is bool else None,
+        wallbang=wallbang if type(wallbang) is bool else None,
+    )
+
+
 ASSIST_TAGS = {
     "Smoke",
     "Blind",
@@ -164,4 +181,6 @@ def match_hits(rounds, events, diag, increases=()):
             if credit and kill.get("p") and credit != kill["p"]:
                 diag["unmatchedKillDamage"] += 1
                 continue
-            kill.update({k: hit[k] for k in ("head", "weapon", "wallbang", "at") if k in hit})
+            kill.update(
+                {k: hit[k] for k in ("head", "hitRegion", "zoomed", "weapon", "wallbang", "at") if k in hit}
+            )

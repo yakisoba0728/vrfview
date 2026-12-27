@@ -6,11 +6,27 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from vrfview_bridge.combat import attach_engagements, read_engagements
+from vrfview_bridge.combat import attach_engagements, hit_flags, match_hits, read_engagements
 from vrfview_bridge.observations import damage_label
 
 
 class CombatTests(unittest.TestCase):
+    def test_damage_region_wins_over_bone_and_survives_lethal_match(self):
+        flags = hit_flags(1, "Neck", True, False)
+        self.assertEqual(flags, {"hitRegion": "head", "head": True, "zoomed": True, "wallbang": False})
+        self.assertEqual(hit_flags(0, "Head", None, None), {"hitRegion": "normal", "head": False})
+        self.assertEqual(
+            hit_flags(2, None, False, None), {"hitRegion": "legs", "head": False, "zoomed": False}
+        )
+        self.assertEqual(hit_flags(None, "Head", None, None), {"head": True})
+        self.assertEqual(hit_flags(None, "Neck", None, None), {})
+        self.assertEqual(hit_flags(5, None, None, None), {})
+        self.assertEqual(hit_flags(True, "Head", 1, "yes"), {})
+        kill = {"t": 150, "kind": "kill", "p": 1, "target": 2}
+        hit = {"t": 159, "kind": "damage", "p": 1, "target": 2, "lethal": True, **flags}
+        match_hits([{"start": 0, "tactics": {}}], [kill, hit], Counter())
+        self.assertEqual({k: kill[k] for k in flags}, flags)
+
     def test_ability_aliases_and_non_weapon_damage(self):
         path = "/Game/Characters/Killjoy/S0/Ability_4/GameObject_Killjoy_4_BeeSwarm_Damage_C"
         self.assertEqual(damage_label(None, path, None), "Nanoswarm")

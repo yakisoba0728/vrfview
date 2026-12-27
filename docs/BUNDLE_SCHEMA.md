@@ -103,6 +103,8 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `defuse`, `explode` | `p?` and `at?`. These terminate the objective state. |
 | `switch` | An observed team switch marker. The round's `attack` field controls side assignment. |
 
+Both `damage` and a uniquely linked `kill` can carry `hitRegion` (`normal`, `head` or `legs`) and a boolean `zoomed`. The game damage region takes precedence over bone names. The legacy `head` flag must agree when supplied. A neck bone by itself is ambiguous.
+
 Kill `assists` are an array of `{p, kind?}`. The recognized kinds are `Smoke`, `Blind`, `Reveal`, `Heal`, `Suppression`, `CombatBuff`, `Slow`, `Concussion`, `Resurrection`, `Detain`, `Decay` and `Vulnerable`. The list explains individual credits. The player's state carries the cumulative counter.
 
 ### Ability evidence

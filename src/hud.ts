@@ -1,5 +1,5 @@
 import type { Board } from './board.js'
-import { join } from './descriptions.js'
+import { hitDetails, join } from './descriptions.js'
 import { details } from './details.js'
 import { EventLog } from './event-log.js'
 import { clamp } from './geometry.js'
@@ -140,8 +140,8 @@ export class Hud {
     this.spotlightEvent = e
     const kill = e.kind === 'kill' ? replay.engagement(e) : undefined
     const title = join(preciseTime(e.t - frame.round.start), kill ? info.name(e.p) + ' → ' + info.name(e.target) : info.describe(e))
-    const facts = kill && join(e.weapon ? art.weapon(e.weapon) : info.skill(e)?.name, e.head && t('headshot'),
-      e.wallbang && t('wallbang'), kill.meters !== undefined && kill.meters.toFixed(1) + ' m',
+    const facts = kill && join(e.weapon ? art.weapon(e.weapon) : info.skill(e)?.name, hitDetails(e),
+      kill.meters !== undefined && kill.meters.toFixed(1) + ' m',
       kill.damage !== undefined && t('damageAmount', Math.round(kill.damage)))
     node.innerHTML = `${info.icon(e)}<span><strong>${esc(title)}</strong>
       ${facts ? '<span>' + esc(facts) + '</span>' : ''}</span>${info.badges(e)}`

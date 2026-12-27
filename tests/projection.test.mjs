@@ -27,6 +27,28 @@ const manifest = (extra = {}) => new File([JSON.stringify({
 const player = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 const ndjson = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\n')], name + '.ndjson')
 
+test('regional damage overrules ambiguous neck and head bones across numeric and named payloads', async () => {
+  const rows = [[1, 'Neck'], [0, 'Head'], [2, 'L_Knee'], [5, 'Head'], [undefined, 'Neck'], [undefined, 'Head']]
+  const names = ['normal', 'headshot', 'legshot', '', '', 'invalid']
+  const sources = [table('fields', rows.flatMap(([region, DamagedBone], i) =>
+    rpc(100 + i, 20, 'MulticastNotifyDamage_Point', { DamageDealt: 5, DamagedBone, RegionalDamage: region,
+      bEquippableUsedZoomed: !i, bDamageKilledTarget: !i, DamagerPlayerState: 1 }))),
+  ndjson('events', rows.map(([region, DamagedBone], i) => ({ time_ms: 100 + i, actor_net_guid: 20, type: 'rpc_received',
+    function_name: 'MulticastNotifyDamage_Point', payload: { DamageDealt: 5, DamagedBone, EquippableUsedZoomed: !i,
+      RegionalDamage: region === undefined ? undefined : 'regional_damage__' + names[region],
+      DamageKilledTarget: !i, DamagerPlayerState: 1 } })))]
+  for (const source of sources) {
+    const movement = source.name.endsWith('.ndjson') ?
+      ndjson('movement', [10, 20].map(shooter_character_net_guid => ({ time_ms: 0, shooter_character_net_guid,
+        position: { x: 0, y: 200, z: 5 }, yaw: 135, pitch: 0 }))) : table('movement', [move(10), move(20)])
+    const doc = await loadFiles([manifest(), source, movement])
+    assert.deepEqual(doc.events.filter(e => e.kind === 'damage').map(e => [e.hitRegion, e.head, e.zoomed]), [
+      ['head', true, true], ['normal', false, false], ['legs', false, false],
+      [undefined, undefined, false], [undefined, undefined, false], [undefined, true, false],
+    ])
+  }
+})
+
 test('compressed arbitrary JSONL names resolve typed components, repeated calls, firing tags and slots in either order', async () => {
   const tags = ['FiringPlayerState', 'FiringState', 'AttackVector.1', 'AmmoRemaining']
   const metadata = manifest({ net_field_export_groups: [{ path: 'NetworkGameplayTagNodeIndex',
@@ -47,7 +69,8 @@ test('compressed arbitrary JSONL names resolve typed components, repeated calls,
   ]
   const hit = (health, lethal) => rpc(600, 20, 'MulticastNotifyDamage_Point', {
     DamagerPlayerState: 1, EquippableUsed: 30, DamageDealt: 50, DamageTaken: 40, bDamageKilledTarget: lethal,
-    bIsWallPenetration: false, DamagedBone: 'Head', 'LifeChangeEvents[0].ChangedComponent': 101, 'LifeChangeEvents[0].LifeResult': health,
+    bIsWallPenetration: false, DamagedBone: 'Neck', RegionalDamage: 1, bEquippableUsedZoomed: true,
+    'LifeChangeEvents[0].ChangedComponent': 101, 'LifeChangeEvents[0].LifeResult': health,
   })
   const fields = table('fields', [
     ...slot(2, 3092365079, 30), ...slot(3, 15587442, 0), ...slot(13, 1867528214, 32), ...slot(6, 926099520, 31),
@@ -84,6 +107,7 @@ test('compressed arbitrary JSONL names resolve typed components, repeated calls,
   assert.deepEqual(doc.events.find(e => e.kind === 'shot').vector, [1, 0, 0])
   assert.equal(doc.events.find(e => e.kind === 'ability').t, 650)
   const kill = replay.killList[0]
+  assert.deepEqual([kill.hitRegion, kill.zoomed], ['head', true])
   assert.deepEqual([kill.p, kill.target, kill.weapon, kill.head, kill.wallbang], [1, 2, 'Vandal', true, false])
   const partial = await loadFiles([actors, fields, movement, events, metadata])
   assert.equal(partial.provenance.layers.hp, 'unavailable')

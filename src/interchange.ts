@@ -1,6 +1,6 @@
 import classes from './classes.js'
 import { finite, record, spatial, STRIDE } from './model.js'
-import type { Kind, State, Team, Track, Vec } from './model.js'
+import type { Kind, ReplayEvent, State, Team, Track, Vec } from './model.js'
 import { skillWeapon } from './names.js'
 
 export type Row = Record<string, unknown>
@@ -10,6 +10,18 @@ export const num = (v: unknown) => finite(v) ? v : undefined
 export const str = (v: unknown) => typeof v === 'string' && v.length ? v : undefined
 export const team = (v: unknown) => v === 'Red' || v === 'Blue' ? v : undefined
 export const opposite = (v: Team) => v === 'Red' ? 'Blue' : 'Red'
+
+export function hitFlags(payload: Row): Pick<ReplayEvent, 'hitRegion' | 'head' | 'zoomed' | 'wallbang'> {
+  const { RegionalDamage: region, DamagedBone: bone } = payload
+  const hitRegion = region === 1 || region === 'regional_damage__headshot' ? 'head' :
+    region === 2 || region === 'regional_damage__legshot' ? 'legs' :
+    region === 0 || region === 'regional_damage__normal' ? 'normal' : undefined
+  const zoom = payload.bEquippableUsedZoomed ?? payload.EquippableUsedZoomed
+  const wall = payload.bIsWallPenetration ?? payload.IsWallPenetration
+  return { hitRegion, head: hitRegion ? hitRegion === 'head' :
+    region == null && typeof bone === 'string' && bone.toLowerCase() !== 'neck' ? bone.toLowerCase() === 'head' : undefined,
+    zoomed: typeof zoom === 'boolean' ? zoom : undefined, wallbang: typeof wall === 'boolean' ? wall : undefined }
+}
 
 export function vector(v: unknown): Vec | undefined {
   const values = typeof v === 'string' ? v.trim().replace(/^\((.*)\)$/, '$1').split(',').map(x => x.trim() ? Number(x) : NaN) :

@@ -127,7 +127,7 @@ The four buy labels are viewer classifications. A team with only sidearms is **P
 
 **First Blood** marks an opening enemy kill. **Trade** marks a teammate eliminating the killer within five seconds of the earlier death. Same-time kills cannot trade one another. Round counts begin at **2K** and an **ACE** requires all five distinct opponents. Verified engagement data supplies opening contacts, trade timings and clutch windows when present. For older files the viewer uses roster and position evidence to recognize a sole survivor against known opponents. A revival can end the window.
 
-A selected kill links the participants and shows their three-dimensional separation when both positions are available. The link cannot establish line of sight. A unique compatible lethal contact from the kill tick through 50 ms later supplies hit damage in rounds with verified tactics. Other rounds use a ±100 ms window. **Events** distinguishes damage dealt, actual loss and credited assists where recorded. A self-attributed Spike death ends a life without incrementing the official death counter.
+A selected kill links the participants and shows their three-dimensional separation when both positions are available. The link cannot establish line of sight. A unique compatible lethal contact from the kill tick through 50 ms later supplies hit damage in rounds with verified tactics. Other rounds use a ±100 ms window. **Events** distinguishes damage dealt, actual loss, recorded hit regions, zoomed shots and credited assists. A neck hit counts as a headshot when the damage region says so. A self-attributed Spike death ends a life without incrementing the official death counter.
 
 ## Calibrate a map
 

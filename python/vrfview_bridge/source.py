@@ -58,7 +58,7 @@ DIRECT = {
     "damage_events": (
         r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageCauser|DamageDealt|"
         r"DamageTaken|DamageType|KillCreditPlayerState|DamageImpactLocation|bDamageKilledTarget|"
-        r"bIsWallPenetration|DamagedBone)"
+        r"bIsWallPenetration|DamagedBone|RegionalDamage|bEquippableUsedZoomed)"
     ),
     "ability_resources": (
         r"AbilityCastsThisRound(\[\d+\]\.(Player|Round|RoundPhase|Slot|CastTime|CastLocation)(_.+)?)?"

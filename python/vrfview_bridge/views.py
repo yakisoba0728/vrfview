@@ -171,6 +171,8 @@ def _parquet(name, path):
                 "damage_type_name",
                 "weapon_class_path",
                 "kill_credit_player_state",
+                "regional_damage",
+                "is_zoomed",
             ),
         }
         columns.extend(c for c in optional.get(name, ()) if c in table.schema_arrow.names)

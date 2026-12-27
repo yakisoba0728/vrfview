@@ -96,6 +96,8 @@ export type ReplayEvent = {
   active?: boolean
   lethal?: boolean
   head?: boolean
+  hitRegion?: 'normal' | 'head' | 'legs'
+  zoomed?: boolean
   wallbang?: boolean
   estimate?: boolean
 }
@@ -245,6 +247,14 @@ export function validate(value: unknown): Bundle {
         check(e.target === undefined || id(e.target), 'target player')
         check(e.caster === undefined || e.kind === 'revive' && id(e.caster), 'revive caster')
         check(e.credit === undefined || e.kind === 'damage' && id(e.credit), 'kill credit')
+        if (e.hitRegion !== undefined || e.zoomed !== undefined) {
+          check(e.kind === 'damage' || e.kind === 'kill', 'hit details')
+          if (e.hitRegion !== undefined) {
+            check(e.hitRegion === 'normal' || e.hitRegion === 'head' || e.hitRegion === 'legs', 'hit region')
+            check(e.head === undefined || e.head === (e.hitRegion === 'head'), 'headshot flag')
+          }
+          check(e.zoomed === undefined || typeof e.zoomed === 'boolean', 'zoom flag')
+        }
         check(e.postPlant === undefined || e.kind === 'kill' && typeof e.postPlant === 'boolean', 'post-plant kill')
         check(e.tradeMs === undefined || e.kind === 'kill' && timestamp(e.tradeMs) && e.tradeMs > 0 && e.tradeMs <= 5000, 'trade timing')
         if (e.assists !== undefined) {

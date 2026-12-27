@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from pathlib import Path
 
-from .combat import attach_engagements, match_hits
+from .combat import attach_engagements, hit_flags, match_hits
 from .coverage import coverage
 from .effects import Effects
 from .firearms import Firearms
@@ -97,10 +97,14 @@ class Projection:
                     values.get("DamageDealt"),
                     xyz(values.get("DamageImpactLocation"), self.diag),
                     values.get("bDamageKilledTarget"),
-                    values.get("DamagedBone"),
-                    values.get("bIsWallPenetration"),
                     values.get("DamageTaken"),
                     self.states.get(values.get("KillCreditPlayerState")),
+                    hit_flags(
+                        values.get("RegionalDamage"),
+                        values.get("DamagedBone"),
+                        values.get("bEquippableUsedZoomed"),
+                        values.get("bIsWallPenetration"),
+                    ),
                 )
             elif name == "ReplayPlayContinuousEffectAtLocation" and "firing" not in self.views:
                 event = shot(self.source, t, values, self.tags, self.states)
@@ -199,7 +203,7 @@ class Projection:
         damage_type = self.source.registry.get(values.get("DamageType"), (None,))[0]
         return damage_label(None, path, damage_type)
 
-    def damage(self, t, victim, damager, name, amount, at, killed, bone, pen, taken, credit):
+    def damage(self, t, victim, damager, name, amount, at, killed, taken, credit, flags):
         if not victim or not finite(amount):
             return
         self.events.append(
@@ -214,8 +218,7 @@ class Projection:
                 taken=quantity(taken),
                 credit=credit if killed is True and credit != damager else None,
                 lethal=killed if type(killed) is bool else None,
-                wallbang=pen if type(pen) is bool else None,
-                head=bone.lower() == "head" if isinstance(bone, str) else None,
+                **flags,
             )
         )
 
@@ -251,10 +254,9 @@ class Projection:
                 row["damage_dealt"],
                 coords(row, "impact", self.diag),
                 row["killed"],
-                row["bone"],
-                row["wallbang"],
                 row.get("damage_taken"),
                 self.states.get(row.get("kill_credit_player_state")),
+                hit_flags(row.get("regional_damage"), row["bone"], row.get("is_zoomed"), row["wallbang"]),
             )
         for row in self.views.get("firing", ()):
             f = row["firing"]

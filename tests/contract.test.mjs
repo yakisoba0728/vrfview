@@ -19,6 +19,18 @@ test('the documented minimal match plays from the documented wire format', async
   assert.equal(f.players[0].credits, 1200)
 })
 
+test('contact metadata stays on hits and must agree with legacy flags', async () => {
+  const data = JSON.parse(example)
+  const read = () => parseBundle(new Blob([JSON.stringify(data)]))
+  const hit = { kind: 'damage', t: 10, hitRegion: 'head', zoomed: true, head: true }
+  data.events = [hit]
+  assert.deepEqual((await read()).events, [hit])
+  for (const change of [{ kind: 'shot' }, { hitRegion: 'neck' }, { head: false }, { zoomed: 1 }]) {
+    data.events = [{ ...hit, ...change }]
+    await assert.rejects(read, /Invalid vrfview/)
+  }
+})
+
 test('all three documented calibrations yield equivalent normalized UVs', () => {
   assert.equal(calibrations.length, 3)
   for (const input of calibrations) {

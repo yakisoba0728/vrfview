@@ -1,5 +1,5 @@
 import type { Board } from './board.js'
-import { badgeText, join, lifeStatus, skillHint } from './descriptions.js'
+import { badgeText, headshot, join, lifeStatus, skillHint } from './descriptions.js'
 import { clamp } from './geometry.js'
 import { language, number, t } from './i18n.js'
 import { side } from './model.js'
@@ -159,7 +159,7 @@ export class Roster {
       return `<button class="${kind}${event === selectedEvent ? ' chosen' : ''}" data-time="${event.t}"
           data-kill="${replay.killIndex.get(event)}" title="${title}" aria-label="${title}">
         <time>${timeText(event.t - frame.round.start)}${tag && !compact ? '<small>' + esc(tag) + '</small>' : ''}</time>${name(event.p)}
-        <span class="kill-weapon">${info.icon(event) || '→'}${event.head ? '<b title="' + t('headshot') + '">HS</b>' : ''}</span>
+        <span class="kill-weapon">${info.icon(event) || '→'}${headshot(event) ? '<b title="' + t('headshot') + '">HS</b>' : ''}</span>
         ${name(event.target)}${compact ? badge : ''}</button>`
     }
     const feed = frame.feed.map(e => kill(e, false)).join('') || '<div class="empty">' + t('noKills') + '</div>'

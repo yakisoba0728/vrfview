@@ -8,7 +8,7 @@ import type { Reset } from './interchange-motion.js'
 import { RoundObservations } from './interchange-rounds.js'
 import { SpikeObservations } from './interchange-spike.js'
 import { exportedClass, wallPayload, wallRpc } from './interchange-walls.js'
-import { actorName, agentCode, damageLabel, groups, mergeTracks, metrics, num, publicBuild, publicMap, publicWeapon, str, vector } from './interchange.js'
+import { actorName, agentCode, damageLabel, groups, hitFlags, mergeTracks, metrics, num, publicBuild, publicMap, publicWeapon, str, vector } from './interchange.js'
 import type { Resolve, Row, Update } from './interchange.js'
 import { KINDS, STRIDE, finite, record, timestamp as time, validate } from './model.js'
 import type { Bundle, Player, ReplayEvent, Round, State, Status, Team, Track } from './model.js'
@@ -185,13 +185,10 @@ export class Projection {
       if (!finite(payload.DamageDealt)) return
       const item = record(payload.EquippableUsed) ? num(payload.EquippableUsed.NetGuid) : num(payload.EquippableUsed)
       const killed = payload.bDamageKilledTarget ?? payload.DamageKilledTarget
-      const wall = payload.bIsWallPenetration ?? payload.IsWallPenetration
       this.references.push({ state: num(payload.DamagerPlayerState), target: id, credit: killed === true ? num(payload.KillCreditPlayerState) : undefined,
         source: { item, causer: num(payload.DamageCauser), type: num(payload.DamageType) },
         event: { t, kind: 'damage', at: vector(payload.DamageImpactLocation), amount: payload.DamageDealt, taken: num(payload.DamageTaken),
-          lethal: typeof killed === 'boolean' ? killed : undefined,
-          head: typeof payload.DamagedBone === 'string' ? payload.DamagedBone.toLowerCase() === 'head' : undefined,
-          wallbang: typeof wall === 'boolean' ? wall : undefined } })
+          lethal: typeof killed === 'boolean' ? killed : undefined, ...hitFlags(payload) } })
     } else if (name === 'MulticastNotifySetLife') this.gear.balance(t, id, component, payload)
     else if (name === 'MulticastNotifyHeal' || name === 'MulticastSectionLifeChange' || name === 'MulticastNotifyOverhealDecay') {
       this.gear.life(t, id, payload)
@@ -381,8 +378,8 @@ export class Projection {
           e.p = hit.credit ?? hit.p
           this.diagnostics.verifiedKillCredit++
         }
-        const { weapon, head, wallbang, at } = hit
-        Object.assign(e, { weapon, head, wallbang, at })
+        const { weapon, head, hitRegion, zoomed, wallbang, at } = hit
+        Object.assign(e, { weapon, head, hitRegion, zoomed, wallbang, at })
       }
     }
   }

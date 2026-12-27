@@ -147,6 +147,7 @@ export const messages = {
   feed: ['Kill feed', '킬 피드'], allKills: ['Round kills', '이 라운드 킬'], feedHint: ['View all kills this round', '이번 라운드의 모든 킬 보기'],
   seekKill: ['Click to jump to this kill', '클릭하면 해당 킬 시점으로 이동'], noKills: ['No kills yet', '아직 킬이 없습니다'],
   headshot: ['Headshot', '헤드샷'], wallbang: ['Wall penetration', '벽 관통'], lethal: ['Lethal', '처치로 이어진 피해'],
+  normalHit: ['Normal hit', '일반 적중'], legshot: ['Leg hit', '다리 적중'], zoomedHit: ['Zoomed shot', '조준 사격'],
   damageAmount: ['{0} damage', '피해 {0}'], ammo: ['{0} rounds left', '남은 탄약 {0}발'], burst: ['Burst index {0}', '연사 인덱스 {0}'],
   damageTaken: ['{0} taken', '받은 피해 {0}'], killCredit: ['Kill credited to {0}', '{0}의 킬로 기록'],
   postPlantKill: ['Post-plant kill', '설치 후 킬'], assistedBy: ['Assisted by {0}', '어시스트 {0}'],

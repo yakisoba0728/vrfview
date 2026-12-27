@@ -10,6 +10,10 @@ import type { KillTags } from './tactics.js'
 import { escapeHTML as esc, image } from './ui.js'
 
 export const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
+export const headshot = (e: ReplayEvent) => e.hitRegion ? e.hitRegion === 'head' : e.head
+export const hitDetails = (e: ReplayEvent) => join(
+  headshot(e) ? t('headshot') : e.hitRegion === 'legs' ? t('legshot') : e.hitRegion === 'normal' && t('normalHit'),
+  e.zoomed && t('zoomedHit'), e.wallbang && t('wallbang'))
 export const lifeStatus = ({ temporary }: Pick<State, 'temporary'>) =>
   temporary && t(temporary === 'down' ? 'downed' : 'returned')
 
@@ -114,8 +118,7 @@ export class Descriptions {
     if (e.kind === 'kill' || e.kind === 'damage') {
       const hit = e.kind === 'damage' && e.amount !== undefined ? t('damageAmount', number(e.amount)) : t(e.kind)
       const assists = e.assists?.map(a => this.name(a.p) + (a.kind ? ' (' + localized(assistNames[a.kind]) + ')' : ''))
-      return join(hit, who + ' → ' + this.name(e.target), weapon, e.head && t('headshot'),
-        e.wallbang && t('wallbang'), e.lethal && t('lethal'),
+      return join(hit, who + ' → ' + this.name(e.target), weapon, hitDetails(e), e.lethal && t('lethal'),
         e.taken !== undefined && e.taken !== e.amount && t('damageTaken', number(e.taken)),
         e.credit && t('killCredit', this.name(e.credit)), e.postPlant && t('postPlantKill'),
         assists?.length && t('assistedBy', assists.join(', ')))

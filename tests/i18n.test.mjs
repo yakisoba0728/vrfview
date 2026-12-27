@@ -7,6 +7,7 @@ import {
 } from '../dist/i18n.js'
 import { defaultLayers } from '../dist/board.js'
 import { details } from '../dist/details.js'
+import { headshot, hitDetails } from '../dist/descriptions.js'
 import { Camera, imageBounds } from '../dist/geometry.js'
 import { glyphs } from '../dist/glyphs.js'
 import { Labels } from '../dist/labels.js'
@@ -37,6 +38,18 @@ test('every control, tooltip, event, status and layer has matching English and K
   for (const icon of ['weapon', 'rifle', 'pistol', 'armor', 'shield', 'spike', 'agent', 'ability', 'role']) {
     assert.equal(Object.hasOwn(glyphs, icon), false)
   }
+})
+
+test('contact details explain zoom, native hit regions and legacy headshots', () => {
+  const hit = { kind: 'kill', t: 50, hitRegion: 'head', zoomed: true, wallbang: true }
+  assert.equal(headshot(hit), true)
+  setLanguage('ko')
+  assert.equal(hitDetails(hit), '헤드샷 · 조준 사격 · 벽 관통')
+  assert.equal(hitDetails({ hitRegion: 'legs' }), '다리 적중')
+  setLanguage('en')
+  assert.equal(hitDetails(hit), 'Headshot · Zoomed shot · Wall penetration')
+  assert.equal(hitDetails({ head: true }), 'Headshot')
+  assert.equal(hitDetails({ hitRegion: 'normal', zoomed: false }), 'Normal hit')
 })
 
 test('language priority is explicit query, stored preference, browser language, then English', () => {
