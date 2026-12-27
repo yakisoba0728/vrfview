@@ -896,8 +896,15 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 }
 #view-switch button { min-height: 28px; padding: 4px 9px; font-size: 12px; border-radius: 6px; }
 #view-switch button:not(.active) { color: var(--muted); }
+@media (min-width: 1221px) and (max-width: 1620px) {
+  .identity { gap: 12px; }
+  .match-name { padding-left: 12px; gap: 7px; }
+  .preview-image { width: 54px; }
+  .scoreboard { gap: 14px; }
+  .clock { gap: 9px; padding-inline: 13px; }
+}
 @media (min-width: 1221px) {
-  .identity { max-width: calc(50% - 230px); }
+  .identity { max-width: calc(50% - var(--margin) - 240px); }
 }
 @media (max-width: 1220px) {
   #view-switch {
