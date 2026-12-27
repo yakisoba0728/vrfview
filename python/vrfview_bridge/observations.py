@@ -14,6 +14,8 @@ CHECKSUMS = _CLASSES["checksums"]
 ACTOR_ONLY = set(_CLASSES["actorOnly"])
 RUNTIME_RADII = set(_CLASSES["runtimeRadii"])
 SLOTS = {int(handle): row for handle, row in _CLASSES["slots"].items()}
+AGENT_CODES = [row[2] if len(row) > 2 else row[0] for row in _CLASSES["agentNames"]]
+AGENTS = {code.lower(): code for code in AGENT_CODES}
 WEAPONS = _CLASSES["weapons"]
 ABILITY_PACKAGES = {k.lower(): v for k, v in _CLASSES["abilities"].items()}
 DAMAGE_TYPES = _CLASSES["damageTypes"]
@@ -49,7 +51,7 @@ def damage_label(name, path, damage_type):
 
 def agent(path):
     found = re.search(r"/Characters/([A-Za-z]{2,24})/", path or "")
-    return found.group(1) if found else None
+    return AGENTS.get(found.group(1).lower()) if found else None
 
 
 def item(**fields):

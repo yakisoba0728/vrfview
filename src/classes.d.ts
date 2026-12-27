@@ -1,5 +1,9 @@
 type Placement = [agent: string, kind: 'ability' | 'ground' | 'smoke' | 'trap' | 'wall', slot: number | null, referenceRadius?: number]
 declare const classes: {
+  agentNames: [english: string, korean: string, ...aliases: string[]][]
+  mapLevels: string[]
+  metrics: Record<string, string[]>
+  metricChildren: Record<string, string[]>
   stateKeys: Exclude<keyof import('./model.js').State, 'p' | 't'>[]
   layerSources: Record<string, string[]>
   abilitySlots: [3 | 4 | 5 | 9, 'C' | 'Q' | 'E' | 'X', 'Grenade' | 'Ability1' | 'Ability2' | 'Ultimate'][]

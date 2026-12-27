@@ -411,7 +411,7 @@ export class Projection {
       format: 'vrfview', version: 1, map: publicMap(this.manifest, this.diagnostics), players, rounds, states, tracks, events,
       provenance: { source: this.mode, build: publicBuild(this.manifest.replay_build), redacted: true,
         vrfkitVersion: null, roster: anonymous ? 'actors' : 'players', notes: this.notes, counts, layers, diagnostics: this.diagnostics,
-        manifest: { quality: metrics(this.manifest.quality), adapter: metrics(this.manifest.adapter),
+        manifest: { quality: metrics(this.manifest.quality, 'quality'), adapter: metrics(this.manifest.adapter, 'adapter'),
           duration_ms: time(this.manifest.duration_ms) ? this.manifest.duration_ms : null }, tables: this.tables, sampleHz: 12 },
     })
   }

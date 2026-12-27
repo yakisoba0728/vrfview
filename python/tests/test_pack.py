@@ -28,7 +28,7 @@ class BridgeTests(ExportCase):
             self.assertNotIn(private, raw)
         self.assertEqual(doc["players"][0], {"id": 1, "label": "Player 1", "agent": "Hunter", "team": "Red"})
         self.assertEqual(doc["players"][1]["team"], "Blue")
-        self.assertEqual(doc["map"]["name"], "Terrace")
+        self.assertEqual(doc["map"], {"name": "Unknown map"})
         self.assertEqual(
             doc["rounds"][0],
             {
@@ -150,9 +150,29 @@ class BridgeTests(ExportCase):
             "player_count": 2,
             "unknown_account_rows": 0,
         }
+        self.manifest["quality"]["net"].update(timestamp_ticks=30, packets=False, partial_rows=8)
+        self.manifest.update(timestamp_ticks=800, stats={"packet_count": 0, "timestamp": 130}, flags=True)
+        self.manifest["counts"] = {"fields": {"rpc": 1}, "rpcs": 1.5, "deleted_blocks": -1}
         self.save_manifest()
-        safe = pack(self.root)["provenance"]["manifest"]["quality"]["details"]
-        self.assertEqual(safe, {"player_count": 2, "unknown_account_rows": 0})
+        safe = pack(self.root)["provenance"]["manifest"]
+        self.assertNotIn("details", safe["quality"])
+        self.assertEqual(safe["quality"]["net"], {"partial_errors": 0})
+        self.assertEqual(safe["stats"], {"packet_count": 0})
+        self.assertEqual(safe["counts"], {})
+        self.assertNotIn("timestamp_ticks", safe)
+        self.assertNotIn("flags", safe)
+
+    def test_public_names_use_only_catalog_entries_and_canonical_case(self):
+        self.manifest["level_names_and_times"] = [{"name": "/game/maps/duality/duality"}]
+        self.save_manifest()
+        rows = self.read("actors")
+        rows[0]["class_path"] = "/Game/Characters/PrivateName/PrivateName_PC"
+        rows[1]["class_path"] = "/Game/Characters/wUsHu/Wushu_PC"
+        self.table("actors", rows)
+        doc = pack(self.root)
+        self.assertEqual(doc["map"], {"name": "Duality", "url": "/Game/Maps/Duality/Duality"})
+        self.assertEqual([p["agent"] for p in doc["players"]], [None, "Wushu"])
+        self.assertNotIn("PrivateName", json.dumps(doc))
 
     def test_conflicting_shooter_does_not_replace_server_kill_evidence(self):
         rows = self.read("events")
@@ -169,7 +189,7 @@ class BridgeTests(ExportCase):
         (tools / "extract_spike_interactions.py").write_text(
             """import json, sys
 from pathlib import Path
-data = {"schema_version":1,"counts":{"attempts":2},
+data = {"schema_version":1,"counts":{"attempts":2,"timestamp_ticks":15,"private_label":1,"plant RPC calls":False},
         "plant_attempts":[{"planter_net_guid":10,"start_time_ms":700,
                            "end_time_ms":800,"outcome":"planted","subject":"private-host"}],
         "defuse_attempts":[{"defuser_net_guid":12,"start_time_ms":1200,
@@ -192,6 +212,7 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
         )
         doc = pack(self.root, tools=tools)
         self.assertEqual(doc["provenance"]["projection"], "enriched")
+        self.assertEqual(doc["provenance"]["extractors"]["spike_interactions"]["counts"], {"attempts": 2})
         raw = json.dumps(doc, allow_nan=False)
         self.assertNotIn("private-", raw)
         self.assertNotIn("actor_net_guid", raw)

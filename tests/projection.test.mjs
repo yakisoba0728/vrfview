@@ -12,6 +12,22 @@ const screenPath = '/Characters/Pandemic/GameObject_Pandemic_E_SmokeScreenManage
 const screenPoint = (t, value, extra = {}) => field(t, 30, 'MulticastAddSmokeScreenPoint.Translation', value,
   { packet_id: t, group_path: screenPath + '_ClassNetCache', compatible_checksum: 2794273677, bit_count: 192, ...extra })
 
+test('redacted projections admit only catalog names and typed counters under the correct parent', async () => {
+  const source = manifest({
+    level_names_and_times: [{ name: '/game/maps/duality/duality' }],
+    quality: { checkpoints_enabled: false, timestamp_ticks: 12, private_label: 1,
+      net: { partial_errors: 0, fields: true, packets: 1.5, skipped_bits: -1, unknown: 1 }, fields: 3 },
+    adapter: { source_key: 123, losses: { unknown: 2, fabricated_shot_locations: 0 } },
+  })
+  const data = await loadFiles([source, table('actors', [actor(10, '/Characters/PrivateName/PC'),
+    actor(20, '/Characters/wUsHu/Wushu_PC')]), table('movement', [move(10), move(20)])])
+  assert.deepEqual(data.map, { name: 'Duality', url: '/Game/Maps/Duality/Duality' })
+  assert.deepEqual(data.players.map(p => p.agent), [null, 'Wushu'])
+  assert.deepEqual(data.provenance.manifest.quality, { checkpoints_enabled: false, net: { partial_errors: 0 } })
+  assert.deepEqual(data.provenance.manifest.adapter, { losses: { fabricated_shot_locations: 0 } })
+  assert.doesNotMatch(JSON.stringify(data), /PrivateName|private_label|timestamp_ticks/)
+})
+
 test('physical gaps, channels, groups and repeated members separate sparse damage calls', async () => {
   const fn = 'MulticastNotifyDamage_Point', rows = []
   for (const t of [300, 301, 302, 303, 304]) {

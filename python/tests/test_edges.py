@@ -306,7 +306,7 @@ class ProjectionTests(ExportCase):
                 "duration_ms": 10**450,
             }
         )
-        self.assertEqual(manifest["quality"]["data"], {"total": 4})
+        self.assertEqual(manifest["quality"], {})
         self.assertNotIn("duration_ms", manifest)
         self.assertNotIn("private-", json.dumps(pack(self.root, version="private-build-path")))
 

@@ -160,6 +160,17 @@ class EffectsTests(unittest.TestCase):
             )
             self.assertEqual(views["ground_volumes"], [])
             self.assertEqual(provenance["extractors"]["ground_volumes"]["status"], "ok")
+            extractor(
+                tools,
+                "patch_geometry",
+                {
+                    "receipt.json": {"schema_version": 1, "rejection_reasons": {"private_label": 1}},
+                    "components.ndjson": rows,
+                },
+            )
+            self.assertNotIn("patch_geometry", collect(tools, tools, provenance))
+            self.assertEqual(provenance["extractors"]["patch_geometry"]["status"], "rejected")
+            self.assertNotIn("private_label", str(provenance))
             script.write_text("raise SystemExit(2)\n", encoding="utf-8")
             extractor(tools, "ground_volumes", {"items.ndjson": []})
             views = collect(tools, tools, provenance)

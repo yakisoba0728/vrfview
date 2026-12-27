@@ -25,6 +25,7 @@ class Report(NamedTuple):
     clock: str | None = "time_ms"
     checkpoints: bool = False
     versions: tuple[int, ...] = ()
+    metrics: tuple[str, ...] = ()
 
 
 REPORTS = {
@@ -34,30 +35,51 @@ REPORTS = {
         optional="reset_ms start_ms score_award has_played_result",
         clock=None,
     ),
-    "engagements": Report("rounds", clock=None),
-    "ability_resources": Report("casts"),
-    "map_targeting": Report(versions=(1, 2)),
-    "lives": Report("calls"),
+    "engagements": Report(
+        "rounds", clock=None, metrics=("rounds", "contacts", "enemy_kills", "assist_entries", "rejections")
+    ),
+    "ability_resources": Report("casts", metrics=("cast_rows", "casts", "owners", "resources", "cooldowns")),
+    "map_targeting": Report(
+        versions=(1, 2), metrics=("cursor rows", "single click rows", "multi click child rows")
+    ),
+    "lives": Report("calls", metrics=("call_rows", "calls", "events", "resets", "revivals", "self_revivals")),
     "spike_carrier": Report(
         required="carrier_pawn_guid holder_kind owner_net_guid from_ms to_ms", clock="from_ms"
     ),
-    "spike_interactions": Report(clock=None, versions=(1,)),
+    "spike_interactions": Report(
+        clock=None,
+        versions=(1,),
+        metrics=("attempts", "plant RPC calls", "defuse RPC calls", "plant site sources disagree"),
+    ),
     "active_effects": Report(
         required="effect_type actor_kind actor_net_guid open_ms close_ms spawn_x spawn_y spawn_z",
         optional="class_path",
         clock="open_ms",
     ),
-    "armor": Report("ownership", checkpoints=True),
+    "armor": Report(
+        "ownership", checkpoints=True, metrics=("armor_elements", "changes", "pool_steps", "snapshot_rows")
+    ),
     "damage_events": Report(
         required="time_ms victim_actor_net_guid damager_player_state weapon_name damage_dealt killed bone "
         "wallbang impact_x impact_y impact_z",
         optional="damage_taken damage_type_name weapon_class_path kill_credit_player_state regional_damage is_zoomed",
     ),
-    "firing": Report("shots"),
-    "blinds": Report("entries"),
-    "patch_geometry": Report("components", checkpoints=True, versions=(1,)),
-    "ground_volumes": Report("items", checkpoints=True),
-    "cellular_patches": Report("grids", checkpoints=True),
+    "firing": Report(
+        "shots", metrics=("shots", "damage_rows", "multiple_hits", "ammo_reported", "ammo_agrees")
+    ),
+    "blinds": Report("entries", metrics=("entries", "ally", "enemy", "self", "cast_rows", "effect_rows")),
+    "patch_geometry": Report(
+        "components",
+        checkpoints=True,
+        versions=(1,),
+        metrics=("components", "components_with_cells", "network_items", "cell_writes"),
+    ),
+    "ground_volumes": Report(
+        "items", checkpoints=True, metrics=("rows", "entries", "hulls", "items_complete", "items_partial")
+    ),
+    "cellular_patches": Report(
+        "grids", checkpoints=True, metrics=("grids", "valid_grids", "nodes", "rejected_rows")
+    ),
 }
 TRACKS = Report(required="actor_net_guid time_ms source x y z")
 
@@ -193,9 +215,7 @@ def _read(name, destination, tracks, status):
     data = {}
     if not report.required and receipt.is_file():
         data = json.loads(receipt.read_bytes())
-        status["counts"] = counters(data.get("counts", {}))
-        if report.member:
-            status["rejections"] = counters(data.get("rejection_reasons", {}))
+        status["counts"] = counters(data.get("counts"), report.metrics)
     if report.versions and (
         not timestamp(data.get("schema_version")) or data["schema_version"] not in report.versions
     ):
@@ -205,7 +225,7 @@ def _read(name, destination, tracks, status):
     if not report.required and not report.member:
         result[name] = _attempts(data) if name == "spike_interactions" else list(readings(data))
     elif name == "patch_geometry":
-        if status["rejections"] or data.get("ground_rejection_reasons"):
+        if data.get("rejection_reasons") or data.get("ground_rejection_reasons"):
             status["status"] = "rejected"
             return {}
         result[name] = list(_patch_radii(destination / "components.ndjson"))

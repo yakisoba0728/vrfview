@@ -45,7 +45,9 @@ const { weapons, abilities, damageTypes, placements } = classes
 const abilityWeapons = new Map(Object.entries(abilities).map(([k, v]) => [k.toLowerCase(), v]))
 const lookup = <T>(table: Record<string, T>, key: string) => Object.hasOwn(table, key) ? table[key] : undefined
 export const actorName = (path?: string) => path?.split('/').at(-1)?.split('.')[0].replace(/_C$/, '') ?? ''
-export const agentCode = (path?: string) => path?.match(/\/Characters\/([a-z]{2,24})\//i)?.[1]
+const agents = new Map(classes.agentNames.map(([name, , code = name]) => [code.toLowerCase(), code]))
+const levelsByPath = new Map(classes.mapLevels.map(level => ['/game/maps/' + level.toLowerCase(), '/Game/Maps/' + level]))
+export const agentCode = (path?: string) => agents.get(path?.match(/\/Characters\/([a-z]{2,24})\//i)?.[1].toLowerCase() ?? '')
 
 export function weapon(path?: string) {
   if (!path) return
@@ -79,34 +81,28 @@ export function placed(path: string) {
 
 export const groups = classes.timeline
 
-export function metrics(v: unknown, depth = 0): Row {
+export function metrics(v: unknown, group: string): Row {
   const out: Row = {}
-  if (depth <= 48 && record(v)) {
-    for (const [key, value] of Object.entries(v)) {
-      if (!/^[a-z][a-z0-9_]{0,95}$/i.test(key)) continue
-      const normalized = key.replaceAll('_', '')
-      if (/(puuid|uuid|guid|(account|player|match|user|replay|subject)(id)?)$/i.test(normalized) ||
-        /[0-9a-f]{32}/i.test(normalized)) continue
-      if (finite(value) || typeof value === 'boolean') out[key] = value
-      if (record(value)) out[key] = metrics(value, depth + 1)
-    }
-  }
+  if (!record(v)) return out
+  for (const key of classes.metrics[group]) if (timestamp(v[key])) out[key] = v[key]
+  if (group === 'quality' && typeof v.checkpoints_enabled === 'boolean') out.checkpoints_enabled = v.checkpoints_enabled
+  for (const key of classes.metricChildren[group] ?? []) if (record(v[key])) out[key] = metrics(v[key], key)
   return out
 }
 
 /** Only known, public metadata and equipment names travel into a redacted projection. */
 export function publicMap(manifest: Row, diag: Record<string, number>) {
   const levels = manifest.level_names_and_times
-  const roots = new Map<string, string>()
+  const roots = new Set<string>()
   if (Array.isArray(levels)) for (const level of levels) {
     const url = record(level) && str(level.name)
     if (!url || !/^\/Game\/Maps\/(?:[a-z0-9_]{1,48}\/){0,4}[a-z0-9_]{1,48}$/i.test(url) ||
         /\/(?:(?:main)?menu(?:map)?|frontend|lobby|loading)(?:\/|$)|[a-f0-9]{32}/i.test(url)) continue
-    if (!roots.has(url.toLowerCase())) roots.set(url.toLowerCase(), url)
+    roots.add(url.toLowerCase())
   }
-  const [url] = roots.values()
-  if (roots.size === 1) return { name: url.split('/').at(-1)!, url }
-  if (roots.size) diag.multipleMaps = roots.size
+  const [code] = roots, url = levelsByPath.get(code)
+  if (roots.size === 1 && url) return { name: url.split('/').at(-1)!, url }
+  if (roots.size > 1) diag.multipleMaps = roots.size
   return { name: 'Unknown map' }
 }
 

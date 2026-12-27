@@ -70,14 +70,13 @@ DIRECT = {
 }
 
 # No source filenames, account or match identifiers, opaque fields or user-authored strings.
+PUBLIC_LEVELS = {"/game/maps/" + level.lower(): "/Game/Maps/" + level for level in CLASSES["mapLevels"]}
+PUBLIC_FLAGS = ("is_live", "compressed", "encrypted")
 PUBLIC_NUMBERS = (
     "source_size_bytes",
     "duration_ms",
     "replay_changelist",
     "elapsed_ms",
-    "is_live",
-    "compressed",
-    "encrypted",
     "info_network_version",
     "header_network_version",
     "engine_network_protocol_version",
@@ -116,46 +115,42 @@ def timestamp(value) -> bool:
 
 
 def version_text(value):
-    return value if isinstance(value, str) and re.fullmatch(r"\d{1,6}(?:\.\d{1,6}){1,3}", value) else None
+    return (
+        value if isinstance(value, str) and re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}", value) else None
+    )
 
 
-def counters(data: dict, depth=0) -> dict:
-    """Keep only numeric leaves of metric trees, including real zeroes."""
-    result = {}
-    if depth > 48 or not isinstance(data, dict):
-        return result
-    for key, value in data.items():
-        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_ ]{0,95}", key):
-            continue
-        # Nested receipt counters can also contain numeric identifiers.
-        normalized = key.replace("_", "").replace(" ", "").lower()
-        if re.search(r"(?:puuid|uuid|guid|(?:account|player|match|user|replay|subject)(?:id)?)$", normalized):
-            continue
-        if re.search(r"[0-9a-fA-F]{32}", key):
-            continue
-        if isinstance(value, dict):
-            result[key] = counters(value, depth + 1)
-        elif finite(value) or isinstance(value, bool):
-            result[key] = value
+def counters(data: dict, keys) -> dict:
+    return {k: data[k] for k in keys if timestamp(data.get(k))} if isinstance(data, dict) else {}
+
+
+def _metrics(data: dict, group: str) -> dict:
+    result = counters(data, CLASSES["metrics"][group])
+    if group == "quality" and type(data.get("checkpoints_enabled")) is bool:
+        result["checkpoints_enabled"] = data["checkpoints_enabled"]
+    for key in CLASSES["metricChildren"].get(group, ()):
+        if isinstance(data.get(key), dict):
+            result[key] = _metrics(data[key], key)
     return result
 
 
 def public(data: dict, diag=None) -> tuple[dict, dict]:
-    safe = counters({key: data[key] for key in PUBLIC_NUMBERS if key in data})
+    safe = counters(data, PUBLIC_NUMBERS)
+    safe.update({k: data[k] for k in PUBLIC_FLAGS if type(data.get(k)) is bool})
     for key in ("quality", "counts", "stats"):
         if isinstance(data.get(key), dict):
-            safe[key] = counters(data[key])
+            safe[key] = _metrics(data[key], key)
     for key in ("replay_version", "vrfkit_version"):
         value = data.get(key)
         if version_text(value):
             safe[key] = value
     build = data.get("replay_build")
     if isinstance(build, str) and re.fullmatch(
-        r"(?:\+\+Ares-Core\+release-(?:china-)?)?\d{1,3}\.\d{1,3}", build
+        r"(?:\+\+Ares-Core\+release-(?:china-)?)?[0-9]{1,3}\.[0-9]{1,3}", build
     ):
         safe["replay_build"] = build
     levels = data.get("level_names_and_times")
-    roots = {}
+    roots = set()
     for item in levels if isinstance(levels, list) else ():
         url = item.get("name") if isinstance(item, dict) else None
         if (
@@ -167,11 +162,10 @@ def public(data: dict, diag=None) -> tuple[dict, dict]:
                 r"/(?:(?:main)?menu(?:map)?|frontend|lobby|loading)(?:/|$)|[a-f0-9]{32}", url, re.IGNORECASE
             )
         ):
-            roots.setdefault(url.lower(), url)
-    if len(roots) == 1:
-        url = next(iter(roots.values()))
+            roots.add(url.lower())
+    if len(roots) == 1 and (url := PUBLIC_LEVELS.get(next(iter(roots)))):
         return safe, {"name": url.rsplit("/", 1)[-1], "url": url}
-    if roots and diag is not None:
+    if len(roots) > 1 and diag is not None:
         diag["multipleMaps"] = len(roots)
     return safe, {"name": "Unknown map"}
 

@@ -48,7 +48,7 @@ test('Valplay actor, property, RPC, shot and server timeline rows resolve with n
   const movement = file('movement.ndjson', [{ time_ms: 2, shooter_character_net_guid: 30,
     position: { x: 10, y: 20, z: 30 }, yaw: 120, pitch: 17 }])
   const b = await loadFiles([movement, manifest, events])
-  assert.equal(b.map.name, 'Annex')
+  assert.deepEqual(b.map, { name: 'Unknown map' })
   assert.deepEqual(b.provenance.manifest.quality, { lost: 0 })
   assert.equal(b.players[0].team, 'Red')
   assert.equal(b.players[0].agent, 'Wushu')

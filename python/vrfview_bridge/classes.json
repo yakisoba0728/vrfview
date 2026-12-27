@@ -1,4 +1,89 @@
 {
+  "agentNames": [
+    ["Gekko", "게코", "AggroBot"], ["Fade", "페이드", "BountyHunter"], ["Breach", "브리치"],
+    ["Deadlock", "데드록", "Cable"], ["Tejo", "테호", "Cashew"], ["Raze", "레이즈", "Clay"],
+    ["Chamber", "체임버", "Deadeye"], ["KAY/O", "케이/오", "Grenadier"], ["Skye", "스카이", "Guide"],
+    ["Cypher", "사이퍼", "Gumshoe"], ["Sova", "소바", "Hunter"], ["Miks", "믹스", "Iris"],
+    ["Killjoy", "킬조이"], ["Harbor", "하버", "Mage"], ["Vyse", "바이스", "Nox"],
+    ["Viper", "바이퍼", "Pandemic"], ["Hush", "허시", "Paprika"], ["Phoenix", "피닉스"],
+    ["Veto", "비토", "Pine"], ["Astra", "아스트라", "Rift"], ["Brimstone", "브림스톤", "Sarge"],
+    ["Iso", "아이소", "Sequoia"], ["Clove", "클로브", "Smonk"], ["Neon", "네온", "Sprinter"],
+    ["Yoru", "요루", "Stealth"], ["Waylay", "웨이레이", "Terra"], ["Sage", "세이지", "Thorne"],
+    ["Reyna", "레이나", "Vampire"], ["Omen", "오멘", "Wraith"], ["Jett", "제트", "Wushu"]
+  ],
+  "mapLevels": [
+    "AbilityDraft/AbilityDraft", "Ascent/Ascent", "Bonsai/Bonsai", "Canyon/Canyon", "Duality/Duality",
+    "Duel/Duel_1/Skirmish_A", "Duel/Duel_2/Skirmish_B", "Duel/Duel_3/Skirmish_C", "Duel/Duel_Heady/Skirmish_E",
+    "Duel/Duel_Platform/Skirmish_D", "Foxtrot/Foxtrot", "HURM/HURM_Alley/HURM_Alley",
+    "HURM/HURM_Bowl/HURM_Bowl", "HURM/HURM_Helix/HURM_Helix", "HURM/HURM_HighTide/HURM_HighTide",
+    "HURM/HURM_Yard/HURM_Yard", "Infinity/Infinity", "Jam/Jam", "Juliett/Juliett", "NPEV2/NPEV2", "Pitt/Pitt",
+    "Plummet/Plummet", "Port/Port", "Poveglia/Range", "PovegliaV2/RangeV2", "Rook/Rook", "Triad/Triad"
+  ],
+  "metrics": {
+    "quality": [
+      "content_blocks_lost", "chunks_processed", "unknown_chunks", "export_groups", "movement_rows",
+      "net_guid_rows", "event_rows", "partial_rows", "partial_bits", "event_trailing_bytes",
+      "replay_data_trailing_bytes", "frame_external_data_blobs", "frame_external_data_bytes",
+      "frame_game_specific_bytes", "frame_non_finite_times", "event_layout_mismatches",
+      "event_payloads_decoded", "event_payload_unknown_groups", "overlay_error_buckets",
+      "overlay_errors_reported", "overlay_errors_unattributed", "lost", "skipped"
+    ],
+    "net": [
+      "packets", "malformed_packets", "bunches", "partial_errors", "partial_bunches", "partial_missing_initial",
+      "partial_missing_initial_final", "partial_missing_initial_reliable", "partial_missing_initial_bits",
+      "partial_overlapping_initial", "partial_mismatched_continuation", "partial_non_byte_aligned",
+      "partial_payload_overrun", "partial_channel_close", "partial_fragments", "partial_completed",
+      "unfinished_partials", "unfinished_partial_bits", "bunch_header_failures", "content_blocks",
+      "rep_layout_blocks", "class_net_cache_blocks", "deleted_blocks", "fields", "rpcs", "skipped_bits",
+      "content_block_framing_failures", "malformed_content_blocks", "transform_failures",
+      "field_stream_failures", "rpc_stream_failures", "unresolved_rpc_payloads_preserved", "actor_opens",
+      "actor_closes", "channel_reopens_while_open", "actor_opens_missing_spawn", "failed_reopens_while_open",
+      "bunches_on_unopened_channel", "unopened_channel_bits", "channel_state_limit_failures",
+      "partial_resource_limit_failures", "package_map_exports", "rep_layout_export_bunches", "exported_guids",
+      "must_be_mapped_guids", "diagnostics_dropped", "diagnostics_retained"
+    ],
+    "sink": [
+      "fields_emitted", "sink_rpcs_emitted", "sink_actor_opens", "sink_actor_closes", "sink_content_blocks",
+      "multi_contents_items_emitted", "cnc_rpcs_emitted", "movement_rpc_errors", "movement_component_errors",
+      "array_leaf_decode_errors", "array_fields_emitted", "array_errors"
+    ],
+    "checkpoints": [
+      "fields", "checkpoint_literal_paths", "checkpoint_indexed_paths", "checkpoint_resolved_path_indices",
+      "checkpoint_chunks", "checkpoint_trailing_bytes", "checkpoint_guid_entries", "checkpoint_group_records",
+      "checkpoint_exported_fields", "checkpoint_frames", "checkpoint_frame_external_data_blobs",
+      "checkpoint_frame_external_data_bytes", "checkpoint_frame_game_specific_bytes",
+      "checkpoint_frame_non_finite_times", "checkpoint_packets", "checkpoint_field_rows",
+      "checkpoint_actor_rows_written", "checkpoint_net_guid_rows_written", "checkpoint_block_rows_written",
+      "checkpoint_guid_entry_rows_written", "checkpoint_export_group_rows_written",
+      "checkpoint_export_field_rows_written", "checkpoint_partial_rows", "checkpoint_partial_bits",
+      "checkpoint_actor_rows_dropped", "checkpoint_movement_rows_dropped", "checkpoint_dropped_field_exports",
+      "checkpoint_replaced_export_groups", "checkpoint_renamed_field_exports"
+    ],
+    "stats": [
+      "packet_count", "bunch_count", "malformed_packet_count", "partial_error_count", "partial_fragments",
+      "partial_completed"
+    ],
+    "counts": [
+      "content_blocks", "rep_layout_blocks", "class_net_cache_blocks", "deleted_blocks", "fields", "rpcs",
+      "actor_opens", "actor_closes", "exported_guids", "skipped_bits", "malformed_content_blocks"
+    ],
+    "adapter": [
+      "schema_version", "events_written", "events_time_ms_regressions", "movement_rows_read",
+      "movement_rows_written", "net_guid_rows_read", "server_timeline_rows_read",
+      "server_timeline_events_written", "field_rows_read", "field_rows_unresolved_class_net_cache"
+    ],
+    "losses": [
+      "unnamed_property_rows", "empty_property_rows", "empty_rpc_parameters", "untyped_shot_booleans",
+      "effect_framing_deviations", "unnamed_rpc_rows", "unnamed_rpc_invocations", "rpc_param_collisions",
+      "property_key_collisions", "unparsable_path_segments", "payload_shape_conflicts", "multi_typed_rows",
+      "fabricated_shot_locations", "fabricated_shot_rotations", "effect_half_read_pairs",
+      "effect_array_residual_bits", "empty_gameplay_tag_table", "events_time_ms_regressions",
+      "upstream_row_count_disagreement", "unknown_actor_lifecycle_events"
+    ]
+  },
+  "metricChildren": {
+    "quality": ["net", "sink", "checkpoints"], "checkpoints": ["net", "sink"], "adapter": ["losses"]
+  },
   "stateKeys": [
     "credits", "hp", "overheal", "temporary", "armor", "armorType", "regenPool", "weapon",
     "equippedSlot", "magazineAmmo", "reserveAmmo", "reloading", "ult", "ultReady", "assists"
