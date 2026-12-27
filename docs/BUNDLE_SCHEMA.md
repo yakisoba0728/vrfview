@@ -81,7 +81,7 @@ Death and revival are events. Only credits, ultimate points, readiness and assis
 
 Revival, death before the next round, uncertain life continuity and gaps in time or source numbering clear gear and shields. Across consecutive rounds a side change resets equipment, credits and ultimate state when the preceding round records a switch and multiple players receive the same positive opening credit balance at the same time by buy-end. New writes at the boundary apply after the reset.
 
-A handoff to a new body invalidates the old hand. After any equipment reset, ammunition requires a new equip and all three priced slots need fresh contents for a loadout. Binding an empty inventory slot differs from observing a depleted shield. See [the seek index](../src/vitals.ts) for the reset order.
+A handoff to a new body invalidates the old hand. After any equipment reset, ammunition requires a new equip and all three priced slots need fresh contents for a loadout. Binding an empty inventory slot differs from observing a depleted shield. A direct shield measurement requires a unique matching attached section. A Plasma reserve follows a live item across transfers and expires when that item closes. See [the seek index](../src/vitals.ts) for the reset order.
 
 The [life index](../src/lives.ts) applies the same rule to every input format. Estimated kills and revivals have no authority. A victim can die only once per life. Death and revival records share a millisecond clock without a common packet sequence. If both target the same player on one tick, the viewer applies each once, beginning with the transition from the prior state. A dead player returns then dies, while a living player dies then returns. Diagnostics count these inferred orders. Kill heat, round totals and personal kills count credits only, excluding self, known friendly and unattributed deaths. The feed retains measured death markers. A self-attributed Spike explosion ends the life without adding a scoreboard death.
 
@@ -135,7 +135,7 @@ An effect may include a roster index `p` for its caster or a public character co
 
 ### Spike evidence
 
-`viaProxy: "Wingman"` on `carry`, `planting`, `plant`, `defusing` or `defuse` preserves the proxy separately from its optional owner `p`. `progress.section` is 1 at halfway and 2 on completion. `defusing.section: 1` records a resumed attempt. Cancellation clears attempt time while retaining a known checkpoint. A late fuse update provides remaining time only.
+`viaProxy: "Wingman"` on `carry`, `planting`, `plant`, `defusing` or `defuse` preserves the proxy separately from its optional owner `p`. Custody ends at the first handoff or closure of the item or proxy. Reusing a proxy ID starts a new position and caster history. `progress.section` is 1 at halfway and 2 on completion. `defusing.section: 1` records a resumed attempt. Cancellation clears attempt time while retaining a known checkpoint. A late fuse update provides remaining time only.
 
 Site evidence comes from the rounds report, `PlantedAtSite` and `BombPlantedRPC.PlantSite`. Only adjacent location and nonzero planter fields in that order, with matching packet, time, channel, actor and component, can establish an omitted default A. Truncated calls or conflicting sites prevent this inference. A grouped Valplay call without the original field rows cannot prove adjacency. An explicit site can stand alone.
 

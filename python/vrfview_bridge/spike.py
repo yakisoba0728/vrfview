@@ -239,16 +239,21 @@ class SpikeLog:
         if kind == "loose" or not report and loose:
             return item(t=t, end=end, kind="drop", **self.actors.dropped(owner, t, end))
         operator = self._operator(owner, t)
-        if report and (
-            kind not in ("player", "proxy")
-            or self.pawns.get(report["carrier_pawn_guid"]) != operator.get("p")
-        ):
-            operator = {}
+        if report:
+            if kind != ("proxy" if "viaProxy" in operator else "player"):
+                operator = {}
+            elif self.pawns.get(report["carrier_pawn_guid"]) != operator.get("p"):
+                operator.pop("p", None)
         if not operator:
             if owner:
                 self.diag["unresolvedCarrier"] += 1
             return None
-        moving = self.actors.dropped(owner, t, end) if "viaProxy" in operator else {}
+        moving = {}
+        if "viaProxy" in operator:
+            close = self.actors.end(owner, t)
+            if close is not None:
+                end = min(end, close) if end is not None else close
+            moving = self.actors.dropped(owner, t, end)
         return item(t=t, end=end, kind="carry", **operator, **moving)
 
     def enrich(self, events):

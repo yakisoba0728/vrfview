@@ -1088,6 +1088,65 @@ test('JSONL, Valplay and a v1 round trip agree on zero, interruption and invalid
 
 })
 
+test('proxy custody, caster and movement stop at each handoff or close in both direct formats', async () => {
+  const wingman = '/Characters/AggroBot/Pawn_Aggrobot_SeekerNade'
+  const actors = [actor(10, '/Characters/AggroBot/AggroBot_PC'), actor(20, '/Characters/Wushu/Wushu_PC'),
+    actor(5, '/BombEquippable'), actor(7, wingman, 100, 40), close(7, 360), actor(7, wingman, 500, 550),
+    close(7, 740), actor(7, '/Other', 800), actor(8, '/TimedBomb', 905)]
+  const moves = [move(10), move(20), move(7, 100, 40), move(7, 235, 80), move(7, 340, 120), move(7, 500, 550)]
+  const markers = [{ time1: 900, group: 'spikePlanted' }, { time1: 1300, group: 'spikeDefused' }]
+  const props = [[10, 5, 'Owner', 10], [100, 7, 'Instigator', 10], [200, 5, 'Owner', 7],
+    [300, 5, 'Owner', 10], [325, 5, 'Owner', 7], [380, 5, 'Owner', 7], [501, 5, 'Owner', 7],
+    [510, 7, 'Instigator', 0], [530, 5, 'Owner', 7], [550, 7, 'Instigator', 20], [560, 5, 'Owner', 7],
+    [620, 5, 'Owner', 10], [810, 5, 'Owner', 7], [830, 5, 'Owner', 10],
+    [1000, 8, 'CurrentDefuser', 20], [1100, 8, 'CurrentDefuser', 0]]
+  const byTime = (a, b) => a.time_ms - b.time_ms
+  const proxy = 'Wingman', U = undefined
+  for (const rival of [1310, 1360]) {
+    const calls = [[240, 5, 'BombPlantStartRPC', { Planter: 7 }], [280, 5, 'BombPlantCancelRPC', {}],
+      [535, 5, 'BombPlantStartRPC', { Planter: 7 }], [545, 5, 'BombPlantCancelRPC', {}],
+      [580, 5, 'BombPlantStartRPC', { Planter: 7 }], [610, 5, 'BombPlantCancelRPC', {}],
+      [850, 5, 'BombPlantStartRPC', { Planter: 10 }],
+      [900, 5, 'BombPlantedRPC', { BombPlanter: 10, PlantLocation: '(11,22,33)' }],
+      [1290, 8, 'BombDefusedRPC', { DefusingCharacter: 20 }], [rival, 8, 'BombDefusedRPC', { DefusingCharacter: 10 }]]
+    const fields = [...props.map(row => field(...row)), ...calls.flatMap(([t, id, name, args]) =>
+      Object.keys(args).length ? rpc(t, id, name, args) : field(t, id, name, 0))].sort(byTime)
+    const grouped = [
+      ...actors.map(({ event, actor_net_guid, time_ms, class_path, spawn_x }) =>
+        ({ actor_net_guid, time_ms, type: event === 'open' ? 'actor_spawned' : 'actor_closed',
+          replication_class_path: class_path, location: { x: spawn_x, y: 200, z: 5 } })),
+      ...props.map(([time_ms, actor_net_guid, k, v]) => ({ time_ms, actor_net_guid, type: 'export_group_received', payload: { [k]: v } })),
+      ...calls.map(([time_ms, actor_net_guid, function_name, payload]) => ({ time_ms, actor_net_guid, type: 'rpc_received',
+        function_name, payload: Object.keys(payload).length ? payload : { '': 0 } })),
+      ...markers.map(({ time1, group }) => ({ time_ms: time1, type: 'server_timeline_event', event_group: group })),
+    ].sort(byTime)
+    const expected = [
+      [0], [10, 'carried', 1], [200, 'carried', 1, proxy, 40], [235, 'carried', 1, proxy, 80],
+      [240, 'planting', 1, proxy, 80, 1, proxy, U, 280], [280, 'carried', 1, proxy, 80], [300, 'carried', 1],
+      [325, 'carried', 1, proxy, 80], [340, 'carried', 1, proxy, 120], [360], [380], [500],
+      [501, 'carried', U, proxy, 550], [530, 'carried', U, proxy, 550], [535, 'planting', U, proxy, 550, U, proxy, U, 545],
+      [545, 'carried', U, proxy, 550], [560, 'carried', U, proxy, 550], [580, 'planting', U, proxy, 550, U, proxy, U, 610],
+      [610, 'carried', U, proxy, 550], [620, 'carried', 1], [810], [830, 'carried', 1],
+      [850, 'planting', 1, U, U, 1, U, U, 900], [900, 'planted', U, U, 11, 1],
+      [1000, 'defusing', U, U, 11, 1, U, 2, 1100], [1100, 'planted', U, U, 11, 1],
+      [1300, 'defused', U, U, 11, 1, U, rival === 1310 ? U : 2],
+    ]
+    for (const inputs of [[table('actors', actors), table('movement', moves), table('events', markers), table('fields', fields)],
+      [ndjson('events', grouped), ndjson('movement', moves)]]) {
+      const data = await loadFiles([manifest(), ...inputs])
+      assert.equal(data.provenance.diagnostics.unresolvedCarrier, 2)
+      assert.deepEqual(data.events.filter(e => e.kind === 'carry').map(e => e.end), [200, 300, 325, 360, 530, 560, 620, 810, U])
+      const replay = new Replay(data), times = expected.flatMap(([t]) => [t - 1, t, t + 1]).filter(t => t >= 0)
+      for (const t of [...times, ...times.toReversed(), 1300, 359, 1000, 240, 10]) {
+        const [, status, carrier, carrierProxy, x, planter, planterProxy, defuser, end] = expected.findLast(([start]) => start <= t)
+        const s = replay.frame(t).spike
+        assert.deepEqual([s?.status, s?.carrier, s?.carrierProxy, s?.at?.[0], s?.planter, s?.planterProxy, s?.defuser, s?.attemptEnd],
+          [status, carrier, carrierProxy, x, planter, planterProxy, defuser, end], data.provenance.source + ' ' + t)
+      }
+    }
+  }
+})
+
 test('motion-only anchors start at their first point and screen activations cannot borrow later positions or owners', async () => {
   const actors = table('actors', [
     actor(10, '/Characters/Pandemic/Pandemic_PC'), actor(20, '/Characters/AggroBot/AggroBot_PC'),

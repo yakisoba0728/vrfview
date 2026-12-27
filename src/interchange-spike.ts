@@ -185,16 +185,18 @@ export class SpikeObservations {
       events.push(event)
     }
     for (const [i, { actor, t, item }] of this.owners.entries()) {
+      if (!actor) continue
       const end = this.actors.life(item, t)?.end
-      const stop = Math.min(end ?? Infinity, this.owners[i + 1]?.t ?? Infinity)
-      if (!actor || stop <= t) continue
+      const ref = operator(actor, t)
+      const close = ref?.viaProxy && this.actors.life(actor, t)?.end
+      const stop = Math.min(end ?? Infinity, this.owners[i + 1]?.t ?? Infinity, close ?? Infinity)
+      if (stop <= t) continue
       const interval = { t, end: Number.isFinite(stop) ? stop : undefined }
       const leaf = actorName(this.actors.path(actor, t))
       if (loose.has(leaf)) {
         events.push({ ...interval, kind: 'drop', ...this.actors.position(actor, t, stop) })
         continue
       }
-      const ref = operator(actor, t)
       if (!ref) { diag.unresolvedCarrier++; continue }
       const motion = ref.viaProxy ? this.actors.position(actor, t, stop) : {}
       events.push({ ...interval, kind: 'carry', ...ref, ...motion })

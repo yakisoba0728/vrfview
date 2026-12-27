@@ -96,6 +96,37 @@ class SpikeTests(unittest.TestCase):
         self.assertEqual(self.spike._operator(7, 465), {"viaProxy": "Wingman"})
         self.assertEqual(self.spike._operator(7, 455), {"viaProxy": "Wingman", "p": 1})
 
+    def test_proxy_close_caps_custody_and_conflicting_credit_preserves_the_proxy(self):
+        original = next(row for row in self.source.actors if row["actor_net_guid"] == 7)
+        self.source.actors.extend(
+            [
+                {"actor_net_guid": 7, "event": "close", "time_ms": 200},
+                {**original, "time_ms": 300, "spawn_x": 99},
+            ]
+        )
+        actors = Actors(self.source, [])
+        actors.observe(7, 130, "Instigator", 11)
+        self.views["spike_carrier"] = [
+            {
+                "from_ms": start,
+                "to_ms": end,
+                "owner_net_guid": 7,
+                "carrier_pawn_guid": reported,
+                "holder_kind": "proxy",
+            }
+            for start, end, reported in [(150, None, 12), (250, 290, 11), (300, 390, 11)]
+        ]
+        spike = SpikeLog(actors, self.views, self.players, {11: 1, 12: 2})
+        spike.enrich(self.events)
+        self.assertEqual(self.source.diag["unresolvedCarrier"], 1)
+        self.assertEqual(
+            self.events,
+            [
+                {"t": 150, "end": 200, "kind": "carry", "viaProxy": "Wingman", "at": [1, 2, 3]},
+                {"t": 300, "end": 390, "kind": "carry", "viaProxy": "Wingman", "at": [99, 2, 3]},
+            ],
+        )
+
     def test_handoffs_bound_motion_before_resolving_the_next_carrier(self):
         self.actors.observe(7, 130, "Instigator", 11)
         for t, owner in [(150, 7), (170, 8), (170, 12), (500, 8)]:
