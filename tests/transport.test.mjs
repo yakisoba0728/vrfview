@@ -6,11 +6,12 @@ import { demo, DEMO_ROUND } from '../dist/demo.js'
 import { Replay } from '../dist/playback.js'
 import { markerX, timelineTarget } from '../dist/timeline.js'
 import { Transport } from '../dist/transport.js'
+import { setLanguage, t as tr } from '../dist/i18n.js'
 
 const replay = new Replay(demo('Bind')), round = replay.data.rounds[DEMO_ROUND]
 const first = replay.kills[DEMO_ROUND][0]
 
-function setup(t) {
+function setup(t, match = replay) {
   const nodes = new Map()
   const get = id => {
     if (!nodes.has(id)) nodes.set(id, {
@@ -37,12 +38,16 @@ function setup(t) {
   })
   globalThis.document = { getElementById: get, querySelectorAll: selector => selector === '.panel' ? panels : toggles }
   globalThis.window = { setTimeout: () => 0 }
-  const board = { replay }, summary = { stage: 0, refresh: 0, cancel: 0 }
+  const board = { replay: match }, summary = { stage: 0, refresh: 0, cancel: 0 }
   const inspector = new Inspector(() => { summary.refresh++ })
   const timeline = {
     hide() {},
-    target: (x, frame, snap) => timelineTarget(x, 390, frame.round, [first], snap),
-    preview(x, frame, snap) { summary.preview = this.target(x, frame, snap).time },
+    target: (x, i, snap) => timelineTarget(x, 390, board.replay.data.rounds[i], [first], snap),
+    preview(x, i, snap) {
+      const result = this.target(x, i, snap)
+      summary.preview = result.time
+      return result
+    },
   }
   const log = { filter: (_, i) => { summary.index = i }, resume: i => { summary.index = i } }
   const transport = new Transport(board, { timeline, log }, {
@@ -234,4 +239,58 @@ test('the event log reveals a full active row, yields to manual scrolling and re
   update(500)
   assert.equal(log.scrollTop, 0)
   assert.ok(rows.every(r => r.attributes['aria-current'] !== 'true'))
+})
+
+for (const rounds of [replay.data.rounds, [{ ...round, number: 1 }]]) {
+  test('dragging to the endpoint pauses until explicit play for ' + rounds.length + ' rounds', t => {
+    const { transport, get, board } = setup(t, new Replay({ ...replay.data, rounds }))
+    const pointer = clientX => ({ clientX, button: 0, pointerId: 1, preventDefault() {} })
+    const slider = get('seek')
+    const last = rounds.at(-1)
+    for (const running of [true, false]) {
+      transport.jump(last.start + 1)
+      transport.play(running)
+      let builds = 0
+      const frame = board.replay.frame.bind(board.replay)
+      board.replay.frame = t => { builds++; return frame(t) }
+      slider.onpointerdown(pointer(100))
+      slider.onpointermove(pointer(389))
+      slider.onpointerup(pointer(390))
+      slider.onlostpointercapture()
+      assert.equal(builds, 0)
+      assert.equal(transport.frame().t, last.end)
+      assert.equal(transport.running, false)
+      transport.play(true)
+      assert.equal(transport.frame().t, rounds[0].start)
+      assert.equal(transport.running, true)
+    }
+  })
+}
+
+test('speed changes retain focus and a visible transition follows the active language', t => {
+  const { transport, get } = setup(t)
+  const speeds = get('speeds')
+  speeds.focus()
+  for (const speed of ['2', '1']) {
+    speeds.value = speed
+    speeds.onchange()
+    assert.equal(document.activeElement, speeds)
+    assert.equal(transport.frame().t, round.start)
+  }
+  let timeout
+  window.setTimeout = fn => { timeout = fn; return 0 }
+  transport.jump(round.end - 1)
+  transport.play(true)
+  transport.tick(1)
+  transport.tick(2)
+  const banner = get('round-banner')
+  for (const lang of ['ko', 'en']) {
+    setLanguage(lang)
+    transport.localize()
+    assert.equal(banner.hidden, false)
+    assert.equal(banner.textContent, tr('roundBegin', transport.frame().round.number))
+  }
+  timeout()
+  transport.localize()
+  assert.equal(banner.hidden, true)
 })

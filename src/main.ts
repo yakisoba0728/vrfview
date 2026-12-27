@@ -17,6 +17,7 @@ import type { Bundle } from './model.js'
 import { ReplayReader } from './reader.js'
 import { clearGuide, guide } from './reference.js'
 import { Transport } from './transport.js'
+import { roundEntry } from './time.js'
 import { Replay } from './playback.js'
 import type { Heat } from './playback.js'
 
@@ -149,7 +150,7 @@ function switchLanguage() {
   translateControls()
   hud.localize()
   maps.localize()
-  button('play').setAttribute('aria-label', tr(transport.running ? 'pause' : 'play'))
+  transport.localize()
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
   el('tip').hidden = true
   pointer.hide()
@@ -177,7 +178,7 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   pointer?.dispose()
   board?.dispose()
   board = next
-  const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : data.rounds[0].live ?? data.rounds[0].start
+  const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : roundEntry(data.rounds[0])
   board.hideResults = input('hide-results').checked
   hud = new Hud(board)
   transport = new Transport(board, hud, { refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open }, start)
