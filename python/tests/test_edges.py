@@ -311,6 +311,10 @@ class ProjectionTests(unittest.TestCase):
             ),
             "Paint Shells",
         )
+        self.assertEqual(
+            weapon("/Game/Characters/Deadeye/Ability_X/Gun_Deadeye_X_Giantslayer_Prototype_FIreRatePrototype"),
+            "Tour de Force",
+        )
         self.assertIsNone(weapon("/Game/Characters/Clay/S0/Ability_4/Unverified"))
         self.assertIsNone(weapon("/Game/Equippables/Bomb/Bomb_Defuser.Bomb_Defuser_C"))
 

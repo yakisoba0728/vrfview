@@ -82,11 +82,14 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
   const tables = new Map<string, File>()
   for (const file of files) {
     if (file === manifest) continue
-    if (!name(file).endsWith(valplay ? '.ndjson' : '.jsonl')) throw new ViewerError('filesError')
     let table = name(file).split('.')[0]
-    if (valplay) {
+    if (name(file).endsWith('.ndjson')) {
       if (!['events.ndjson', 'movement.ndjson'].includes(name(file))) throw new ViewerError('ndjsonError')
-    } else await readLines(file, row => { table = header(row) }, progress, 1)
+    } else {
+      if (!name(file).endsWith('.jsonl')) throw new ViewerError('filesError')
+      await readLines(file, row => { table = header(row) }, progress, 1)
+      if (valplay && table !== 'net_guids') throw new ViewerError('filesError')
+    }
     if (tables.has(table)) throw new ViewerError('filesError')
     tables.set(table, file)
   }
@@ -95,9 +98,10 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
   for (const table of order) {
     const file = tables.get(table)
     if (!file) continue
+    const jsonl = name(file).endsWith('.jsonl')
     let expected: unknown
     const count = await readLines(file, (r, i) => {
-      if (valplay) return projection.receive(r, table)
+      if (!jsonl) return projection.receive(r, table)
       if (!i) {
         if (header(r) !== table) throw new ViewerError('schemaError')
         expected = r.rows
@@ -105,9 +109,11 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
       }
       if (r.type !== 'row' || !record(r.values)) throw new ViewerError('rowError')
       projection.receive(r.values, table)
-    }, n => progress(total + n - Number(!valplay)))
-    const observations = count - Number(!valplay)
+    }, n => progress(total + n - Number(jsonl)))
+    const observations = count - Number(jsonl)
     if (expected !== undefined && expected !== observations) throw new ViewerError('countError')
+    if (valplay && table === 'net_guids' &&
+        (!record(metadata.adapter) || metadata.adapter.net_guid_rows_read !== observations)) throw new ViewerError('registryError')
     projection.tables[table] = observations
     total += observations
   }

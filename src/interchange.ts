@@ -19,6 +19,8 @@ export function vector(v: unknown): Vec | undefined {
 }
 
 const { weapons, abilities, damageTypes, placements } = classes
+// A package and its exported class can differ in case, including Chamber's ultimate.
+const abilityWeapons = new Map(Object.entries(abilities).map(([k, v]) => [k.toLowerCase(), v]))
 const lookup = <T>(table: Record<string, T>, key: string) => Object.hasOwn(table, key) ? table[key] : undefined
 export const actorName = (path?: string) => path?.split('/').at(-1)?.split('.')[0].replace(/_C$/, '') ?? ''
 export const agentCode = (path?: string) => path?.match(/\/Characters\/([a-z]{2,24})\//i)?.[1]
@@ -31,7 +33,7 @@ export function weapon(path?: string) {
     return lookup(weapons, folder)
   }
   if (agentCode(path) && path.includes('/Ability_')) {
-    return lookup(abilities, parts.at(-1)!.split('.').at(-1)!.replace(/_C$/, ''))
+    return abilityWeapons.get(parts.at(-1)!.split('.').at(-1)!.toLowerCase().replace(/_c$/, ''))
   }
   return
 }

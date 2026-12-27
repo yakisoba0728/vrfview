@@ -302,6 +302,7 @@ export const messages = {
   schemaError: ['Expected a vrfkit.parquet-jsonl v1 schema header.', 'vrfkit.parquet-jsonl v1 형식의 헤더가 필요합니다.'],
   rowError: ['Invalid JSONL row format.', 'JSONL 행 형식이 올바르지 않습니다.'],
   countError: ['JSONL row count does not match its header.', 'JSONL 행 개수가 헤더에 적힌 값과 다릅니다.'],
+  registryError: ['Use net_guids.jsonl and the valplay manifest from the same export.', '같은 내보내기에서 생성한 net_guids.jsonl과 valplay의 manifest.json을 선택하세요.'],
   urlError: ['Use a replay URL on this server.', '이 서버에 있는 리플레이 주소를 사용하세요.'],
 } as const satisfies Record<string, Pair>
 

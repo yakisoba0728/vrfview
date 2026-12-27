@@ -69,12 +69,26 @@ export class Fields {
   }
 }
 
+function fieldsOf(manifest: Row, path: string): Row[] {
+  const groups = manifest.net_field_export_groups
+  if (!Array.isArray(groups)) return []
+  const rows = groups.filter(g => record(g) && g.path === path)
+  return rows.length === 1 && Array.isArray(rows[0].fields) ? rows[0].fields.filter(record) : []
+}
+
+export function ammoLayouts(manifest: Row) {
+  const result = new Map<string, Row>()
+  for (const [group, field_name] of [['AmmoComponent', 'AuthResourceAmount'], ['EquippableStateMachineComponent', 'CurrentState']]) {
+    const path = '/Script/ShooterGame.' + group
+    const entries = fieldsOf(manifest, path).filter(f => f.name === field_name)
+    if (entries.length === 1) result.set(path, { field_name, compatible_checksum: entries[0].compatible_checksum })
+  }
+  return result
+}
+
 export function firingTags(manifest: Row) {
-  const tags = new Map<number, string>(), groups = manifest.net_field_export_groups
-  if (!Array.isArray(groups)) return tags
-  const rows = groups.filter(g => record(g) && g.path === 'NetworkGameplayTagNodeIndex')
-  if (rows.length !== 1 || !Array.isArray(rows[0].fields)) return tags
-  for (const row of rows[0].fields) {
+  const tags = new Map<number, string>()
+  for (const row of fieldsOf(manifest, 'NetworkGameplayTagNodeIndex')) {
     if (!record(row) || !timestamp(row.handle) || !str(row.name)) continue
     if (tags.has(row.handle)) { tags.clear(); break }
     tags.set(row.handle, String(row.name))
@@ -100,7 +114,11 @@ export function shot(t: number, payload: Row, tags: Map<number, string>, actors:
   }
   const state = num(data.get('FiringPlayerState')), firing = num(data.get('FiringState'))
   if (!state) return
-  const instance = firing && actors.registry.get(firing)?.outer
   return { state, event: { t, kind: 'shot' as const, at: vector(payload['248']), vector: vector(data.get('AttackVector.1')),
-    weapon: weapon(actors.path(instance)), ammo: num(data.get('AmmoRemaining')), burst: num(data.get('BurstShotNumber')) } }
+    weapon: firingWeapon(actors, firing, t), ammo: num(data.get('AmmoRemaining')), burst: num(data.get('BurstShotNumber')) } }
+}
+
+export function firingWeapon(actors: ActorHistory, firing: number | undefined, t: number) {
+  const instance = firing && actors.registry.get(firing)?.outer
+  return weapon(actors.itemPath(instance, t))
 }

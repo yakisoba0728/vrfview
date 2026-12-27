@@ -1,7 +1,7 @@
 import classes from './classes.js'
 import { ViewerError } from './i18n.js'
 import { ActorHistory } from './interchange-actors.js'
-import { Fields, firingTags, shot } from './interchange-fields.js'
+import { ammoLayouts, Fields, firingTags, firingWeapon, shot } from './interchange-fields.js'
 import { Gear } from './interchange-gear.js'
 import { MotionReader, resetPose } from './interchange-motion.js'
 import type { Reset } from './interchange-motion.js'
@@ -50,6 +50,7 @@ export class Projection {
   private spike = new SpikeObservations(this.actors)
   private fields = new Fields(this.gear, this.diagnostics, this.rpc.bind(this), this.prop.bind(this))
   private tags: Map<number, string>
+  private ammoLayouts: Map<string, Row>
   private motion?: MotionReader
   private end = 0
   readonly tables: Record<string, number> = {}
@@ -57,6 +58,7 @@ export class Projection {
 
   constructor(private manifest: Row, private mode: 'valplay' | 'jsonl') {
     this.tags = firingTags(manifest)
+    this.ammoLayouts = ammoLayouts(manifest)
     if (Array.isArray(manifest.players)) for (const player of manifest.players) {
       if (!record(player) || !time(player.actor_net_guid) || !player.actor_net_guid) continue
       this.roster.add(player.actor_net_guid)
@@ -182,8 +184,9 @@ export class Projection {
   receive(r: Row, table: string) {
     if (table === 'movement') return this.movement(r)
     if (table === 'net_guids') {
-      if (time(r.net_guid) && r.net_guid && typeof r.path === 'string') {
-        this.actors.registry.set(r.net_guid, { path: r.path, outer: num(r.outer_net_guid) })
+      if (time(r.net_guid) && r.net_guid) {
+        if (typeof r.path === 'string') this.actors.registry.set(r.net_guid, { path: r.path, outer: num(r.outer_net_guid) })
+        else this.actors.registry.delete(r.net_guid)
       }
       return
     }
@@ -200,13 +203,20 @@ export class Projection {
       this.actors.actor(t, id, r.type === 'actor_spawned', str(r.replication_class_path), vector(r.location),
         record(r.rotation) ? num(r.rotation.yaw) : undefined)
     } else if (r.type === 'export_group_received' && record(r.payload)) {
+      const layout = this.ammoLayouts.get(str(r.export_group_path) ?? '')
+      if (layout && typeof layout.field_name === 'string' && Object.hasOwn(r.payload, layout.field_name)) {
+        this.gear.ammo(t, id, { ...layout, object_net_guid: r.object_net_guid }, r.payload[layout.field_name])
+      }
       for (const [k, v] of Object.entries(r.payload)) this.prop(t, id, k, v, str(r.export_group_path), num(r.object_net_guid) ?? 0)
     } else if (r.type === 'valorant_shot_received' && record(r.shot)) {
       const s = r.shot
       if (!time(s.firing_player_state)) return
+      const equipped = record(s.equippable) ? publicWeapon(s.equippable.name) : undefined
+      const resolved = firingWeapon(this.actors, num(s.firing_state), t)
+      if (equipped && resolved && equipped !== resolved) throw new ViewerError('registryError')
       this.references.push({ state: s.firing_player_state, event: { t, kind: 'shot',
         at: vector(s.location), vector: Array.isArray(s.attack_vectors) ? vector(s.attack_vectors[0]) : undefined,
-        weapon: record(s.equippable) ? publicWeapon(s.equippable.name) : undefined, ammo: num(s.ammo_remaining),
+        weapon: equipped ?? resolved, ammo: num(s.ammo_remaining),
         burst: num(s.burst_shot_number) } })
     } else if (r.type === 'rpc_received' && typeof r.function_name === 'string') {
       this.rpc(t, id, num(r.object_net_guid) ?? 0, r.function_name, record(r.payload) ? r.payload : {})

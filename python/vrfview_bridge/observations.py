@@ -15,7 +15,7 @@ CHECKSUMS = _CLASSES["checksums"]
 ACTOR_ONLY = set(_CLASSES["actorOnly"])
 SLOTS = {int(handle): row for handle, row in _CLASSES["slots"].items()}
 WEAPONS = _CLASSES["weapons"]
-ABILITY_PACKAGES = _CLASSES["abilities"]
+ABILITY_PACKAGES = {k.lower(): v for k, v in _CLASSES["abilities"].items()}
 DAMAGE_TYPES = _CLASSES["damageTypes"]
 PUBLIC_WEAPONS = set(WEAPONS.values()) | set(ABILITY_PACKAGES.values()) | {"Unarmed", "Bandit"}
 
@@ -30,7 +30,7 @@ def weapon(path):
             return None
         return WEAPONS.get(kind)
     if "/Characters/" in path and "/Ability_" in path:
-        key = parts[-1].split(".")[-1].removesuffix("_C")
+        key = parts[-1].split(".")[-1].lower().removesuffix("_c")
         return ABILITY_PACKAGES.get(key)
     return None
 

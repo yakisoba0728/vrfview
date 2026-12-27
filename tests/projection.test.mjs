@@ -25,6 +25,7 @@ const manifest = (extra = {}) => new File([JSON.stringify({
     { actor_net_guid: 2, character_net_guid: 20 }], ...extra,
 })], 'manifest.json')
 const player = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
+const ndjson = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\n')], name + '.ndjson')
 
 test('compressed arbitrary JSONL names resolve typed components, repeated calls, firing tags and slots in either order', async () => {
   const tags = ['FiringPlayerState', 'FiringState', 'AttackVector.1', 'AmmoRemaining']
@@ -124,7 +125,6 @@ test('valplay tracks shifting cast entries, equal casts, a controlled form and a
   const fields = (time_ms, actor_net_guid, payload) => ({ type: 'export_group_received', time_ms, actor_net_guid, payload })
   const call = (time_ms, actor_net_guid, function_name, payload) => ({ type: 'rpc_received', time_ms, actor_net_guid, function_name, payload })
   const cast = { Player_6: 'local-test', Round_4: 9, RoundPhase_3: 4, Slot_2: 5, CastTime_0: 0.3, CastLocation_12: [22, 54, -1] }
-  const ndjson = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\n')], name + '.ndjson')
   const events = ndjson('events', [
     spawn(10, '/Characters/Rift/Rift_PC'), spawn(20, '/Characters/Wushu/Wushu_PC'),
     spawn(30, '/Characters/Rift/Rift_TargetingForm_PC'),
@@ -140,6 +140,8 @@ test('valplay tracks shifting cast entries, equal casts, a controlled form and a
     fields(550, 10, { NewCurrentEquippable: 42 }),
     call(551, 20, 'MulticastNotifyDamage_Point', { EquippableUsed: { NetGuid: 42 }, DamageDealt: 26, DamagerPlayerState: 1 }),
     spawn(42, '/Equippables/Guns/Rifles/AK/Weapon', 552),
+    spawn(43, '/Characters/Deadeye/Ability_X/Gun_Deadeye_X_Giantslayer_Prototype_FIreRatePrototype', 610),
+    fields(630, 10, { NewCurrentEquippable: 43 }),
   ])
   const movement = ndjson('movement', [move(10), move(20), move(30), move(10, 800)])
   const doc = await loadFiles([movement, manifest(), events])
@@ -149,7 +151,46 @@ test('valplay tracks shifting cast entries, equal casts, a controlled form and a
   assert.equal(doc.provenance.diagnostics.unplacedCast, 1)
   assert.equal(doc.events.at(-1).weapon, 'Vandal')
   assert.equal(player(new Replay(doc), 550).weapon, 'Vandal')
+  assert.equal(player(new Replay(doc), 630).weapon, 'Tour de Force')
   await assert.rejects(loadFiles([events, movement, movement]), error => error.notice.key === 'filesError')
+})
+
+test('valplay accepts a matching registry and verifies ammo layouts and explicit weapon evidence', async () => {
+  const spawn = (actor_net_guid, replication_class_path) =>
+    ({ type: 'actor_spawned', time_ms: 0, actor_net_guid, replication_class_path })
+  const update = (actor_net_guid, object_net_guid, payload, export_group_path) =>
+    ({ type: 'export_group_received', time_ms: 10, actor_net_guid, object_net_guid, export_group_path, payload })
+  const path = '/Script/ShooterGame.AmmoComponent'
+  const source = (rows = 3, checksum = 4065072363) => manifest({ adapter: { net_guid_rows_read: rows },
+    net_field_export_groups: [{ path, fields: [{ name: 'AuthResourceAmount', compatible_checksum: checksum }] }] })
+  const registry = table('net_guids', [
+    { net_guid: 100, path: 'MagazineAmmo', outer_net_guid: 30 },
+    { net_guid: 101, path: 'FiringState', outer_net_guid: 30 },
+    { net_guid: 102, path: 'DmgType_FallDamage_C' },
+  ], true)
+  const movement = ndjson('movement', [move(10), move(20)])
+  const events = name => ndjson('events', [
+    spawn(10, '/Characters/Sprinter/Sprinter_PC'), spawn(20, '/Characters/Wushu/Wushu_PC'),
+    spawn(30, '/Equippables/Guns/Rifles/AK/Weapon'),
+    update(30, 30, { Owner: 10 }), update(10, 10, { NewCurrentEquippable: 30 }),
+    update(30, 100, { AuthResourceAmount: 17 }, path),
+    { type: 'valorant_shot_received', time_ms: 30, shot: { firing_state: 101, firing_player_state: 1,
+      equippable: name ? { name } : null } },
+    { type: 'rpc_received', time_ms: 50, actor_net_guid: 20, function_name: 'MulticastNotifyDamage_Base',
+      payload: { DamageDealt: 12, DamageType: 102, DamagerPlayerState: 2 } },
+  ])
+  const full = await loadFiles([movement, source(), events(), registry])
+  assert.deepEqual(full.events.map(e => e.weapon), ['Vandal', 'Fall damage'])
+  assert.equal(player(new Replay(full), 30).magazineAmmo, 17)
+  const sparse = await loadFiles([movement, source(), events()])
+  assert.deepEqual(sparse.events.map(e => e.weapon), [undefined, undefined])
+  assert.equal(player(new Replay(sparse), 30).magazineAmmo, undefined)
+  const incompatible = await loadFiles([movement, source(3, 1), events(), registry])
+  assert.equal(player(new Replay(incompatible), 30).magazineAmmo, undefined)
+  for (const pair of [[source(8), events()], [source(), events('Phantom')], [manifest(), events()]]) {
+    await assert.rejects(loadFiles([movement, registry, ...pair]), e => e.notice.key === 'registryError')
+  }
+  await assert.rejects(loadFiles([events(), movement, table('movement', [move(10)])]), e => e.notice.key === 'filesError')
 })
 
 test('screen activation windows, independently broken sections and paired tripwires respect observed lifetimes', async () => {
