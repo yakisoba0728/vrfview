@@ -99,7 +99,7 @@ export function writeSpike(batches: Batches, frame: Frame, options: CombatOption
   const carried = s.status === 'carried'
   const core = lift(at, carried ? (s.carrierProxy ? 0.7 : 2.07) : s.status === 'dropped' ? 1.35 : 0.53)
   if (carried) {
-    if (s.carrier !== options.pov || s.carrierProxy) {
+    if (options.pov === undefined || s.carrier !== options.pov || s.carrierProxy) {
       lines.ring(core, 0.46, color, 1, 2.5)
       lines.ring(lift(core, 0.06), 0.35, alpha(color, 0.55))
     }

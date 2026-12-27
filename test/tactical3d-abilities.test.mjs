@@ -127,6 +127,9 @@ test('Spike visuals change with custody, attempts, post-plant clock, checkpoints
   ])
   assert.deepEqual(build(r, 200).spike.at, [5, 2, -2])
   assert.equal(build(r, 200).lines.widths.length, 96)
+  assert.equal(build(r, 200, { pov: 1 }).lines.widths.length, 0)
+  const unknown = { ...r.frame(200), spike: { status: 'carried', at: [500, 200, 200] } }
+  assert.equal(buildAbilityGeometry(r, unknown, { sightlines: false }).lines.widths.length, 96)
   assert.equal(build(r, 400).spike.status, 'dropped')
   assert.equal(build(r, 2500).lines.widths.at(-1), Math.fround(3.3))
   const full = build(r, 4600), noBlast = build(r, 4600, { blastRadiusM: 0 })
