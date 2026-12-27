@@ -206,7 +206,10 @@ export class Projection {
       return
     }
     const t = r.time_ms ?? r.time1
-    if (!time(t)) return
+    if (!time(t)) {
+      if (table === 'fields') this.fields.flush()
+      return
+    }
     this.end = Math.max(this.end, t)
     const id = time(r.actor_net_guid) ? r.actor_net_guid : 0
     if (table === 'fields') return this.fields.receive(t, id, r)

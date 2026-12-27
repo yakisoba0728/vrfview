@@ -21,6 +21,7 @@ MOVEMENT = ("time_ms", "pos_x", "pos_y", "pos_z", "yaw", "pitch", "character_net
 COLUMNS = (
     "time_ms",
     "packet_id",
+    "channel_index",
     "handle",
     "actor_net_guid",
     "object_net_guid",
@@ -42,7 +43,7 @@ FIELDS = (
     r"Owner|Instigator|CurrentDefuser|CurrentDefuseSection|TimeRemainingToExplode|DefuseProgress|PlantedAtSite|"
     r"Bomb(PlantedRPC(\.(BombPlanter|PlantSite|PlantLocation))?|PlantStartRPC\.Planter|"
     r"PlantCancelRPC(\.PlantSite)?|DefusedRPC\.DefusingCharacter)|"
-    r"Multicast(NotifyDamage_(Point|Base)|SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
+    r"MulticastNotifyDamage_(Point|Base)\..+|Multicast(SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
     r"MulticastEndDownedTimer|MulticastRecoverWhileDowned\.RecoveredByPlayer|"
     rf"{WALL_FIELDS}|IsAlive_0|MulticastAddSmokeScreenPoint\.Translation|WallActivated|RuntimeRadius|Multicast Destroy Smoke|"
@@ -55,11 +56,6 @@ DIRECT = {
         r"MulticastResetForRespawn\.(ShooterCharacter|249|Translation|Scale3D)"
     ),
     "engagements": r"AggregateKills",
-    "damage_events": (
-        r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageCauser|DamageDealt|"
-        r"DamageTaken|DamageType|KillCreditPlayerState|DamageImpactLocation|bDamageKilledTarget|"
-        r"bIsWallPenetration|DamagedBone|RegionalDamage|bEquippableUsedZoomed)"
-    ),
     "ability_resources": (
         r"AbilityCastsThisRound(\[\d+\]\.(Player|Round|RoundPhase|Slot|CastTime|CastLocation)(_.+)?)?"
     ),

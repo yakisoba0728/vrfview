@@ -236,3 +236,28 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(credit(), 2)
         self.field(500, 2, "AggregateKills", 0)
         self.assertEqual(credit(), 1)
+
+    def test_sparse_damage_keeps_physical_call_boundaries(self):
+        self.rows[0]["channel_index"] = 0
+        group = "/Script/ShooterGame.DamageableComponent_ClassNetCache"
+        call = "MulticastNotifyDamage_Point."
+        for t in range(300, 305):
+
+            def param(key, value, channel=1, path=group):
+                self.field(t, 12, call + key, value, group_path=path, channel_index=channel)
+
+            param("DamagerPlayerState", 2)
+            param("DamageDealt", 20)
+            if t == 300:
+                param("UnusedParameter", 5)
+            if t == 301:
+                self.field(t, 12, "Unrelated", 9)
+            if t == 304:
+                param("DamageDealt", 10)
+            param("bDamageKilledTarget", True, 2 if t == 302 else 1, "Wrong" if t == 303 else group)
+        hits = [
+            (e["amount"], e.get("p"), e.get("lethal"))
+            for e in self.project()["events"]
+            if e["kind"] == "damage" and e["t"] < 305
+        ]
+        self.assertEqual(hits, [(20, 1, True), *[(20, 1, None)] * 4, (10, None, True)])

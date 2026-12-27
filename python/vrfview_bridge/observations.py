@@ -205,10 +205,24 @@ def event_groups(export, inventory, views=()):
             continue
         actor = row["actor_net_guid"]
         name, _, member = field.partition(".")
-        current = (row["time_ms"], row.get("packet_id"), actor, row.get("object_net_guid"), name)
+        group = row.get("group_path")
+        damage = name.startswith("MulticastNotifyDamage_")
+        if damage and group and group != "/Script/ShooterGame.DamageableComponent_ClassNetCache":
+            export.diag["unverifiedFieldLayout"] += 1
+            continue
+        current = (
+            row["time_ms"],
+            row.get("packet_id"),
+            actor,
+            row.get("object_net_guid"),
+            row.get("channel_index"),
+            group,
+            name,
+        )
         if name.startswith("AbilityCastsThisRound"):
             member = member.split("_", 1)[0]
-        if payload and (key != current or member in payload):
+        gap = damage and ordinal is not None and row.get("physical_row_ordinal") != ordinal + 1
+        if payload and (key != current or member in payload or gap):
             yield key[0], key[2], key[3], key[-1], payload, ordinal
             payload = {}
         if field == "241":

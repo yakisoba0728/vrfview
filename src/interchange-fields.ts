@@ -10,7 +10,7 @@ const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|Notif
 const properties = new Set([...Object.keys(classes.checksums).filter(k => !k.includes('.')), '241', 'Multicast Destroy Smoke',
   'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
 type Call = (t: number, actor: number, component: number, name: string, payload: Row) => void
-type Packet = { t: number, actor: number, component: number, name: string, packet: unknown, payload: Row }
+type Packet = { t: number, actor: number, component: number, name: string, packet: unknown, channel: unknown, group: unknown, payload: Row }
 
 /** Preserve individual calls when a packet repeats a function or parameter. */
 export class Fields {
@@ -27,6 +27,7 @@ export class Fields {
 
   receive(t: number, actor: number, row: Row) {
     const k = str(row.field_name)
+    if (this.pending?.name.startsWith('MulticastNotifyDamage_') && !k?.startsWith(this.pending.name + '.')) this.flush()
     if (!k) return
     let value = row.value_i64 ?? row.value_f64 ?? row.value_bool ?? row.value_str
     const component = num(row.object_net_guid) ?? 0
@@ -56,6 +57,12 @@ export class Fields {
     }
     const dot = k.indexOf('.'), name = dot === -1 ? k : k.slice(0, dot)
     if (!rpc.test(name) && !wallRpc(name)) return
+    const channel = row.channel_index, group = row.group_path
+    if (name.startsWith('MulticastNotifyDamage_') && (dot < 0 || group && group !== '/Script/ShooterGame.DamageableComponent_ClassNetCache')) {
+      this.flush()
+      this.diag.unverifiedFieldLayout++
+      return
+    }
     let member = dot === -1 ? '' : k.slice(dot + 1)
     if (wallRpc(name)) {
       if (!Object.hasOwn(classes.wallRpcs[name][1], member)) return
@@ -67,9 +74,9 @@ export class Fields {
       if (!['Player', 'Round', 'RoundPhase', 'Slot', 'CastTime', 'CastLocation'].includes(member)) return
     }
     const packet = row.packet_id, prior = this.pending
-    if (prior && (prior.t !== t || prior.packet !== packet || prior.actor !== actor ||
+    if (prior && (prior.t !== t || prior.packet !== packet || prior.actor !== actor || prior.channel !== channel || prior.group !== group ||
         prior.component !== component || name !== prior.name || Object.hasOwn(prior.payload, member))) this.flush()
-    this.pending ??= { t, actor, component, name, packet, payload: Object.create(null) }
+    this.pending ??= { t, actor, component, name, packet, channel, group, payload: Object.create(null) }
     this.pending.payload[member] = value
   }
 }

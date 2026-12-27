@@ -27,6 +27,28 @@ const manifest = (extra = {}) => new File([JSON.stringify({
 const player = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 const ndjson = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\n')], name + '.ndjson')
 
+test('physical gaps, channels, groups and repeated members separate sparse damage calls', async () => {
+  const fn = 'MulticastNotifyDamage_Point', rows = []
+  for (const t of [300, 301, 302, 303, 304]) {
+    const param = (k, value, channel_index = 1, group_path = '/Script/ShooterGame.DamageableComponent_ClassNetCache') =>
+      rows.push(field(t, 20, fn + '.' + k, value, { packet_id: t, channel_index, group_path }))
+    param('DamagerPlayerState', 1)
+    param('DamageDealt', 20)
+    if (t === 300) param('UnusedParameter', 5)
+    if (t === 301) rows.push(field(t, 20, 'Unrelated', 9))
+    if (t === 304) param('DamageDealt', 10)
+    param('bDamageKilledTarget', true, t === 302 ? 2 : 1, t === 303 ? 'Wrong' : undefined)
+  }
+  const data = await loadFiles([manifest(), table('movement', [move(10), move(20)]), table('fields', rows)])
+  const summary = doc => doc.events.filter(e => e.kind === 'damage').map(e => [e.amount, e.p, e.lethal])
+  assert.deepEqual(summary(data), [[20, 1, true], ...Array(4).fill([20, 1, undefined]), [10, undefined, true]])
+  const calls = [{ DamagerPlayerState: 1, DamageDealt: 20 }, { DamageKilledTarget: true, DamagedBone: 'Head' }]
+  const valplay = await loadFiles([manifest(), ndjson('movement', [10, 20].map(shooter_character_net_guid =>
+    ({ time_ms: 0, shooter_character_net_guid, position: { x: 0, y: 200, z: 5 }, yaw: 135, pitch: 0 }))),
+  ndjson('events', calls.map(payload => ({ time_ms: 300, type: 'rpc_received', actor_net_guid: 20, function_name: fn, payload })))])
+  assert.deepEqual(summary(valplay), [[20, 1, undefined]])
+})
+
 test('regional damage overrules ambiguous neck and head bones across numeric and named payloads', async () => {
   const rows = [[1, 'Neck'], [0, 'Head'], [2, 'L_Knee'], [5, 'Head'], [undefined, 'Neck'], [undefined, 'Head']]
   const names = ['normal', 'headshot', 'legshot', '', '', 'invalid']
