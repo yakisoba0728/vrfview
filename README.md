@@ -1,6 +1,8 @@
 # vrfview
 
-A 2D tactical replay viewer for [vrfkit](https://github.com/yakisoba0728/vrfkit). Open a local match, follow a player, inspect a fight or draw a route on a round. The browser renders the replay using TypeScript and Canvas 2D. There is no replay backend.
+A tactical replay viewer for [vrfkit](https://github.com/yakisoba0728/vrfkit). Open a local match, follow a player, inspect a fight or draw a route on a round. Playback starts in Canvas 2D. Select **3D** for an optional WebGL 2 view on the same timeline. There is no replay backend.
+
+**[3D guide · 3D 사용법](docs/VIEW_3D.md)** · Orbit the map, fly freely or follow a player's aim. Open a local GLB or use the minimap and elevation grid. **3D**에서 맵을 돌려 보거나 자유 시점과 플레이어 시점으로 전환하세요. 맵 파일 없이도 바로 볼 수 있습니다.
 
 **Try the demo first.** The viewer opens on a fictional Bind post-plant with ten players and 26 rounds. Press **Space** to play. Click a kill in the feed to see the hit, then press **B** to replay the preceding three seconds. Click a player to follow. **?** explains the map and shortcuts. Choose **More → Download this demo** for a portable v1 file. The original three-site Foundry scenario is available under **More → Open the Foundry demo** or `?demo=foundry`.
 
@@ -177,6 +179,7 @@ The original viewer controls, code and fictional scenarios are [Apache-2.0](LICE
 | `src/rounds.ts`, `src/economy.ts`, `src/tactics.ts` | Round results, observed equipment values, engagements and tactical tags |
 | `src/geometry.ts`, `src/terrain.ts`, `src/heat.ts` | World transforms, occupancy contours, elevation and density |
 | `src/board.ts`, `src/board-input.ts`, `src/markers.ts`, `src/effects.ts`, `src/drawing.ts` | Canvas, hit testing, overlays and per-round drawings |
+| `src/view3d/` | Lazy WebGL 2 renderer, cameras, projected HUD, GLB worker and optional local map packs |
 | `src/assets.ts`, `src/catalog.ts`, `src/names.ts`, `src/map-controls.ts` | Runtime imagery, catalogue matching, local storage and calibration |
 | `src/i18n.ts`, `src/descriptions.ts`, `src/controls.ts`, `src/reference.ts`, `src/details.ts` | Korean and English text, tooltips, agent and equipment references, legend and replay information |
 | `src/main.ts`, `src/hud.ts`, `src/roster.ts`, `src/transport.ts`, `src/timeline.ts`, `src/event-log.ts`, `web/` | Controls, accessible navigation and responsive match views |
@@ -186,6 +189,7 @@ npm run typecheck
 npm test
 npm run audit:privacy
 CHROMIUM_PATH=chromium npm run test:browser
+CHROMIUM_PATH=chromium npm run test:browser:3d
 python -B -W error -m unittest discover -s python/tests -v
 ruff check python scripts
 ruff format --check python scripts
