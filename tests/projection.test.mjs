@@ -525,3 +525,30 @@ test('a final observed fuse tick can extend the last round by one millisecond', 
   assert.equal(replay.events.at(-1).kind, 'fuse')
   assert.equal(replay.rounds.at(-1).end, 9001)
 })
+
+test('life ordering at a shared tick is independent of stream order on fresh and reverse seeks', async () => {
+  for (const dead of [false, true]) {
+    const death = time1 => ({ group: 'characterDeath', time1, word0: 10, word1: 20 })
+    const kills = [...dead ? [death(100)] : [], death(500), death(501)]
+    const fn = 'MulticastReceivePlayerResurrectEvent', payload = { ResurrectedPlayer: 2, ResurrectorPlayer: 1 }
+    const jsonl = await loadFiles([manifest(), table('events', kills), table('fields', rpc(500, 20, fn, payload)),
+      table('movement', [move(10), move(20)])])
+    const valplay = await loadFiles([manifest(), ndjson('events', [
+      ...kills.map(({ time1, group, word0, word1 }) => ({ type: 'server_timeline_event', time_ms: time1, event_group: group, word0, word1 })),
+      { type: 'rpc_received', time_ms: 500, actor_net_guid: 20, function_name: fn, payload },
+    ]), ndjson('movement', [10, 20].map(shooter_character_net_guid => ({ time_ms: 0, shooter_character_net_guid,
+      position: { x: 0, y: 200, z: 5 }, yaw: 135, pitch: 0 })))])
+    const packed = { ...jsonl, events: jsonl.events.slice().sort((a, b) => a.t - b.t || Number(b.kind === 'revive') - Number(a.kind === 'revive')) }
+    for (const doc of [jsonl, valplay, await loadFiles([new File([JSON.stringify(packed)], 'bundle.json')])]) {
+      const game = new Replay(doc)
+      const snapshot = (m, t) => [player(m, t, 2).deadAt, player(m, t, 2).deaths, player(m, t).kills, player(m, t).roundKills]
+      assert.equal(game.lives.simultaneous, 1)
+      for (const t of [499, 500, 501, 499, 501, 500]) {
+        const total = Math.min(2, Number(dead) + Number(t >= 500) + Number(t > 500))
+        const last = dead ? (t < 500 ? 100 : 500) : (t === 501 ? 501 : undefined)
+        assert.deepEqual(snapshot(game, t), [last, total, total, total])
+        assert.deepEqual(snapshot(game, t), snapshot(new Replay(doc), t))
+      }
+    }
+  }
+})

@@ -262,6 +262,7 @@ export const messages = {
   malformedEffects: ['Incomplete effects', '불완전한 스킬 기록'], noEffectPosition: ['Effects without locations', '위치가 없는 스킬'],
   preRoundEvent: ['Events before round start', '라운드 시작 전 이벤트'], unplacedAttempts: ['Unmatched interactions', '연결되지 않은 상호작용'],
   unplacedMotion: ['Unmatched movement', '연결되지 않은 이동 기록'], unverifiedLayout: ['Unrecognized events', '형식을 확인할 수 없는 이벤트'],
+  simultaneousLife: ['Same-tick deaths and revivals with inferred order', '같은 시각의 사망과 부활 순서 추정'],
   unverifiedField: ['Unrecognized field layouts', '형식을 확인할 수 없는 데이터 필드'],
   missingArmor: ['Missing shield values', '방어구 수치 누락'], shooterUnknown: ['Unidentified shooters', '사수 미상'],
   carrierUnknown: ['Unidentified Spike carriers', '스파이크 운반자 미상'], otherIssues: ['See original counters for other records.', '그 밖의 기록은 원본 통계에서 확인하세요.'],

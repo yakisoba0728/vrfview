@@ -6,9 +6,10 @@ import type { RoundInfo } from './rounds.js'
 import { nextSpike, spikeAt } from './spike.js'
 import type { Spike, SpikeMoment } from './spike.js'
 import { RoundAnalysis } from './tactics.js'
+import { indexLives } from './lives.js'
+import type { Lives } from './lives.js'
 import { indexVitals } from './vitals.js'
 import { advanceTime, inRound, lastAt, lastSeekTime, roundIndex, upperBound } from './time.js'
-import type { Moment } from './time.js'
 import { side, STRIDE } from './model.js'
 import type { Bundle, Player, Point, ReplayEvent, Round, State, Team, Vec } from './model.js'
 
@@ -31,7 +32,6 @@ export interface PlayerFrame extends Player, Partial<Omit<State, 't' | 'p'>> {
   carrier: boolean
 }
 const location = (pose?: Pose): Vec | undefined => pose && [pose.x, pose.y, pose.z]
-type Stats = { kills: number, deaths: number, death?: ReplayEvent }
 
 export const utility = new Set(['smoke', 'wall', 'ground', 'trap', 'patch', 'cells', 'blind'])
 export const objective = new Set(['plant', 'defuse', 'explode', 'planting', 'defusing', 'drop', 'carry'])
@@ -63,13 +63,12 @@ export class Replay {
   readonly rounds: RoundInfo[]
   private readonly spikes: SpikeMoment[][]
   private readonly vitals: ReturnType<typeof indexVitals>
-  private readonly stats = new Map<number, (Moment & Stats)[]>()
+  private readonly stats: Lives['stats']
+  readonly lives: Lives
 
   constructor(readonly data: Bundle) {
     const { rounds, players } = data
     for (const track of data.tracks) this.tracks.set(track.p, new Float64Array(track.samples))
-    for (const p of players) this.stats.set(p.id, [])
-    this.vitals = indexVitals(data)
     this.spikes = rounds.map(() => [])
     this.events = rounds.map(() => [])
     this.kills = rounds.map(() => [])
@@ -78,23 +77,15 @@ export class Replay {
     this.firstHits = rounds.map(() => undefined)
     this.rounds = roundInfo(rounds)
     const teams = new Map(players.map(p => [p.id, p.team]))
-    const add = (id: number, event: ReplayEvent, key: 'death' | 'kill' | 'revive') => {
-      const t = event.t
-      const list = this.stats.get(id)!
-      const stats: Moment & Stats = { ...(list.at(-1) ?? { kills: 0, deaths: 0 }), t }
-      if (key === 'death') {
-        // A self-attributed Spike detonation ends the life without advancing AggregateDeaths.
-        if (event.p !== id || !event.weapon || labelFor('weapons', event.weapon) !== 'Spike') stats.deaths++
-        stats.death = event
-      }
-      if (key === 'kill') stats.kills++
-      if (key === 'revive') stats.death = undefined
-      list.push(stats)
-    }
     for (const e of data.events) {
+      if (e.estimate && (e.kind === 'kill' || e.kind === 'revive')) continue
       const i = roundIndex(rounds, e.t)
-      if (!inRound(rounds, i, e.t)) continue
-      this.events[i].push(e)
+      if (inRound(rounds, i, e.t)) this.events[i].push(e)
+    }
+    this.lives = indexLives(data, this.events)
+    this.stats = this.lives.stats
+    this.vitals = indexVitals(data, this.lives)
+    for (const [i, events] of this.events.entries()) for (const e of events) {
       if (e.kind === 'plant') this.plants[i] ??= e
       const first = rounds[i].tactics?.firstHit
       if (!this.firstHits[i] && e.kind === 'damage' && !e.estimate && e.p && e.target && teams.get(e.p) && teams.get(e.target) &&
@@ -107,13 +98,7 @@ export class Replay {
         this.kills[i].push(e)
         this.killIndex.set(e, this.killList.length)
         this.killList.push(e)
-        const previous = e.target && this.stats.get(e.target)?.at(-1)?.death
-        if (e.target && (!previous || previous.t < rounds[i].start)) {
-          if (e.p && e.p !== e.target && (!teams.get(e.p) || teams.get(e.p) !== teams.get(e.target))) add(e.p, e, 'kill')
-          add(e.target, e, 'death')
-        }
       }
-      if (e.kind === 'revive' && e.p) add(e.p, e, 'revive')
       if (!objective.has(e.kind) && e.kind !== 'progress' && e.kind !== 'fuse') continue
       const entries = this.spikes[i], last = entries.at(-1), previous = spikeAt(last, e.t)
       const prior = previous ?? (last?.expires === e.t ? last : undefined)
@@ -127,19 +112,22 @@ export class Replay {
       if (spike) entries.push({ ...spike, t: e.t })
     }
     this.analysis = rounds.map((round, i) =>
-      new RoundAnalysis(data, round, this.events[i], (id, time) => !!this.pose(id, time, true)))
+      new RoundAnalysis(data, round, this.lives.changes[i], this.lives.credited, (id, time) => !!this.pose(id, time, true)))
   }
 
   pose(id: number, t: number, fresh = false) {
     const samples = this.tracks.get(id)
     if (this.data.provenance.roster === 'actors' && samples && t > samples[samples.length - STRIDE]) return
     const round = this.data.rounds[roundIndex(this.data.rounds, t)]
+    const death = lastAt(this.stats.get(id) ?? [], t)?.death
+    if (death && death.t >= round.start && death.t < t) return
     const [start, end] = this.motionBounds(id, t, round)
     return interpolate(samples, t, start, end, fresh)
   }
 
   motionBounds(id: number, t: number, round: Round) {
-    return this.vitals.get(id)?.motionBounds(t, round.start, round.end) ?? [round.start, round.end]
+    const end = lastSeekTime(this.data.rounds, round.number - 1) + 1
+    return this.vitals.get(id)?.motionBounds(t, round.start, end) ?? [round.start, end]
   }
 
   forEachPosition(visit: (p: number, round: Round, x: number, y: number, z: number) => void, only?: Round) {
@@ -271,6 +259,7 @@ export function heatmap(replay: Replay, round: Round, options: Heat, size = 190)
   } else {
     const source = options.mode === 'kills'
     for (const e of options.all ? replay.killList : replay.kills[round.number - 1]) {
+      if (!(source ? replay.lives.credited : replay.lives.deaths).has(e)) continue
       const p = source ? e.p : e.target
       if (!p) continue
       const pair = replay.engagement(e), at = source ? pair.from : pair.to

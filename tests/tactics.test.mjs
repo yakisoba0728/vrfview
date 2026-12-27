@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Replay } from '../dist/playback.js'
+import { heatmap, Replay } from '../dist/playback.js'
 import { defuseFraction } from '../dist/spike.js'
 import { validate } from '../dist/model.js'
 
@@ -24,6 +24,58 @@ function replay(events, extra) {
 }
 const at = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 const tags = (m, e, i = 0) => m.analysis[i].kills.get(e) ?? {}
+
+test('interpolation stops at the last living sample, including an exact death tick', () => {
+  for (const exact of [false, true]) {
+    const death = kill(1050, 6, 1), delayed = kill(1100, 1, 7)
+    const sample = (t, x) => [t, x, 0, 0, 0, 0]
+    const m = replay([death, delayed, revive(1250, 1)], { tracks: [{ p: 1,
+      samples: [sample(1000, 0), exact ? sample(1050, 30) : [], sample(1100, 200), sample(1250, 300)].flat() }] })
+    assert.deepEqual([1025, 1100, 1050, 1025, 1250, 1100].map(t => at(m, t).pose.x),
+      exact ? [15, 30, 30, 15, 300, 30] : [0, 0, 0, 0, 300, 0])
+    assert.equal(m.engagement(delayed).from, undefined)
+    assert.equal(m.pose(1, 1100), undefined)
+    assert.equal(m.engagement(death).to[0], exact ? 30 : 0)
+    const seen = []
+    m.forEachPosition((p, r, x) => seen.push(x))
+    assert.deepEqual(seen, exact ? [0, 30, 300] : [0, 300])
+  }
+})
+
+test('kill totals and heat use distinct credits while raw death markers stay navigable', () => {
+  const m = replay([kill(300, 2, 2, { weapon: 'Spike' }), kill(400, 1, 3), kill(410, undefined, 4),
+    kill(500, 1, 6), kill(600, 1, 6), revive(1000, 6), kill(1200, 1, 6), kill(1400, 1)])
+  const count = mode => heatmap(m, rounds[0], { mode, all: false, who: 'all' }).reduce((n, b) => n + b.count, 0)
+  assert.equal(m.killList.length, 7)
+  assert.equal(m.lives.credited.size, 2)
+  assert.equal(count('kills'), 2)
+  assert.equal(count('deaths'), 5)
+  assert.equal(at(m, 1500).kills, 2)
+  assert.equal(at(m, 1500).roundKills, 2)
+})
+
+test('estimated combat never ends or resets a life and does not consume a measured death', () => {
+  const m = replay([{ t: 400, p: 1, kind: 'shot', estimate: true }, kill(400, 1, 6, { estimate: true }),
+    kill(401, 1, 6), { ...revive(500, 6), estimate: true }], { states: [{ p: 6, t: 310, weapon: 'Vandal' }] })
+  assert.deepEqual([400, 500, 401, 400].map(t => at(m, t, 6).deadAt), [undefined, 401, 401, undefined])
+  assert.equal(m.frame(400).flashes[0].kind, 'shot')
+  assert.equal(m.frame(400).feed.length, 0)
+  assert.equal(at(m, 500, 6).weapon, 'Vandal')
+  assert.equal(at(m, 500).kills, 1)
+  assert.equal(at(m, 500).roundKills, 1)
+})
+
+test('a tied return affects only its victim and determines next-round equipment resets', () => {
+  const states = [6, 7].map(p => ({ t: 500, p, weapon: 'Ghost' }))
+  const m = replay([kill(300, 1, 6), kill(500, 1, 6), revive(500, 7), kill(500, 2, 7), revive(500, 6)], { states })
+  assert.equal(at(m, 15000, 6).weapon, undefined)
+  assert.equal(at(m, 15000, 7).weapon, 'Ghost')
+  assert.equal(at(m, 500, 7).deadAt, undefined)
+  assert.equal(at(m, 500, 6).deadAt, 500)
+  assert.equal(at(m, 499, 6).deadAt, 300)
+  assert.equal(at(m, 500).roundKills, 2)
+  assert.equal(at(m, 500, 2).roundKills, 1)
+})
 
 test('temporary life changes keep only health readings from the current life', () => {
   const m = replay([], { states: [

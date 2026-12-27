@@ -42,7 +42,7 @@ export class RoundAnalysis {
   private readonly tally = new Map<number, Tally[]>()
   private readonly empty: Tally
 
-  constructor(data: Bundle, round: Round, events: ReplayEvent[], present: Present) {
+  constructor(data: Bundle, round: Round, events: ReplayEvent[], credited: Set<ReplayEvent>, present: Present) {
     this.damage = new Map([...lethalContacts(events, round)].map(([event, hit]) => [event, hit.amount!]))
     const verified = round.tactics
     if (verified?.clutches) this.clutches.push(...verified.clutches)
@@ -72,37 +72,34 @@ export class RoundAnalysis {
     let confident = provenance.roster !== 'actors' && players.every(p => p.team) &&
       !['unavailable', 'partial'].includes(provenance.layers.kill)
     let opening = confident
-    const changes = events.filter(e => (e.kind === 'damage' || e.kind === 'kill' || e.kind === 'revive') &&
-      e.t >= (round.live ?? round.start))
-    for (let i = 0; i < changes.length;) {
-      const t = changes[i].t
+    for (let i = 0; i < events.length;) {
+      const t = events[i].t
       let j = i + 1
-      while (j < changes.length && changes[j].t === t) j++
-      const group = changes.slice(i, j)
+      while (j < events.length && events[j].t === t) j++
+      const group = events.slice(i, j)
       i = j
       const losses = group.filter(e => e.kind === 'kill')
-      const live = t <= (round.post ?? round.end)
-      const ambiguous = losses.some(e => !known(e) || e.estimate)
-      const candidates = losses.filter(e => enemy(e) && !e.estimate && !dead.has(e.target))
+      const started = t >= (round.live ?? round.start), live = started && t <= (round.post ?? round.end)
+      const ambiguous = losses.some(e => !known(e))
+      const candidates = losses.filter(e => credited.has(e) && enemy(e))
       const first = opening && !ambiguous && candidates.length === 1 ? candidates[0] : undefined
-      if (ambiguous || candidates.length) opening = false
+      if (started && (ambiguous || candidates.length)) opening = false
       const lifeChanged = !verified && live && (losses.length || group.some(e => e.kind === 'revive'))
       const before = lifeChanged ? roster.map(ids => ids.filter(id => !dead.has(id)).length) : []
       for (const e of group) {
         if (e.kind === 'damage') {
-          if (enemy(e) && !e.estimate) update(e)
+          if (started && enemy(e) && !e.estimate) update(e)
           continue
         }
         const id = e.kind === 'kill' ? e.target : e.p
-        if (!id || e.estimate) { confident = false; continue }
+        if (!id) { confident = false; continue }
         if (e.kind === 'revive') {
           if (!dead.delete(id)) confident = false
           recent.delete(id)
           for (const [killer, loss] of recent) if (loss.target === id) recent.delete(killer)
           continue
         }
-        if (dead.has(id)) { confident = false; continue }
-        const count = enemy(e) ? update(e) : undefined
+        const count = credited.has(e) ? update(e as Attributed) : undefined
         if (live && count && enemy(e)) {
           const tags: KillTags = {}
           const openingKill = verified?.firstKill

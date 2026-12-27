@@ -44,7 +44,7 @@ export class Hud {
     select('heat-who').replaceChildren(new Option(t('both'), 'all'), new Option(t('attack'), 'attack'),
       new Option(t('defend'), 'defend'), ...data.players.map(p => new Option(this.board.info.name(p.id), String(p.id))))
     select('heat-who').value = String(this.board.heat.who)
-    el('provenance').innerHTML = details(p)
+    el('provenance').innerHTML = details(p, this.board.replay.lives.simultaneous)
     this.invalidate()
   }
 

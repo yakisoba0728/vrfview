@@ -1,5 +1,6 @@
 import type { Bundle, State } from './model.js'
-import { inRound, lastAt, roundIndex, upperBound } from './time.js'
+import type { Lives } from './lives.js'
+import { lastAt, upperBound } from './time.js'
 import type { Moment } from './time.js'
 
 type Reset = Moment & { respawn: boolean }
@@ -10,7 +11,7 @@ const emptyHands = { weapon: undefined, equippedSlot: undefined, magazineAmmo: u
 class VitalHistory {
   private changes: Vital[] = []
 
-  constructor(rows: State[], resets: Reset[], private cuts: Moment[]) {
+  constructor(rows: State[], resets: Reset[], private cuts: Moment[], private losses: Moment[]) {
     let cursor = 0, index = 0, healthAt = -1, overhealAt = -1
     while (cursor < rows.length || index < resets.length) {
       const row = rows[cursor]
@@ -55,33 +56,25 @@ class VitalHistory {
   motionBounds(t: number, start: number, end: number) {
     const index = upperBound(this.cuts, t)
     const previous = this.cuts[index - 1], next = this.cuts[index]
-    return [Math.max(start, previous?.t ?? start), Math.min(end, next?.t ?? end)]
+    const death = this.losses[upperBound(this.losses, Math.ceil(t) - 1)]
+    return [Math.max(start, previous?.t ?? start), Math.min(end, next?.t ?? end, death ? death.t + 1 : end)]
   }
 }
 
-export function indexVitals({ players, rounds, states, events, tracks }: Bundle) {
+export function indexVitals({ players, rounds, states, tracks }: Bundle, lives: Lives) {
   const rows = new Map(players.map(p => [p.id, [] as State[]]))
-  const revivals = new Map(players.map(p => [p.id, [] as Moment[]]))
-  const deaths = new Map(players.map(p => [p.id, new Set<number>()]))
   for (const state of states) rows.get(state.p)!.push(state)
-  for (const e of events) {
-    if (e.kind !== 'kill' && e.kind !== 'revive') continue
-    const i = roundIndex(rounds, e.t)
-    if (!inRound(rounds, i, e.t)) continue
-    if (e.kind === 'kill' && e.target) deaths.get(e.target)!.add(i)
-    if (e.kind === 'revive' && e.p) {
-      deaths.get(e.p)!.delete(i)
-      revivals.get(e.p)!.push(e)
-    }
-  }
   return new Map(players.map(({ id }) => {
-    const returns = revivals.get(id)!
-    const resets: Reset[] = rounds.slice(1).map((r, i) => ({ t: r.start, respawn: deaths.get(id)!.has(i) }))
+    const returns = lives.returns.get(id)!
+    const resets: Reset[] = rounds.slice(1).map((r, i) => {
+      const death = lastAt(lives.stats.get(id)!, r.start - 1)?.death
+      return { t: r.start, respawn: !!death && death.t >= rounds[i].start }
+    })
     resets.push(...returns.map(({ t }) => ({ t, respawn: true })))
     resets.sort((a, b) => a.t - b.t)
     const cuts = tracks.find(track => track.p === id)?.cuts?.map(t => ({ t })) ?? []
     cuts.push(...returns)
     cuts.sort((a, b) => a.t - b.t)
-    return [id, new VitalHistory(rows.get(id)!, resets, cuts)]
+    return [id, new VitalHistory(rows.get(id)!, resets, cuts, lives.losses.get(id)!)]
   }))
 }

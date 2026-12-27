@@ -21,7 +21,7 @@ const statuses: Record<string, MessageKey> = {
   rejected: 'reportRejected', invalid: 'reportInvalid', unsupported: 'reportVersion',
 }
 
-export function details(p: Provenance) {
+export function details(p: Provenance, simultaneous = 0) {
   const metric = (key: string, value: string, style = '') =>
     `<div class="metric"><span>${esc(key)}</span><b class="${style}">${esc(value)}</b></div>`
   const heading = (key: MessageKey) => '<h3>' + t(key) + '</h3>'
@@ -53,6 +53,7 @@ export function details(p: Provenance) {
     data.push(metric(title, t(availability[status]) + count, status))
   }
   data.push(heading('diagnostics'))
+  if (simultaneous) data.push(metric(t('simultaneousLife'), number(simultaneous)))
   let shown = 0
   for (const [key, count] of Object.entries(p.diagnostics)) {
     if (!count || !Object.hasOwn(diagnostics, key)) continue
@@ -60,7 +61,7 @@ export function details(p: Provenance) {
     shown++
   }
   const recorded = Object.values(p.diagnostics).filter(Boolean).length
-  if (!recorded) data.push('<p>' + t('noProblems') + '</p>')
+  if (!recorded && !simultaneous) data.push('<p>' + t('noProblems') + '</p>')
   if (shown < recorded) data.push('<p>' + t('otherIssues') + '</p>')
   data.push(`<details><summary>${t('raw')}</summary><pre>${esc(JSON.stringify(p, null, 2))}</pre></details>`)
   return data.join('')
