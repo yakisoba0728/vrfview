@@ -145,7 +145,10 @@ export class BroadcastDirector {
       const preferTarget = held && previous.followPlayer === e.target && usable(victim)
       const follow = preferTarget || !usable(shooter) && usable(victim) ? victim : shooter
       const target = midpoint(a, b)
-      const pose = fit([a, b], target, actionAngle, 16, this.aspect)
+      // Include ground rings and the top of each badge. Fitting only the two capsule pivots
+      // can put the near player's feet behind the HUD in a shallow, wide-angle shot.
+      const pose = fit([lift(a, -1.35), lift(a, 1.6), lift(b, -1.35), lift(b, 1.6)],
+        target, actionAngle, 19, this.aspect)
       chosen = { ...pose, focus: 'duel', followPlayer: usable(follow) ? follow.id : undefined,
         opponent: follow.id === e.p ? e.target : e.p }
       best = score

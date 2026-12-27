@@ -4,6 +4,7 @@ import { validate } from '../dist/model.js'
 import { Replay } from '../dist/playback.js'
 import { BroadcastDirector, buildCameraPresets, chooseDirectorTarget } from '../dist/tactical3d/director.js'
 import { parseMapCalibration } from '../dist/calibration/map-calibration.js'
+import { cross, dot, sub, unit } from '../dist/calibration/spatial.js'
 
 function bundle(extra = []) {
   const players = [1, 2, 3, 4].map(id => ({ id, label: 'P' + id, agent: null, team: id % 2 ? 'Blue' : 'Red' }))
@@ -67,6 +68,22 @@ test('director leads an engagement, keeps the first duel through competing damag
   assert.equal(exchange.switchedAtMs, 4000)
   assert.equal(chooseDirectorTarget(data, 5600, exchange).focus, 'carrier')
   assert.deepEqual(director.at(new Replay(data).frame(4000)), duel)
+})
+
+test('duel framing keeps both ground rings and head anchors clear of the HUD across aspect ratios', () => {
+  const data = bundle([{ kind: 'kill', p: 1, target: 4, t: 4500 }])
+  for (const aspect of [9 / 16, 1, 16 / 9, 21 / 9]) {
+    const { eye, forward, focus } = chooseDirectorTarget(data, 4000, undefined, { aspect })
+    assert.equal(focus, 'duel')
+    const right = unit(cross(forward, [0, 1, 0])), up = cross(right, forward)
+    for (const id of [1, 4]) for (const height of [2, 4.02]) {
+      const d = sub([12 * id, height, -id], eye)
+      const span = dot(d, forward) * Math.tan(24 * Math.PI / 180)
+      assert.ok(span > 0)
+      assert.ok(Math.abs(dot(d, up)) <= 0.8 * span)
+      assert.ok(Math.abs(dot(d, right)) <= 0.8 * span * aspect)
+    }
+  }
 })
 
 test('live combat look-ahead, frame-rate-independent tracking, stationary playback and seek resets', () => {
