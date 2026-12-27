@@ -55,21 +55,39 @@ class Cast(NamedTuple):
     at: list | None
     seen: int
 
-    def time(self, epoch):
-        """Setup uses reset or buy start. Post-round casts can retain the live clock."""
-        if not epoch or not finite(self.clock) or self.clock < 0:
+    def time(self, epoch, diag):
+        if not epoch or not finite(self.clock) or self.clock < 0 or not timestamp(self.seen):
             return None
         start, stop, buy, live, post = epoch
-        offset = round(self.clock * 1000)
-        origin = {2: start, 3: buy, 4: live, 5: live, None: live}.get(self.phase)
-        if self.phase == 5 and post is not None and (live is None or live + offset < post - 50):
-            origin = post
-        if origin is None:
+        if self.phase == 2:
+            begin, limit = start, buy
+        elif self.phase == 3:
+            begin, limit = buy, live
+        elif self.phase in (4, None):
+            begin, limit = live, post
+        elif self.phase == 5:
+            begin, limit = post, stop
+        else:
             return None
-        t = origin + offset
-        if self.phase == 3 and live is not None and t >= live:
+        if begin is None:
             return None
-        return t if start <= t < stop and t <= self.seen + 50 else None
+        # A post-round cast can retain the live clock. Never choose between two eligible times.
+        origins = (begin, live) if self.phase == 5 else (begin,)
+        candidates = set()
+        for origin in origins:
+            if origin is None:
+                continue
+            t = round(origin + self.clock * 1000)
+            if (
+                max(start, begin) <= t < stop
+                and (limit is None or t < limit)
+                and (post is None or self.phase == 5 or t < post)
+                and t <= self.seen + 50
+            ):
+                candidates.add(t)
+        if len(candidates) > 1:
+            diag["ambiguousCastClock"] += 1
+        return next(iter(candidates)) if len(candidates) == 1 else None
 
 
 class CastArrays:
@@ -150,16 +168,26 @@ class RoundLog:
             return value
         return next((t for t in self.phases[code] if start <= t < stop), None)
 
-    def boundaries(self, tracks):
-        starts = []
+    def boundaries(self):
+        by_start = defaultdict(set)
+        occurrences = Counter()
         for row in self.source.timeline:
             if row["group"] != "roundStarted":
                 continue
             t, number = row["time1"], row.get("word0")
-            if starts and starts[-1][0] == t and starts[-1][1] == number:
+            number = number if timestamp(number) else None
+            if number in by_start[t]:
                 self.diag["duplicateBoundaries"] += 1
                 continue
-            starts.append((t, number if timestamp(number) else None))
+            by_start[t].add(number)
+            occurrences[number] += 1
+        starts = []
+        for t, numbers in by_start.items():
+            number = next(iter(numbers))
+            if len(numbers) != 1 or number is not None and occurrences[number] > 1:
+                self.diag["ambiguousRounds"] += 1
+                number = None
+            starts.append((t, number))
         if not starts:
             # Repeated buy phases need a reset or live/post phase between rounds.
             boundaries = sorted(self.phases[2] + self.phases[4] + self.phases[5])
@@ -168,7 +196,7 @@ class RoundLog:
                     starts.append((t, None))
         if not starts:
             self.diag["unsegmented"] += 1
-            starts = [(min(tr["samples"][0] for tr in tracks), None)]
+            starts = [(0, None)]
         # Respawns and purchases can precede roundStarted.
         resets = sorted(set(self.phases[2]))
         previous = -1
@@ -182,7 +210,7 @@ class RoundLog:
             previous = native
 
     def segments(self, tracks, last_t, events):
-        starts = list(self.boundaries(tracks))
+        starts = list(self.boundaries())
         duration = self.source.manifest.get("duration_ms")
         end = max(
             duration if timestamp(duration) else 0,
@@ -231,7 +259,7 @@ class RoundLog:
                 )
             )
         for cast in self.casts:
-            time = cast.time(epochs.get(cast.number))
+            time = cast.time(epochs.get(cast.number), self.diag)
             if time is not None:
                 events.append(item(t=time, p=cast.player, kind="ability", slot=cast.slot, at=cast.at))
             else:

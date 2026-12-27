@@ -260,6 +260,8 @@ export const messages = {
   loadouts: ['Buy-end loadouts', '구매 종료 시점 장비'], invalidTime: ['Invalid timestamps', '유효하지 않은 시점'],
   invalidPhaseOrder: ['Out-of-order round phases', '라운드 단계 순서 오류'],
   duplicateBoundaries: ['Duplicate round starts', '중복된 라운드 시작 기록'],
+  ambiguousRounds: ['Rounds with conflicting numbers', '라운드 번호가 충돌한 구간'],
+  ambiguousCastClock: ['Casts with two possible times', '시점을 하나로 확정할 수 없는 스킬 사용'],
   invalidInterval: ['Invalid effect times', '스킬 지속 시간 오류'], invalidVector: ['Invalid coordinates', '좌표 오류'],
   malformedEffects: ['Incomplete effects', '불완전한 스킬 기록'], noEffectPosition: ['Effects without locations', '위치가 없는 스킬'],
   preRoundEvent: ['Events before round start', '라운드 시작 전 이벤트'], unplacedAttempts: ['Unmatched interactions', '연결되지 않은 상호작용'],

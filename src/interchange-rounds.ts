@@ -6,17 +6,26 @@ import type { ReplayEvent, Round, Vec } from './model.js'
 
 type Cast = { state: number, body: number, seen: number, number: number, slot: number, clock: number, phase?: number, at?: Vec }
 
-function castTime(cast: Cast, round: Round, buy: number, final: boolean) {
-  const { phase, clock, seen } = cast
+function even(ms: number) {
+  const lo = Math.floor(ms)
+  return ms - lo === 0.5 && lo % 2 === 0 ? lo : Math.round(ms)
+}
+
+function castTime(cast: Cast, round: Round, buy: number, final: boolean, diag: Record<string, number>) {
+  const { phase = 4, clock, seen } = cast
   const { live, post, start, end } = round
-  const offset = Math.round(clock * 1000)
-  let origin = phase === 2 ? start : phase === 3 ? buy : live
-  if (phase === 5 && post !== undefined && (live === undefined || live + offset < post - 50)) origin = post
-  if (origin === undefined || phase !== undefined && ![2, 3, 4, 5].includes(phase)) return
-  const t = origin + offset
-  if (phase === 3 && live !== undefined && t >= live) return
-  if (t >= start && t < end + Number(final) && t <= seen + 50) return t
-  return
+  const begin = phase === 2 ? start : phase === 3 ? buy : phase === 4 ? live : phase === 5 ? post : undefined
+  if (begin === undefined) return
+  const limit = phase === 2 ? buy : phase === 3 ? live : phase === 4 ? post : undefined
+  const candidates = new Set<number>()
+  for (const origin of phase === 5 ? [begin, live] : [begin]) {
+    if (origin === undefined) continue
+    const t = even(origin + clock * 1000)
+    if (t >= Math.max(start, begin) && t < end + Number(final) && t < (limit ?? Infinity) &&
+        (post === undefined || phase === 5 || t < post) && t <= seen + 50) candidates.add(t)
+  }
+  if (candidates.size > 1) diag.ambiguousCastClock++
+  return candidates.size === 1 ? candidates.values().next().value : undefined
 }
 
 export class RoundObservations {
@@ -98,10 +107,21 @@ export class RoundObservations {
         diag: Record<string, number>, notes: string[]): Round[] {
     this.commit()
     for (const row of this.resultFields.values()) if (timestamp(row.RoundNumber)) this.results.set(row.RoundNumber, row)
-    const starts = this.timeline.sort((a, b) => a.t - b.t).filter((entry, i, list) => {
-      if (!i || entry.t !== list[i - 1].t) return true
-      diag.duplicateBoundaries++
-      return false
+    const byStart = new Map<number, Set<number | undefined>>(), occurrences = new Map<number, number>()
+    for (const { t, number } of this.timeline.sort((a, b) => a.t - b.t)) {
+      const ids = byStart.get(t) ?? new Set()
+      if (ids.has(number)) { diag.duplicateBoundaries++; continue }
+      ids.add(number)
+      byStart.set(t, ids)
+      if (number !== undefined) occurrences.set(number, (occurrences.get(number) ?? 0) + 1)
+    }
+    const starts: typeof this.timeline = Array.from(byStart, ([t, ids]) => {
+      const [number] = ids
+      if (ids.size !== 1 || number !== undefined && occurrences.get(number)! > 1) {
+        diag.ambiguousRounds++
+        return { t }
+      }
+      return { t, number }
     })
     this.phases.sort((a, b) => a[0] - b[0])
     if (!starts.length) {
@@ -144,7 +164,7 @@ export class RoundObservations {
     })
     for (const cast of this.casts.values()) {
       const epoch = segments.get(cast.number), p = resolve(undefined, cast.state)
-      const t = epoch && castTime(cast, epoch.round, epoch.buy, epoch.round === rounds.at(-1))
+      const t = epoch && castTime(cast, epoch.round, epoch.buy, epoch.round === rounds.at(-1), diag)
       if (p && t !== undefined && owner(cast.body, cast.seen) === p) events.push({ t, p, kind: 'ability', slot: cast.slot, at: cast.at })
       else diag.unplacedCast++
     }

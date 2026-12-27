@@ -43,7 +43,7 @@ export class Projection {
   private increases = new Map<number, Map<number, number>>()
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
-    legacyDeathLayout: 0, ambiguousShotOrigin: 0,
+    legacyDeathLayout: 0, ambiguousShotOrigin: 0, ambiguousRounds: 0, ambiguousCastClock: 0,
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
     ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,
@@ -132,9 +132,9 @@ export class Projection {
   private server(t: number, r: Row) {
     const group = str(r.event_group) ?? str(r.group) ?? ''
     if (group === 'roundStarted') this.rounds.timeline.push({ t, number: time(r.word0) ? r.word0 : undefined })
+    else if (group === 'characterUltimateUsed') this.diagnostics.ultimateMarkers++
     else if (Object.hasOwn(groups, group)) {
       if (group === 'spikePlanted') this.spike.planted(t)
-      if (group === 'characterUltimateUsed') this.diagnostics.ultimateMarkers++
       const invalid = group === 'characterDeath' && !this.deathLayout(t, r)
       if (invalid) this.diagnostics.unverifiedEventLayout++
       this.references.push({ event: { t, kind: groups[group] }, pawn: !invalid && group.startsWith('character') ? num(r.word0) : undefined,
@@ -356,8 +356,6 @@ export class Projection {
     }
     const rounds = this.rounds.build(duration, events, resolve, owner, this.diagnostics, this.notes)
     for (const { event, pawn, state, target, caster, credit, source } of this.references) {
-      const owner = pawn && this.spawn.get(pawn)
-      if (event.kind === 'ultimate' && owner && this.ultimate.has(owner) && state === undefined) continue
       const p = resolve(pawn, state), victim = resolve(target)
       if (event.kind === 'damage' && !victim) continue
       if (source) {

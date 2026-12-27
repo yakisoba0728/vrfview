@@ -68,7 +68,7 @@ export function details(p: Provenance, simultaneous = 0) {
 }
 
 const diagnostics: Record<string, MessageKey> = {
-  multipleMaps: 'multipleMaps',
+  multipleMaps: 'multipleMaps', ambiguousRounds: 'ambiguousRounds', ambiguousCastClock: 'ambiguousCastClock',
   legacyDeathLayout: 'legacyDeathLayout', ambiguousShotOrigin: 'ambiguousShotOrigin', unverifiedContacts: 'unverifiedContacts',
   invalidTime: 'invalidTime', invalidPhaseOrder: 'invalidPhaseOrder', duplicateBoundaries: 'duplicateBoundaries',
   nonFinite: 'invalidNumbers', duplicateTimes: 'duplicateTimes', parked: 'parking', unknownPawn: 'unattributed',

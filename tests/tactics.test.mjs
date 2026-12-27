@@ -27,6 +27,12 @@ function replay(events, extra) {
 const at = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 const tags = (m, e, i = 0) => m.analysis[i].kills.get(e) ?? {}
 
+test('contact timestamps obey the same endpoint rule as their owning round', () => {
+  const withContact = r => ({ ...r, tactics: { firstHit: { t: r.end, p: 1, target: 6 } } })
+  assert.throws(() => replay([], { rounds: [withContact(rounds[0]), rounds[1]] }), /first contact/)
+  assert.doesNotThrow(() => replay([], { rounds: [rounds[0], withContact(rounds[1])] }))
+})
+
 test('map landmarks and fit exclude swaps, gaps and post-death outliers outside the current interval', () => {
   const setup = [{ number: 1, start: 0, end: 500, attack: 'Red' }, { number: 2, start: 500, end: 1700, attack: 'Blue' },
     { number: 3, start: 2200, end: 3000, attack: 'Blue' }]

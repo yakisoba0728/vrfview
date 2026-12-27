@@ -965,3 +965,49 @@ test('a menu and repeated map root permit automatic alignment while two played m
   assert.deepEqual(doc.map, { name: 'Unknown map' })
   assert.equal(doc.provenance.diagnostics.multipleMaps, 2)
 })
+
+test('duplicate boundaries collapse and conflicting or repeated source numbers cannot seed round joins', async () => {
+  const inputs = [[100, 0], [100, 0], [500, 3], [1000, 2], [1000, 4], [1500, 3]]
+  const events = table('events', inputs.map(([time1, word0]) => ({ group: 'roundStarted', time1, word0 })))
+  const fields = table('fields', [
+    ...[0, 2, 3, 4].flatMap(n => rpc(2000, 88, 'RoundResults[' + n + ']', { RoundNumber: n, WinningTeam: 'Red' })),
+    ...rpc(2100, 88, 'MulticastSetPhase', { NewPhase: 4 }),
+    ...rpc(2200, 10, 'AbilityCastsThisRound[0]', { Player: 'local-test', Round: 3, RoundPhase: 4, CastTime: 0.1, Slot: 4 }),
+  ])
+  const data = await loadFiles([manifest(), events, fields, table('movement', [move(10, 200), move(20, 300)])])
+  assert.deepEqual(data.rounds.map(r => [r.start, r.sourceNumber, r.winner]),
+    [[100, 0, 'Red'], [500, undefined, undefined], [1000, undefined, undefined], [1500, undefined, undefined]])
+  const { duplicateBoundaries, ambiguousRounds, unplacedCast } = data.provenance.diagnostics
+  assert.deepEqual([duplicateBoundaries, ambiguousRounds, unplacedCast], [1, 3, 1])
+  const unsegmented = await loadFiles([manifest(), table('movement', [move(10, 1500)]),
+    table('events', [{ time1: 300, group: 'spikePlanted' }])])
+  assert.equal(unsegmented.rounds[0].start, 0)
+  assert.equal(new Replay(unsegmented).frame(500).spike.status, 'planted')
+})
+
+test('repeated raw ultimate markers are diagnostic-only regardless of later state activity', async () => {
+  const events = table('events', [100, 110].map(time1 => ({ group: 'characterUltimateUsed', time1, word0: 10 }))
+    .concat([{ time1: 0, group: 'roundStarted', word0: 0 }, { time1: 300, group: 'roundStarted', word0: 1 }]))
+  for (const states of [[], [false], [true, false]]) {
+    const data = await loadFiles([manifest(), events, table('movement', [move(10)]),
+      table('fields', states.map(v => field(500, 1, 'bUltimateActive', v)))])
+    assert.deepEqual(data.events.map(e => [e.t, e.kind, e.end]), states[0] ? [[500, 'ultimate', 500]] : [])
+    assert.equal(data.provenance.diagnostics.ultimateMarkers, 2)
+  }
+})
+
+test('clock projection requires a unique in-phase origin and rounds the absolute tick to even', async () => {
+  const clocks = [[2, 0.199], [2, 0.2], [2, 0.201], [3, 0.799], [3, 0.8], [3, 0.801], [4, 0.0625],
+    [4, 3.999], [4, 4], [4, 4.001], [5, 3.98], [5, 4], [5, 8], [5, 8.001]]
+  const project = async (live, rows) => {
+    const fields = [[0, 2], [200, 3], [live, 4], [5000, 5]].flatMap(([t, NewPhase]) =>
+      rpc(t, 88, 'MulticastSetPhase', { NewPhase }))
+    rows.forEach(([RoundPhase, CastTime], i) => fields.push(...rpc(9000, 10, 'AbilityCastsThisRound[' + i + ']',
+      { Player: 'local-test', Round: 0, Slot: 5, RoundPhase, CastTime })))
+    const doc = await loadFiles([manifest(), table('events', [{ time1: 200, group: 'roundStarted', word0: 0 }]),
+      table('movement', [move(10)]), table('fields', fields)])
+    return [doc.events.map(e => e.t), doc.provenance.diagnostics.ambiguousCastClock]
+  }
+  assert.deepEqual(await project(1000, clocks), [[199, 999, 1062, 4999, 8980, 9000], 1])
+  assert.deepEqual(await project(1001, [[4, 0.0625]]), [[1064], 0])
+})

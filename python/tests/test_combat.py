@@ -48,7 +48,12 @@ class CombatTests(unittest.TestCase):
         ]
         rounds = [{"sourceNumber": i, "start": i * 1000, "end": (i + 1) * 1000} for i in range(2)]
         diag = Counter()
-        attach_engagements(reports, rounds, [], {10: 1, 12: 2}, diag)
+        reports[0]["deaths"].append(
+            {"t": 1000, "killer": 10, "victim": 12, "tradeMs": 30, "assists": [], "postPlant": True}
+        )
+        death = {"t": 1000, "kind": "kill", "target": 2}
+        attach_engagements(reports, rounds, [death], {10: 1, 12: 2}, diag)
+        self.assertEqual(death, {"t": 1000, "kind": "kill", "target": 2})
         self.assertEqual(rounds[0]["tactics"], {"clutches": []})
         self.assertEqual(
             rounds[1]["tactics"], {"clutches": [], "firstKill": {"t": 2000, "p": 1, "target": 2}}

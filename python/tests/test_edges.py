@@ -13,6 +13,7 @@ from vrfview_bridge.firearms import firearm_states
 from vrfview_bridge.inventory import Inventory
 from vrfview_bridge.lifetimes import ActorClasses, path_at
 from vrfview_bridge.observations import weapon
+from vrfview_bridge.rounds import Cast
 from vrfview_bridge.source import Export, public
 from vrfview_bridge.vitals import armor_changes
 
@@ -76,6 +77,35 @@ class ProjectionTests(unittest.TestCase):
             self.assertEqual(
                 doc["provenance"]["diagnostics"].get("unverifiedEventLayout", 0), int(bool(changed))
             )
+
+    def test_cast_clocks_stay_inside_their_phase_and_round_absolute_milliseconds_to_even(self):
+        diag = Counter()
+
+        def project(phase, clock, live=1000, seen=9000):
+            return Cast(1, 0, 4, clock, phase, None, seen).time((0, 9001, 200, live, 5000), diag)
+
+        self.assertEqual([project(2, v) for v in (0.199, 0.2, 0.201, 0.5)], [199, None, None, None])
+        self.assertEqual([project(3, v) for v in (0.799, 0.8, 0.801)], [999, None, None])
+        self.assertEqual([project(4, v) for v in (3.999, 4, 4.001)], [4999, None, None])
+        self.assertEqual([project(5, v) for v in (3.98, 4, 8, 8.001)], [8980, None, 9000, None])
+        self.assertEqual([project(4, 0.0625, t) for t in (1000, 1001)], [1062, 1064])
+        self.assertEqual([project(4, 0.1, seen=t) for t in (1049, 1050)], [None, 1100])
+        self.assertEqual(diag["ambiguousCastClock"], 1)
+
+    def test_conflicting_rounds_withhold_identity_and_a_missing_round_log_preserves_early_events(self):
+        starts = [(100, 0), (100, 0), (500, 3), (1000, 2), (1000, 4), (1500, 3)]
+        self.table("events", [{"group": "roundStarted", "time1": t, "word0": n} for t, n in starts])
+        doc = pack(self.root)
+        self.assertEqual(
+            [(r["start"], r.get("sourceNumber")) for r in doc["rounds"]],
+            [(100, 0), (500, None), (1000, None), (1500, None)],
+        )
+        diag = doc["provenance"]["diagnostics"]
+        self.assertEqual((diag["duplicateBoundaries"], diag["ambiguousRounds"]), (1, 3))
+        self.table("events", [{"group": "spikePlanted", "time1": 2}])
+        doc = pack(self.root)
+        self.assertEqual(doc["rounds"][0]["start"], 0)
+        self.assertIn(2, [e["t"] for e in doc["events"] if e["kind"] == "plant"])
 
     def test_no_cross_round_damage_and_no_phantom_rounds(self):
         self.table(

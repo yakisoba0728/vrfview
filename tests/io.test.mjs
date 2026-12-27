@@ -308,7 +308,7 @@ test('interleaved pawn lifetimes retain distinct observed timestamps', async () 
   assert.deepEqual(doc.tracks[0].samples.filter((_, i) => i % 6 === 0), [0, 100, 200, 300])
 })
 
-test('a player with observed ultimate states does not suppress other players’ server markers', async () => {
+test('an unconfirmed server marker from another player remains a diagnostic', async () => {
   const manifest = file('manifest.json', [{ players: [
     { actor_net_guid: 7, character_net_guid: 1 }, { actor_net_guid: 8, character_net_guid: 2 },
   ] }])
@@ -318,7 +318,9 @@ test('a player with observed ultimate states does not suppress other players’ 
     { type: 'export_group_received', time_ms: 0, actor_net_guid: 7, payload: { UltimateActive: true } },
     { type: 'server_timeline_event', time_ms: 50, event_group: 'characterUltimateUsed', word0: 2 },
   ])
-  assert.deepEqual((await loadFiles([events, movement, manifest])).events.map(e => e.p), [1, 2])
+  const doc = await loadFiles([events, movement, manifest])
+  assert.deepEqual(doc.events.map(e => e.p), [1])
+  assert.equal(doc.provenance.diagnostics.ultimateMarkers, 1)
 })
 
 test('partial projections keep lethal hit and plant evidence within played segments', async () => {

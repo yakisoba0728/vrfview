@@ -184,7 +184,8 @@ export function validate(value: unknown): Bundle {
     if (r.tactics !== undefined) {
       check(record(r.tactics), 'round tactics')
       for (const e of [r.tactics.firstHit, r.tactics.firstKill]) {
-        check(e === undefined || record(e) && timestamp(e.t) && e.t >= r.start && e.t <= r.end &&
+        check(e === undefined || record(e) && timestamp(e.t) && e.t >= r.start &&
+          (e.t < r.end || i === value.rounds.length - 1 && e.t === r.end) &&
           id(e.p) && id(e.target) && e.p !== e.target, 'first contact')
       }
       const windows = r.tactics.clutches

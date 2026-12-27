@@ -76,7 +76,7 @@ export function placed(path: string) {
 }
 
 export const groups: Record<string, Kind> = {
-  characterDeath: 'kill', characterUltimateUsed: 'ultimate', spikePlanted: 'plant',
+  characterDeath: 'kill', spikePlanted: 'plant',
   spikeDefused: 'defuse', spikeExploded: 'explode', switchTeams: 'switch',
 }
 
