@@ -258,9 +258,9 @@ export class Projection {
     states.sort((a, b) => a.t - b.t)
     const events = this.actors.effects(resolve, players)
     const declared = time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0
-    // A trailing packet can close an actor one millisecond past the recording.
+    // Ignore a trailing actor close, then extend the last round for published observations.
     const duration = declared && this.end === declared + 1 && (states.at(-1)?.t ?? 0) <= declared &&
-      tracks.every(tr => tr.samples.at(-STRIDE)! <= declared) && this.references.every(r => r.event.t <= declared)
+      tracks.every(tr => tr.samples.at(-STRIDE)! <= declared)
       ? declared : Math.max(this.end, declared)
     const owner = (id: number, t: number) => {
       const p = resolve(id)
@@ -290,6 +290,8 @@ export class Projection {
     }
     this.spike.append(events, rounds, resolve, players, this.diagnostics)
     events.sort((a, b) => a.t - b.t)
+    const last = rounds.at(-1)!
+    last.end = Math.max(last.end, events.at(-1)?.t ?? 0)
     this.enrichKills(events, rounds, resolve)
     const counts: Record<string, number> = { players: players.length, rounds: rounds.length,
       movement: tracks.reduce((n, tr) => n + tr.samples.length / STRIDE, 0),

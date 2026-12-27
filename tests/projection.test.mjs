@@ -274,3 +274,10 @@ test('same-tick corrections are resolved before deciding whether a jump needs tw
   assert.equal(replay.pose(1, 42).x, 12)
   assert.equal(replay.pose(1, 43).x, 890)
 })
+
+test('a final observed fuse tick can extend the last round by one millisecond', async () => {
+  const replay = await loadFiles([manifest(), table('movement', [move(10)]),
+    table('actors', [actor(8, '/Game/TimedBomb_C')]), table('fields', [field(9001, 8, 'TimeRemainingToExplode', 7)])])
+  assert.equal(replay.events.at(-1).kind, 'fuse')
+  assert.equal(replay.rounds.at(-1).end, 9001)
+})
