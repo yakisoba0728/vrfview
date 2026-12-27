@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { gzipSync } from 'node:zlib'
+import { loadFiles } from '../dist/importers.js'
+import { Replay } from '../dist/playback.js'
+
+function table(name, rows, compressed = false) {
+  const header = { type: 'schema', format: 'vrfkit.parquet-jsonl', version: 1, rows: rows.length, table: name }
+  const data = [header, ...rows.map(values => ({ type: 'row', values }))].map(v => JSON.stringify(v)).join('\n')
+  return new File([compressed ? gzipSync(data) : data], 'input.jsonl' + (compressed ? '.gz' : ''))
+}
+const actor = (actor_net_guid, class_path, time_ms = 0, x = 100, y = 200) =>
+  ({ actor_net_guid, time_ms, event: 'open', class_path, spawn_x: x, spawn_y: y, spawn_z: 5 })
+const close = (actor_net_guid, time_ms) => ({ actor_net_guid, time_ms, event: 'close' })
+const move = (character_net_guid, time_ms = 0, pos_x = 0) =>
+  ({ character_net_guid, time_ms, pos_x, pos_y: 200, pos_z: 5, yaw: 135, pitch: 0 })
+const field = (time_ms, actor_net_guid, field_name, value, extra) => {
+  const key = typeof value === 'string' ? 'value_str' : typeof value === 'boolean' ? 'value_bool' : 'value_i64'
+  return { time_ms, actor_net_guid, field_name, [key]: value, ...extra }
+}
+const rpc = (time, actor, name, payload, packet_id = time) => Object.entries(payload)
+  .map(([key, v]) => field(time, actor, name + '.' + key, v, { packet_id }))
+const manifest = (extra = {}) => new File([JSON.stringify({
+  duration_ms: 9000, players: [{ actor_net_guid: 1, character_net_guid: 10, subject: 'local-test' },
+    { actor_net_guid: 2, character_net_guid: 20 }], ...extra,
+})], 'manifest.json')
+const player = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
+
+test('compressed arbitrary JSONL names resolve typed components, repeated calls, firing tags and slots in either order', async () => {
+  const tags = ['FiringPlayerState', 'FiringState', 'AttackVector.1', 'AmmoRemaining']
+  const metadata = manifest({ net_field_export_groups: [{ path: 'NetworkGameplayTagNodeIndex',
+    fields: tags.map((key, handle) => ({ name: 'FiringState.' + key, handle })) }] })
+  const actors = table('actors', [actor(10, '/Characters/Wushu/Wushu_PC'), actor(20, '/Characters/Hunter/Hunter_PC'),
+    actor(30, '/Equippables/Guns/Rifles/AK/Weapon'), actor(31, '/Characters/Wushu/Ability_Q/Ability_Wushu_Q'),
+    actor(32, '/Equippables/Armor/HeavyArmorItem')])
+  const registry = table('net_guids', [[101, 'HealthDamageSection', 20], [102, 'AttachedDamageSection', 32],
+    [103, 'MagazineAmmo', 30], [104, 'ReserveAmmo', 30], [105, 'EquippableStateMachine', 30],
+    [106, 'ReloadState', 30], [110, 'FiringState', 30]].map(([net_guid, path, outer_net_guid]) => ({ net_guid, path, outer_net_guid })))
+  const movement = table('movement', [move(10), move(20), move(10, 790), move(20, 790)])
+  const events = table('events', [{ time1: 0, group: 'roundStarted', word0: 1 },
+    { time1: 600, group: 'characterDeath', word0: 10, word1: 20 }])
+  const slot = (handle, compatible_checksum, content) => [
+    field(1, 10, 'ItemSlots', handle + 200, { group_path: '/Script/ShooterGame.AresInventory', handle, compatible_checksum }),
+    field(2, 10, 'Contents', content, { group_path: '/Script/ShooterGame.ItemSlot', object_net_guid: handle + 200,
+      handle: 0, compatible_checksum: 914122246 }),
+  ]
+  const hit = (health, lethal) => rpc(600, 20, 'MulticastNotifyDamage_Point', {
+    DamagerPlayerState: 1, EquippableUsed: 30, DamageDealt: 50, DamageTaken: 40, bDamageKilledTarget: lethal,
+    bIsWallPenetration: false, DamagedBone: 'Head', 'LifeChangeEvents[0].ChangedComponent': 101, 'LifeChangeEvents[0].LifeResult': health,
+  })
+  const fields = table('fields', [
+    ...slot(2, 3092365079, 30), ...slot(3, 15587442, 0), ...slot(13, 1867528214, 32), ...slot(6, 926099520, 31),
+    field(4, 30, 'Owner', 10), field(10, 10, 'NewCurrentEquippable', 30),
+    field(11, 30, 'AuthResourceAmount', 17, { object_net_guid: 103, compatible_checksum: 4065072363 }),
+    field(12, 30, 'AuthResourceAmount', 75, { object_net_guid: 104, compatible_checksum: 4065072363 }),
+    field(14, 30, 'CurrentState', 106, { object_net_guid: 105, compatible_checksum: 4056670932 }),
+    ...rpc(20, 10, 'MulticastSectionLifeChange', { 'LifeChangeEvents[0].ChangedComponent': 102, 'LifeChangeEvents[0].LifeResult': 42 }),
+    field(50, 1, 'Money', 300), field(51, 1, 'Money', 5000, { compatible_checksum: 1 }),
+    field(60, 2, 'SpawnedCharacter', 10, { compatible_checksum: 1 }), field(60, 3, 'SpawnedCharacter', 10),
+    ...rpc(100, 50, 'MulticastSetPhase', { NewPhase: 4 }),
+    field(200, 10, 'CurrentEquippable', 31),
+    ...rpc(500, 30, 'ReplayPlayContinuousEffectAtLocation', { 248: '(1,2,3)',
+      ObjectValues: JSON.stringify([{ tag: 0, value: 1 }, { tag: 1, value: 110 }]),
+      VectorValues: JSON.stringify([{ tag: 2, value: [1, 0, 0] }]), FloatValues: JSON.stringify([{ tag: 3, value: 16 }]) }),
+    ...hit(40, false), ...hit(0, true),
+    field(660, 10, 'NewCurrentEquippable', 31),
+    ...rpc(680, 10, 'AbilityCastsThisRound[0]', { Player_1: 'local-test', Slot: 4, Round: 1, RoundPhase: 4, CastTime: 0.55 }),
+  ], true)
+  const files = [fields, registry, movement, events, metadata, actors]
+  const doc = await loadFiles(files)
+  assert.deepEqual(doc, await loadFiles(files.reverse()))
+  assert.doesNotMatch(JSON.stringify(doc), /local-test|FiringState|Equippables/)
+  assert.equal(doc.provenance.diagnostics.unverifiedFieldLayout, 2)
+  assert.deepEqual(doc.rounds[0].loadouts, [{ p: 1, primary: 'Vandal', sidearm: null, armorType: 'Heavy' }])
+  const replay = new Replay(doc), live = player(replay, 200)
+  assert.deepEqual([live.credits, live.weapon, live.armor, live.magazineAmmo, live.reserveAmmo, live.reloading],
+    [300, 'Vandal', 42, 17, 75, true])
+  assert.equal(player(replay, 660).equippedSlot, 4)
+  assert.equal(player(replay, 660).magazineAmmo, undefined)
+  assert.equal(player(replay, 600, 2).hp, 0)
+  assert.equal(player(replay, 599, 2).hp, undefined)
+  assert.deepEqual(doc.events.filter(e => e.kind === 'damage').map(e => e.taken), [40, 40])
+  assert.deepEqual(doc.events.find(e => e.kind === 'shot').vector, [1, 0, 0])
+  assert.equal(doc.events.find(e => e.kind === 'ability').t, 650)
+  const kill = replay.killList[0]
+  assert.deepEqual([kill.p, kill.target, kill.weapon, kill.head, kill.wallbang], [1, 2, 'Vandal', true, false])
+  const partial = await loadFiles([actors, fields, movement, events, metadata])
+  assert.equal(partial.provenance.layers.hp, 'unavailable')
+  assert.equal(partial.provenance.layers.magazineAmmo, 'unavailable')
+})
+
+test('carrier lifetimes, Wingman, interruptions, section progress and the observed site survive fields-first input', async () => {
+  const actors = table('actors', [actor(10, '/Characters/AggroBot/AggroBot_PC'), actor(20, '/Characters/Wushu/Wushu_PC'),
+    actor(5, '/Equippables/Bomb/BombEquippable'), actor(6, '/GroundPickup', 10),
+    actor(7, '/Characters/AggroBot/Pawn_Aggrobot_SeekerNade', 100), close(5, 500), close(7, 510), actor(8, '/TimedBomb', 500)])
+  const movement = table('movement', [move(10), move(20), move(7, 100, 40), move(7, 230, 80), move(7, 430, 100)])
+  const events = table('events', [{ time1: 500, group: 'spikePlanted' }, { time1: 5000, group: 'spikeDefused' }])
+  const fields = table('fields', [field(1, 5, 'Owner', 10), field(10, 5, 'Owner', 6), field(100, 7, 'Instigator', 10),
+    field(200, 5, 'Owner', 7), ...rpc(270, 5, 'BombPlantStartRPC', { Planter: 7 }), field(280, 5, 'BombPlantCancelRPC', 0),
+    ...rpc(290, 5, 'BombPlantStartRPC', { Planter: 7 }), ...rpc(500, 5, 'BombPlantedRPC', { BombPlanter: 7, PlantLocation: '(10,20,40)' }),
+    field(510, 8, 'PlantedAtSite', 1), field(520, 8, 'TimeRemainingToExplode', 45),
+    field(600, 8, 'CurrentDefuser', 20), field(4100, 8, 'CurrentDefuseSection', 1), field(4150, 8, 'CurrentDefuser', 0),
+    field(4250, 8, 'CurrentDefuser', 20), ...rpc(5000, 8, 'BombDefusedRPC', { DefusingCharacter: 20 })])
+  const doc = await loadFiles([fields, actors, movement, events, manifest()])
+  const replay = new Replay(doc)
+  assert.equal(doc.players.length, 2)
+  assert.equal(doc.events.find(e => e.summon).end, 510)
+  assert.equal(doc.events.find(e => e.kind === 'planting').outcome, 'cancelled')
+  assert.equal(replay.frame(5000).spike.defuser, 2)
+  assert.equal(replay.frame(4150).spike.status, 'planted')
+  assert.equal(replay.frame(4150).spike.section, 1)
+  assert.equal(replay.frame(500).spike.site, 'B')
+  assert.equal(replay.frame(500).spike.planterProxy, 'Wingman')
+  assert.equal(replay.frame(240).spike.carrier, 1)
+  assert.equal(player(replay, 240).carrier, false)
+  assert.equal(replay.frame(240).spike.at[0], 80)
+  assert.equal(replay.frame(15).spike.status, 'dropped')
+  assert.equal(player(replay, 2).carrier, true)
+})
+
+test('valplay tracks shifting cast entries, equal casts, a controlled form and a later weapon class', async () => {
+  const spawn = (actor_net_guid, replication_class_path, time_ms = 0) =>
+    ({ type: 'actor_spawned', time_ms, actor_net_guid, replication_class_path })
+  const fields = (time_ms, actor_net_guid, payload) => ({ type: 'export_group_received', time_ms, actor_net_guid, payload })
+  const call = (time_ms, actor_net_guid, function_name, payload) => ({ type: 'rpc_received', time_ms, actor_net_guid, function_name, payload })
+  const cast = { Player_6: 'local-test', Round_4: 9, RoundPhase_3: 4, Slot_2: 5, CastTime_0: 0.3, CastLocation_12: [22, 54, -1] }
+  const ndjson = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\n')], name + '.ndjson')
+  const events = ndjson('events', [
+    spawn(10, '/Characters/Rift/Rift_PC'), spawn(20, '/Characters/Wushu/Wushu_PC'),
+    spawn(30, '/Characters/Rift/Rift_TargetingForm_PC'),
+    { type: 'server_timeline_event', event_group: 'roundStarted', word0: 9, time_ms: 0 },
+    fields(0, 30, { Instigator: 10 }), call(100, 60, 'MulticastSetPhase', { NewPhase: 4 }),
+    fields(400, 30, { AbilityCastsThisRound: [{ Index: 0, ...cast }] }),
+    fields(410, 30, { AbilityCastsThisRound: [{ Index: 1, ...cast }] }),
+    fields(420, 30, { AbilityCastsThisRound: [{ Index: 0, ...cast }, { Index: 1, ...cast }] }),
+    fields(510, 30, { AbilityCastsThisRound: [{ Index: 1, CastTime_0: 0.4, Slot_2: 3 }] }),
+    fields(520, 30, { AbilityCastsThisRound: [] }),
+    fields(530, 30, { AbilityCastsThisRound: [{ Index: 1, CastTime_0: 0.42 }] }),
+    fields(540, 20, { AbilityCastsThisRound: [{ Index: 0, ...cast }] }),
+    fields(550, 10, { NewCurrentEquippable: 42 }),
+    call(551, 20, 'MulticastNotifyDamage_Point', { EquippableUsed: { NetGuid: 42 }, DamageDealt: 26, DamagerPlayerState: 1 }),
+    spawn(42, '/Equippables/Guns/Rifles/AK/Weapon', 552),
+  ])
+  const movement = ndjson('movement', [move(10), move(20), move(30), move(10, 800)])
+  const doc = await loadFiles([movement, manifest(), events])
+  assert.equal(doc.players.length, 2)
+  assert.deepEqual(doc.events.filter(e => e.kind === 'ability').map(e => [e.p, e.t, e.slot]),
+    [[1, 400, 5], [1, 400, 5], [1, 500, 3]])
+  assert.equal(doc.provenance.diagnostics.unplacedCast, 1)
+  assert.equal(doc.events.at(-1).weapon, 'Vandal')
+  assert.equal(player(new Replay(doc), 550).weapon, 'Vandal')
+  await assert.rejects(loadFiles([events, movement, movement]), error => error.notice.key === 'filesError')
+})
+
+test('screen activation windows, independently broken sections and paired tripwires respect observed lifetimes', async () => {
+  const actors = table('actors', [actor(10, '/Characters/Pandemic/Pandemic_PC'), actor(20, '/Characters/Gumshoe/Gumshoe_PC'),
+    actor(30, '/Characters/Pandemic/GameObject_Pandemic_E_SmokeScreenManager'),
+    actor(40, '/Characters/Gumshoe/GameObject_Gumshoe_E_TripWire', 10),
+    actor(41, '/Characters/Gumshoe/GameObject_Gumshoe_E_TripWire_SecondWire', 10, 300),
+    actor(50, '/Characters/Thorne/GameObject_Thorne_E_Wall_Fortifying', 10),
+    { ...actor(51, '/Characters/Thorne/GameObject_Thorne_E_Wall_Segment_Fortifying', 11), spawn_yaw: 0 },
+    actor(60, '/Characters/Pandemic/GameObject_Pandemic_4_SmokeZone', 12),
+    close(41, 90), close(40, 100), close(51, 120), close(50, 200), close(30, 270), close(60, 300)])
+  const fields = table('fields', [
+    field(0, 30, 'Instigator', 10),
+    ...rpc(1, 30, 'MulticastAddSmokeScreenPoint', { Translation: '(25,55,0)' }),
+    ...rpc(4, 30, 'MulticastAddSmokeScreenPoint', { Translation: '(50,100,0)' }),
+    ...[40, 41].flatMap(id => [field(10, id, 'Owner', 90), field(10, id, 'Instigator', 20)]),
+    field(11, 51, 'Owner', 50), field(12, 60, 'Instigator', 10),
+    field(20, 30, 'WallActivated', true), field(50, 30, 'WallActivated', false),
+    field(80, 60, 'ReplicatedMovement', JSON.stringify({ location: { x: 150, y: 200, z: 5 } })),
+    field(85, 60, 'ReplicatedMovement', 'unavailable'),
+    field(120, 30, 'WallActivated', true), field(145, 30, 'MulticastBeginDissipate', 0),
+    field(200, 30, 'WallActivated', false), field(220, 60, 'MulticastBeginDissipate', 0),
+  ])
+  const doc = await loadFiles([fields, actors, table('movement', [move(10), move(20)]), manifest()])
+  const screens = doc.events.filter(e => e.kind === 'wall' && e.slot === 5)
+  assert.deepEqual(screens.map(e => [e.t, e.end, e.fadeAt, e.p]), [[20, 50, undefined, 1], [120, 200, 145, 1]])
+  assert.deepEqual(screens[0].times, [1, 4])
+  const wire = doc.events.find(e => e.kind === 'trap')
+  assert.deepEqual([wire.p, wire.end, wire.points], [2, 90, [[100, 200], [300, 200]]])
+  assert.deepEqual(doc.events.find(e => e.segments).segments, [{ t: 11, end: 120, points: [[100, 330], [100, 70]] }])
+  const smoke = doc.events.find(e => e.kind === 'smoke')
+  assert.deepEqual([smoke.p, smoke.motion, smoke.fadeAt, smoke.end, smoke.referenceRadius], [1, [80, 150, 200, 5], 220, 300, 450])
+})
+
+test('slot transfer follows same-tick shield state, regeneration and the observed defuse state', async () => {
+  const actors = table('actors', [actor(10, '/Characters/Wushu/Wushu_PC'), actor(20, '/Characters/Gumshoe/Gumshoe_PC'),
+    actor(30, '/Equippables/Armor/PlasmaArmorItem'), actor(40, '/TimedBomb', 50)])
+  const registry = table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }])
+  const life = (t, data) => rpc(t, 30, 'MulticastNotifySetLife', data).map(r => ({ ...r, object_net_guid: 300 }))
+  const fields = table('fields', [
+    field(0, 10, 'ItemSlots', 130, { handle: 13, group_path: '/Script/ShooterGame.AresInventory', compatible_checksum: 1867528214 }),
+    field(1, 30, 'CurrentRegenPool', 45),
+    ...life(2, { NewLife: 23, bNewAlive: true }),
+    field(2, 10, 'Contents', 30, { handle: 0, group_path: '/Script/ShooterGame.ItemSlot', object_net_guid: 130, compatible_checksum: 914122246 }),
+    field(5, 30, 'CurrentRegenPool', 42), ...life(5, { NewLife: 25, bNewAlive: true }),
+    ...life(8, { NewLife: 0, bNewAlive: true }), ...life(8, { bNewAlive: true }),
+    field(150, 40, 'BombDefuseState', 1), field(150, 40, 'CurrentDefuser', 20),
+    field(200, 40, 'CurrentDefuser', 0), field(220, 40, 'BombDefuseState', 0),
+    field(350, 40, 'CurrentDefuser', 10), field(350, 40, 'BombDefuseState', 1),
+    field(410, 40, 'BombDefuseState', 2),
+  ])
+  const replay = new Replay(await loadFiles([fields, actors, registry, table('movement', [move(10), move(20)]), manifest()]))
+  assert.deepEqual([2, 5, 8, 4].map(t => [player(replay, t).armor, player(replay, t).regenPool]), [[23, 45], [25, 42], [0, 42], [23, 45]])
+  assert.deepEqual(replay.data.events.filter(e => e.kind === 'defusing').map(e => [e.p, e.t, e.end, e.outcome]),
+    [[2, 150, 220, 'cancelled'], [1, 350, 410, 'completed']])
+})
+
+test('interleaved bodies use explicit cuts and preserve both sides of a teleport', async () => {
+  const meta = manifest({ players: [{ actor_net_guid: 1, character_net_guids: [10, 11] }] })
+  const tracks = table('movement', [move(10), move(10, 25, 10), move(10, 40, 2010), move(10, 65, 2011),
+    move(11, 120, 2400), move(11, 260, 2410), move(10, 340, 1800)])
+  const replay = new Replay(await loadFiles([tracks, meta]))
+  assert.deepEqual(replay.data.tracks[0].cuts, [120, 340])
+  assert.deepEqual([25, 39, 40, 119, 120, 300, 340].map(t => replay.pose(1, t)?.x), [10, 10, 2010, 2011, 2400, 2410, 1800])
+})

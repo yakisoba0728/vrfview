@@ -178,12 +178,20 @@ class ProjectionTests(unittest.TestCase):
     def test_old_roster_uses_all_nonconflicting_spawn_claims(self):
         fields = self.read("fields")
         claims = [
-            dict(fields[0], field_name="SpawnedCharacter", actor_net_guid=s, value_i64=v)
+            dict(
+                fields[0],
+                field_name="SpawnedCharacter",
+                compatible_checksum=1413303948,
+                actor_net_guid=s,
+                value_i64=v,
+            )
             for s, v in [(8, 10), (2, 77)]
         ]
-        self.table("fields", [*fields, *claims])
+        invalid = dict(claims[1], actor_net_guid=8, compatible_checksum=1)
+        self.table("fields", [*fields, *claims, invalid])
         doc = pack(self.root, hz=0)
         self.assertEqual(doc["provenance"]["diagnostics"]["ambiguousPawns"], 1)
+        self.assertEqual(doc["provenance"]["diagnostics"]["unverifiedFieldLayout"], 1)
         self.assertEqual(doc["tracks"][0]["samples"][::6], [800, 1901])
         self.assertNotIn("p", next(e for e in doc["events"] if e["kind"] == "kill"))
 
@@ -460,7 +468,13 @@ class ProjectionTests(unittest.TestCase):
         ]
         entries = [
             {"time_ms": t, "physical_row_ordinal": ordinal, "life": amount, "section_net_guid": 3}
-            for t, ordinal, amount in [(100, 5, 25), (200, 10, 19), (200, 12, None), (200, 13, 1), (300, 14, None)]
+            for t, ordinal, amount in [
+                (100, 5, 25),
+                (200, 10, 19),
+                (200, 12, None),
+                (200, 13, 1),
+                (300, 14, None),
+            ]
         ]
         diag = Counter()
         changes = list(armor_changes(entries, {10: 1}, diag, slots, direct))

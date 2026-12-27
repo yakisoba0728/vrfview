@@ -27,7 +27,7 @@ export async function parseBundle(blob: Blob): Promise<Bundle> {
   return validate(data)
 }
 
-async function readLines(file: File, receive: (row: Row, index: number) => void, progress: Progress) {
+async function readLines(file: File, receive: (row: Row, index: number) => void, progress: Progress, limit = Infinity) {
   const reader = (await stream(file)).pipeThrough(new TextDecoderStream()).getReader()
   let tail = '', n = 0
   function line(text: string) {
@@ -46,6 +46,7 @@ async function readLines(file: File, receive: (row: Row, index: number) => void,
       let start = 0, next
       while ((next = text.indexOf('\n', start)) !== -1) {
         line(text.slice(start, next))
+        if (n === limit) return n
         start = next + 1
       }
       tail = text.slice(start)
@@ -58,6 +59,17 @@ async function readLines(file: File, receive: (row: Row, index: number) => void,
   return n
 }
 
+const order = ['net_guids', 'actors', 'events', 'fields', 'movement']
+
+function header(row: Row) {
+  const table = str(row.table)?.replace(/\.parquet$/, '')
+  if (row.format !== 'vrfkit.parquet-jsonl' || row.type !== 'schema' || row.version !== 1 ||
+      !table || !order.includes(table) || row.rows !== undefined && !timestamp(row.rows)) {
+    throw new ViewerError('schemaError')
+  }
+  return table
+}
+
 export async function loadFiles(files: File[], progress: Progress = () => {}): Promise<Bundle> {
   if (!files.length) throw new ViewerError('filesError')
   const name = (f: File) => f.name.toLowerCase().replace(/\.gz$/, '')
@@ -66,33 +78,38 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
   const metadata: unknown = manifest ? await new Response(await stream(manifest)).json() : {}
   if (!record(metadata)) throw new ViewerError('manifestError')
   const valplay = files.some(f => name(f).endsWith('.ndjson'))
-  const tables = files.filter(f => f !== manifest)
-  if (tables.some(f => !name(f).endsWith(valplay ? '.ndjson' : '.jsonl'))) throw new ViewerError('filesError')
-  const projection = new Projection(metadata, valplay ? 'valplay' : 'jsonl')
+  // Read the registry and actor lifetimes before fields, then sample motion last.
+  const tables = new Map<string, File>()
   for (const file of files) {
     if (file === manifest) continue
-    const ndjson = name(file).endsWith('.ndjson')
-    if (ndjson && !['events.ndjson', 'movement.ndjson'].includes(name(file))) throw new ViewerError('ndjsonError')
-    let table = name(file).split('.')[0], expected: number | undefined
+    if (!name(file).endsWith(valplay ? '.ndjson' : '.jsonl')) throw new ViewerError('filesError')
+    let table = name(file).split('.')[0]
+    if (valplay) {
+      if (!['events.ndjson', 'movement.ndjson'].includes(name(file))) throw new ViewerError('ndjsonError')
+    } else await readLines(file, row => { table = header(row) }, progress, 1)
+    if (tables.has(table)) throw new ViewerError('filesError')
+    tables.set(table, file)
+  }
+  const projection = new Projection(metadata, valplay ? 'valplay' : 'jsonl')
+  let total = 0
+  for (const table of order) {
+    const file = tables.get(table)
+    if (!file) continue
+    let expected: unknown
     const count = await readLines(file, (r, i) => {
-      if (ndjson) return projection.receive(r, table)
+      if (valplay) return projection.receive(r, table)
       if (!i) {
-        if (r.format !== 'vrfkit.parquet-jsonl' || r.type !== 'schema' || r.version !== 1 || !str(r.table)) {
-          throw new ViewerError('schemaError')
-        }
-        table = String(r.table).replace(/\.parquet$/, '')
-        if (!['movement', 'events', 'actors', 'fields'].includes(table) ||
-            r.rows !== undefined && !timestamp(r.rows)) throw new ViewerError('schemaError')
+        if (header(r) !== table) throw new ViewerError('schemaError')
         expected = r.rows
         return
       }
       if (r.type !== 'row' || !record(r.values)) throw new ViewerError('rowError')
       projection.receive(r.values, table)
-    }, progress)
-    const observations = count - (ndjson ? 0 : 1)
+    }, n => progress(total + n - Number(!valplay)))
+    const observations = count - Number(!valplay)
     if (expected !== undefined && expected !== observations) throw new ViewerError('countError')
-    if (Object.hasOwn(projection.tables, table)) throw new ViewerError('filesError')
     projection.tables[table] = observations
+    total += observations
   }
   return projection.finish()
 }

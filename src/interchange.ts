@@ -1,9 +1,11 @@
 import classes from './classes.js'
 import { finite, record, spatial, STRIDE } from './model.js'
-import type { Kind, Team, Vec } from './model.js'
+import type { Kind, State, Team, Track, Vec } from './model.js'
 import { skillWeapon } from './names.js'
 
 export type Row = Record<string, unknown>
+export type Resolve = (pawn?: number, state?: number) => number | undefined
+export type Update = { state?: number, pawn?: number, changes: Omit<State, 'p'> }
 export const num = (v: unknown) => finite(v) ? v : undefined
 export const str = (v: unknown) => typeof v === 'string' && v.length ? v : undefined
 export const team = (v: unknown) => v === 'Red' || v === 'Blue' ? v : undefined
@@ -93,23 +95,25 @@ export function publicWeapon(v: unknown) {
   return undefined
 }
 
-/** Merge sorted, independently sampled pawn lifetimes. Avoid copying the common one-body case. */
-export function mergeTracks(a: number[], b: number[], diagnostics: { duplicateTimes: number }) {
-  if (!a.length) return b
-  const combined: number[] = []
-  let i = 0, j = 0
+export function mergeTracks(track: Track, b: number[], diagnostics: { duplicateTimes: number }) {
+  const a = track.samples
+  if (!a.length) { track.samples = b; return }
+  const combined: number[] = [], cuts = new Set(track.cuts)
+  let i = 0, j = 0, prior: boolean | undefined
   while (i < a.length || j < b.length) {
     if (a[i] === b[j]) {
+      cuts.delete(a[i])
       diagnostics.duplicateTimes++
       i += STRIDE
     }
-    if (i < a.length && (j >= b.length || a[i] < b[j])) {
-      combined.push(...a.slice(i, i + STRIDE))
-      i += STRIDE
-    } else {
-      combined.push(...b.slice(j, j + STRIDE))
-      j += STRIDE
-    }
+    const first = i < a.length && (j >= b.length || a[i] < b[j])
+    const samples = first ? a : b, offset = first ? i : j
+    if (prior !== undefined && first !== prior) cuts.add(samples[offset])
+    combined.push(...samples.slice(offset, offset + STRIDE))
+    if (first) i += STRIDE
+    else j += STRIDE
+    prior = first
   }
-  return combined
+  track.samples = combined
+  if (cuts.size) track.cuts = [...cuts].sort((x, y) => x - y)
 }

@@ -10,6 +10,9 @@ from pathlib import Path
 from .source import finite, timestamp
 
 _CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes())
+CHECKSUMS = _CLASSES["checksums"]
+ACTOR_ONLY = set(_CLASSES["actorOnly"])
+SLOTS = {int(handle): row for handle, row in _CLASSES["slots"].items()}
 WEAPONS = _CLASSES["weapons"]
 ABILITY_PACKAGES = _CLASSES["abilities"]
 DAMAGE_TYPES = _CLASSES["damageTypes"]
@@ -119,7 +122,7 @@ def identity(export, redact):
         players.append(row)
     # Resolve all lifetime claims before projecting fields. A contradiction
     # discovered later must also invalidate earlier damage and movement.
-    for state, pawn in export.spawns():
+    for state, pawn in export.spawns(CHECKSUMS["SpawnedCharacter"]):
         if state not in states or not timestamp(pawn) or not pawn:
             continue
         if pawns.setdefault(pawn, states[state]) != states[state]:
@@ -143,34 +146,6 @@ def team_code(row, value):
     if value is None and row.get("bit_count") == 8 and row.get("raw_bits") in (b"\0", b"\1"):
         value = row["raw_bits"][0]
     return {0: "Red", 1: "Blue"}.get(value) if type(value) is int else None
-
-
-CHECKSUMS = {
-    "Money": 2437143533,
-    "NumUltimatePoints": 3828482062,
-    "AggregateAssists": 4072814933,
-    "bUltimateActive": 451234599,
-    "CurrentEquippable": 1729235497,
-    "NewCurrentEquippable": 3387035138,
-    "Owner": 1022089157,
-    "Instigator": 220456479,
-    "WallActivated": 1405358241,
-    "CurrentDefuser": 199454979,
-    "CurrentDefuseSection": 899085191,
-    "DefuseProgress": 195753536,
-    "TimeRemainingToExplode": 513457490,
-    "PlantedAtSite": 1767712565,
-}
-ACTOR_ONLY = {
-    "Owner",
-    "Instigator",
-    "WallActivated",
-    "CurrentDefuser",
-    "CurrentDefuseSection",
-    "DefuseProgress",
-    "TimeRemainingToExplode",
-    "PlantedAtSite",
-}
 
 
 def event_groups(export, inventory):

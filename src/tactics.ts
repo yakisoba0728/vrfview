@@ -8,9 +8,9 @@ type Attributed = ReplayEvent & { p: number, target: number }
 type Present = (id: number, t: number) => boolean
 
 /** Verified reports use the asymmetric vrfkit clock window. */
-function lethalHits(events: ReplayEvent[], round: Round) {
+export function lethalContacts(events: ReplayEvent[], round: Round, partial = false) {
   const [low, high] = round.tactics ? [0, 50] : [-100, 100]
-  const hits = new Map<number, ReplayEvent[]>(), matched = new Map<ReplayEvent, number>()
+  const hits = new Map<number, ReplayEvent[]>(), matched = new Map<ReplayEvent, ReplayEvent>()
   for (const e of events) {
     if (e.kind !== 'damage' || !e.lethal || !e.target || e.estimate) continue
     const list = hits.get(e.target) ?? []
@@ -19,16 +19,18 @@ function lethalHits(events: ReplayEvent[], round: Round) {
   }
   const claimed = new Map<ReplayEvent, ReplayEvent>()
   for (const e of events) {
-    if (e.kind !== 'kill' || !e.p || !e.target || e.estimate) continue
+    if (e.kind !== 'kill' || !e.target || e.estimate || !partial && !e.p) continue
     const list = hits.get(e.target)
     if (!list) continue
     const i = upperBound(list, e.t + low - 1)
     const hit = list[i]
     if (!hit || hit.t > e.t + high || list[i + 1]?.t <= e.t + high) continue
-    if ((hit.credit ?? hit.p) !== e.p || hit.amount === undefined || hit.amount < 0 || hit.weapon && e.weapon && hit.weapon !== e.weapon) continue
+    const credit = hit.credit ?? hit.p
+    if (credit !== e.p && (!partial || credit && e.p) || hit.amount === undefined || hit.amount < 0 ||
+        hit.weapon && e.weapon && hit.weapon !== e.weapon) continue
     const previous = claimed.get(hit)
     if (previous) matched.delete(previous)
-    else { claimed.set(hit, e); matched.set(e, hit.amount) }
+    else { claimed.set(hit, e); matched.set(e, hit) }
   }
   return matched
 }
@@ -43,7 +45,7 @@ export class RoundAnalysis {
   private readonly empty: Tally
 
   constructor(data: Bundle, round: Round, events: ReplayEvent[], present: Present) {
-    this.damage = lethalHits(events, round)
+    this.damage = new Map([...lethalContacts(events, round)].map(([event, hit]) => [event, hit.amount!]))
     const verified = round.tactics
     if (verified?.clutches) this.clutches.push(...verified.clutches)
     const { players, provenance } = data

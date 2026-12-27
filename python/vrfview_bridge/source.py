@@ -222,10 +222,13 @@ class Export:
             else:
                 self.diag["invalidTime"] += 1
 
-    def spawns(self):
-        selected = ("time_ms", "actor_net_guid", "field_name", "value_i64")
+    def spawns(self, checksum):
+        selected = ("time_ms", "actor_net_guid", "field_name", "value_i64", "compatible_checksum")
         records = rows(self.root / "fields.parquet", selected, pattern=r"^SpawnedCharacter$")
         for row in self._clocked(records, "time_ms"):
+            if row.get("compatible_checksum") not in (None, checksum):
+                self.diag["unverifiedFieldLayout"] += 1
+                continue
             yield row["actor_net_guid"], row.get("value_i64")
 
     def fields(self):

@@ -1,43 +1,61 @@
-/** Collect only the fields needed to project Valplay or Parquet JSONL. */
-import { ViewerError, results as resultNames } from './i18n.js'
-import { KINDS, STRIDE, finite, record, spatial, timestamp as time, validate } from './model.js'
-import type { Bundle, Player, ReplayEvent, Round, State, Status, Team, Track, Vec } from './model.js'
-import { groups, mergeTracks, metrics, num, opposite, placed, publicBuild, publicMap, publicWeapon, str, team, vector, weapon } from './interchange.js'
-import type { Row } from './interchange.js'
-import { roundIndex } from './playback.js'
+import classes from './classes.js'
+import { ViewerError } from './i18n.js'
+import { ActorHistory } from './interchange-actors.js'
+import { Fields, firingTags, shot } from './interchange-fields.js'
+import { Gear } from './interchange-gear.js'
+import { MotionReader } from './interchange-motion.js'
+import { RoundObservations } from './interchange-rounds.js'
+import { SpikeObservations } from './interchange-spike.js'
+import { actorName, agentCode, damageLabel, groups, mergeTracks, metrics, num, publicBuild, publicMap, publicWeapon, str, vector } from './interchange.js'
+import type { Resolve, Row, Update } from './interchange.js'
+import { KINDS, STRIDE, finite, record, timestamp as time, validate } from './model.js'
+import type { Bundle, Player, ReplayEvent, Round, State, Status, Team, Track } from './model.js'
+import { lethalContacts } from './tactics.js'
+import { roundIndex } from './time.js'
 
-type Ref = { state?: number, pawn?: number, target?: number, caster?: number, event: ReplayEvent }
+type Ref = {
+  state?: number, pawn?: number, target?: number, caster?: number, credit?: number, event: ReplayEvent
+  source?: { item?: number, causer?: number, type?: number }
+}
+const scalars = { Money: 'credits', NumUltimatePoints: 'ult', AggregateAssists: 'assists' } as const
+const forms = new Set(['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'])
+const actorProperties = new Set(['Owner', 'Instigator', 'ReplicatedMovement', 'WallActivated', 'Multicast Destroy Smoke',
+  'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
+const spikeProperties = new Set(['Owner', 'PlantedAtSite', 'BombDefuseState', 'CurrentDefuser', 'CurrentDefuseSection',
+  'TimeRemainingToExplode', 'DefuseProgress'])
+
 export class Projection {
-  private timeline: { t: number, number?: number }[] = []
-  private phases: [number, number][] = []
-  private results = new Map<number, Row>()
-  private resultFields = new Map<string, Row>()
-  private samples = new Map<number, number[]>()
   private spawn = new Map<number, number>()
+  private roster = new Set<number>()
   private ambiguous = new Set<number>()
   private teams = new Map<number, Team>()
   private teamConflicts = new Set<number>()
-  private classes = new Map<number, string>()
-  private modernEquipment = new Set<number>()
-  private effects = new Map<number, ReplayEvent>()
-  private updates: { state?: number, pawn?: number, equipment?: number, changes: Omit<State, 'p'> }[] = []
+  private updates: Update[] = []
   private references: Ref[] = []
-  private plants: { t: number, at?: Vec, actor?: number }[] = []
-  private defuses: { t: number, actor: number }[] = []
-  private siteReports: { t: number, site?: string }[] = []
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
-    omittedPlantSite: 0, conflictingPlantSite: 0, ultimateMarkers: 0,
-    ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0,
+    omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
+    ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,
+    malformedEffects: 0, invalidPhaseOrder: 0, duplicateBoundaries: 0, unsegmented: 0, unplacedCast: 0,
   }
+  private actors = new ActorHistory()
+  private rounds = new RoundObservations()
+  private gear = new Gear(this.actors, this.updates)
+  private spike = new SpikeObservations(this.actors)
+  private fields = new Fields(this.gear, this.diagnostics, this.rpc.bind(this), this.prop.bind(this))
+  private tags: Map<number, string>
+  private motion?: MotionReader
   private end = 0
   readonly tables: Record<string, number> = {}
   readonly notes = ['Partial projection. Use the Python packer for complete supported layers.']
 
   constructor(private manifest: Row, private mode: 'valplay' | 'jsonl') {
+    this.tags = firingTags(manifest)
     if (Array.isArray(manifest.players)) for (const player of manifest.players) {
-      if (!record(player) || !time(player.actor_net_guid)) continue
+      if (!record(player) || !time(player.actor_net_guid) || !player.actor_net_guid) continue
+      this.roster.add(player.actor_net_guid)
+      this.rounds.subject(player.actor_net_guid, player.subject)
       const history = Array.isArray(player.character_net_guids) ? player.character_net_guids : []
       for (const pawn of [...history, player.character_net_guid]) {
         if (time(pawn) && pawn) this.claim(pawn, player.actor_net_guid)
@@ -46,7 +64,7 @@ export class Projection {
   }
 
   private claim(pawn: number, state: number) {
-    if (!state || this.ambiguous.has(pawn)) return
+    if (!state || this.roster.size && !this.roster.has(state) || this.ambiguous.has(pawn)) return
     const observed = this.spawn.get(pawn)
     if (observed && observed !== state) {
       this.spawn.delete(pawn)
@@ -55,145 +73,116 @@ export class Projection {
     } else this.spawn.set(pawn, state)
   }
 
-  movement(r: Row) {
-    const guid = r.shooter_character_net_guid ?? r.character_net_guid, t = r.time_ms
-    const pos = record(r.position) ? r.position : undefined
-    const x = pos?.x ?? r.pos_x, y = pos?.y ?? r.pos_y, z = pos?.z ?? r.pos_z
-    if (!time(guid) || !guid || !time(t) || !spatial(x) || !spatial(y) || !spatial(z) || !spatial(r.yaw) || !spatial(r.pitch)) {
-      this.diagnostics.skippedMovement++
-      this.diagnostics.nonFinite += [t, x, y, z, r.yaw, r.pitch].filter(n => typeof n === 'number' && !finite(n)).length
-      return
+  private movement(r: Row) {
+    if (!this.motion) {
+      this.fields.flush()
+      const points = this.references.filter(ref => ['kill', 'revive'].includes(ref.event.kind)).map(ref => ref.event.t)
+      this.motion = new MotionReader(this.actors.samples, this.spawn,
+        points.concat(this.rounds.timeline.map(e => e.t), this.rounds.phases.map(([t]) => t)), this.diagnostics)
     }
-    if (Math.abs(x + 50000) <= 2000 && Math.abs(z + 49900) <= 2000) {
-      this.diagnostics.parked++
-      return
-    }
-    let samples = this.samples.get(guid)
-    if (!samples) { samples = []; this.samples.set(guid, samples) }
-    const last = samples.length - STRIDE
-    // Keep the first sample per 12 Hz bin and a provisional tail. Only throw
-    // away the tail once the next observation rules out a gap or track end.
-    if (last >= 0 && samples[last] === t) {
-      samples.length = last
-      this.diagnostics.duplicateTimes++
-    } else if (last >= 0 && t < samples[last]) {
-      this.diagnostics.skippedMovement++
-      return
-    } else if (last >= STRIDE && t - samples[last] <= 1000 &&
-      Math.floor(samples[last] * 12 / 1000) === Math.floor(samples[last - STRIDE] * 12 / 1000)) {
-      samples.length = last
-    }
-    samples.push(t, x, y, z, r.yaw, r.pitch)
-    this.end = Math.max(t, this.end)
+    this.end = Math.max(this.end, this.motion.receive(r))
   }
 
-  private server(t: number, group: string, a?: number, b?: number) {
-    if (group === 'roundStarted') this.timeline.push({ t, number: time(a) ? a : undefined })
+  private server(t: number, r: Row) {
+    const group = str(r.event_group) ?? str(r.group) ?? ''
+    if (group === 'roundStarted') this.rounds.timeline.push({ t, number: time(r.word0) ? r.word0 : undefined })
     else if (Object.hasOwn(groups, group)) {
       if (group === 'characterUltimateUsed') this.diagnostics.ultimateMarkers++
-      this.references.push({ event: { t, kind: groups[group] }, pawn: group.startsWith('character') ? a : undefined,
-        target: group === 'characterDeath' ? b : undefined })
+      const invalid = group === 'characterDeath' && 'payload_name' in r && !r.payload_name
+      if (invalid) this.diagnostics.unverifiedEventLayout++
+      this.references.push({ event: { t, kind: groups[group] }, pawn: !invalid && group.startsWith('character') ? num(r.word0) : undefined,
+        target: !invalid && group === 'characterDeath' ? num(r.word1) : undefined })
     }
   }
 
-  private actor(t: number, guid: number, opening: boolean, path?: string, at?: Vec) {
-    if (opening && path) {
-      this.classes.set(guid, path)
-      const placement = placed(path)
-      if (placement && at && !this.effects.has(guid)) {
-        const event: ReplayEvent = { t, at, ...placement }
-        this.effects.set(guid, event)
-        this.references.push({ event })
-      }
-    } else if (!opening) {
-      const effect = this.effects.get(guid)
-      if (effect && t >= effect.t) effect.end = t
-      this.effects.delete(guid)
-    }
-  }
-
-  private prop(t: number, guid: number, k: string, v: unknown, group?: string) {
-    if (k === 'SpawnedCharacter' && time(v) && v) this.claim(v, guid)
-    if (k === '241' && group === '/Script/ShooterGame.BombTeamComponent' && !this.teamConflicts.has(guid)) {
+  private prop(t: number, id: number, k: string, v: unknown, group?: string, component = 0) {
+    if (component && component !== id && classes.actorOnly.includes(k)) return
+    if (k === 'SpawnedCharacter' && time(v) && v) this.claim(v, id)
+    else if (k === 'Subject') this.rounds.subject(id, v)
+    else if (k === '241' && group === '/Script/ShooterGame.BombTeamComponent' && !this.teamConflicts.has(id)) {
       const code = record(v) && v.BitCount === 8 ? v.Data : v
       const value = code === 0 || code === 'AA==' ? 'Red' : code === 1 || code === 'AQ==' ? 'Blue' : undefined
-      if (value && this.teams.has(guid) && this.teams.get(guid) !== value) {
-        this.teams.delete(guid)
-        this.teamConflicts.add(guid)
+      if (value && this.teams.has(id) && this.teams.get(id) !== value) {
+        this.teams.delete(id)
+        this.teamConflicts.add(id)
         this.diagnostics.conflictingTeam++
-      } else if (value) this.teams.set(guid, value)
-    }
-    if (k === 'BombDefusedRPC.DefusingCharacter' && time(v) && v) this.defuses.push({ t, actor: v })
-    if (k === 'MulticastReceivePlayerResurrectEvent.ResurrectedPlayer' && time(v) && v) {
-      this.references.push({ state: v, event: { t, kind: 'revive' } })
-    }
-    if (k === 'Money' && finite(v)) this.updates.push({ state: guid, changes: { t, credits: v } })
-    if (k === 'NumUltimatePoints' && finite(v)) this.updates.push({ state: guid, changes: { t, ult: v } })
-    if ((k === 'bUltimateActive' || k === 'UltimateActive') && typeof v === 'boolean') {
-      const current = this.ultimate.get(guid)
+      } else if (value) this.teams.set(id, value)
+    } else if (Object.hasOwn(scalars, k) && finite(v)) {
+      this.updates.push({ state: id, changes: { t, [scalars[k as keyof typeof scalars]]: v } })
+    } else if ((k === 'bUltimateActive' || k === 'UltimateActive') && typeof v === 'boolean') {
+      const current = this.ultimate.get(id)
       if (v && !current) {
         const event: ReplayEvent = { t, kind: 'ultimate' }
-        this.references.push({ state: guid, event })
-        this.ultimate.set(guid, event)
+        this.references.push({ state: id, event })
+        this.ultimate.set(id, event)
       } else if (!v) {
         if (current && current.t <= t) current.end = t
-        this.ultimate.set(guid, undefined)
+        this.ultimate.set(id, undefined)
       }
+    } else if ((k === 'CurrentEquippable' || k === 'NewCurrentEquippable') && time(v)) {
+      this.gear.equip(t, id, v, k === 'CurrentEquippable')
+    } else if (k === 'CurrentRegenPool') this.gear.pool(t, id, v)
+    else if (k.startsWith('RoundResults') || k === 'AbilityCastsThisRound') this.rounds.property(t, id, component, k, v)
+    else {
+      if (k === 'Owner' && time(v)) this.gear.owner(t, id, v)
+      if (actorProperties.has(k)) this.actors.observe(t, id, k, v)
+      if (spikeProperties.has(k)) this.spike.property(t, id, k, v)
     }
-    if (k === 'AggregateAssists' && finite(v)) this.updates.push({ state: guid, changes: { t, assists: v } })
-    if ((k === 'CurrentEquippable' || k === 'NewCurrentEquippable') && time(v)) {
-      if (k === 'NewCurrentEquippable') this.modernEquipment.add(guid)
-      else if (this.modernEquipment.has(guid)) return
-      this.updates.push({ pawn: guid, equipment: v, changes: { t } })
-    }
-    const resultField = /^RoundResults\[(\d+)\]\.(RoundNumber|WinningTeam|WinningTeamRole|RoundResult)$/.exec(k)
-    if (resultField) {
-      const row = this.resultFields.get(resultField[1]) ?? {}
-      row[resultField[2]] = v
-      this.resultFields.set(resultField[1], row)
-    }
-    if (k === 'RoundResults' && Array.isArray(v)) {
-      for (const row of v) if (record(row) && time(row.RoundNumber)) this.results.set(row.RoundNumber, row)
-    }
-    if (k === 'MulticastSetPhase.NewPhase' && time(v)) this.phases.push([t, v])
-    if (k === 'Owner' && time(v) && this.classes.get(guid)?.includes('BombEquippable')) {
-      if (this.spawn.has(v)) this.references.push({ event: { t, kind: 'carry' }, pawn: v })
-      else if (/GroundPickup|PickupProjectile/.test(this.classes.get(v) ?? '')) this.references.push({ event: { t, kind: 'drop' } })
-    }
-    if (k === 'TimeRemainingToExplode' && finite(v)) this.references.push({ event: { t, kind: 'fuse', seconds: v } })
-    if (k === 'DefuseProgress' && finite(v)) this.references.push({ event: { t, kind: 'progress', seconds: v } })
-    if (k === 'CurrentDefuser' && time(v)) this.references.push({ event: { t, kind: 'defusing', active: !!v }, pawn: v || undefined })
-    if (k === 'PlantedAtSite' || k === 'BombPlantedRPC.PlantSite' || k === 'BombPlantedRPC') {
-      this.siteReports.push({ t, site: k !== 'BombPlantedRPC' && time(v) ? 'ABC'[v] : undefined })
-    }
+  }
+
+  private rpc(t: number, id: number, component: number, name: string, payload: Row) {
+    if (name.startsWith('Bomb')) this.spike.rpc(t, id, component, name, payload)
+    else if (name === 'MulticastSetPhase' && time(payload.NewPhase)) this.rounds.phases.push([t, payload.NewPhase])
+    else if (name === 'MulticastReceivePlayerResurrectEvent' && time(payload.ResurrectedPlayer)) {
+      this.references.push({ state: payload.ResurrectedPlayer, caster: num(payload.ResurrectorPlayer), event: { t, kind: 'revive' } })
+    } else if (name === 'AbilityCastsThisRound') {
+      if (payload.clear) this.rounds.clear(id, component)
+      else this.rounds.commit()
+    } else if (name.startsWith('AbilityCastsThisRound[')) {
+      this.rounds.patch(t, id, component, Number(name.split('[')[1].slice(0, -1)), payload)
+    } else if (name === 'ReplayPlayContinuousEffectAtLocation') {
+      const ref = shot(t, payload, this.tags, this.actors, this.diagnostics)
+      if (ref) this.references.push(ref)
+    } else if (name.startsWith('MulticastNotifyDamage_')) {
+      this.gear.life(t, id, payload)
+      if (!finite(payload.DamageDealt)) return
+      const item = record(payload.EquippableUsed) ? num(payload.EquippableUsed.NetGuid) : num(payload.EquippableUsed)
+      const killed = payload.bDamageKilledTarget ?? payload.DamageKilledTarget
+      const wall = payload.bIsWallPenetration ?? payload.IsWallPenetration
+      this.references.push({ state: num(payload.DamagerPlayerState), target: id, credit: killed === true ? num(payload.KillCreditPlayerState) : undefined,
+        source: { item, causer: num(payload.DamageCauser), type: num(payload.DamageType) },
+        event: { t, kind: 'damage', at: vector(payload.DamageImpactLocation), amount: payload.DamageDealt, taken: num(payload.DamageTaken),
+          lethal: typeof killed === 'boolean' ? killed : undefined,
+          head: typeof payload.DamagedBone === 'string' ? payload.DamagedBone.toLowerCase() === 'head' : undefined,
+          wallbang: typeof wall === 'boolean' ? wall : undefined } })
+    } else if (name === 'MulticastNotifySetLife') this.gear.balance(t, id, component, payload)
+    else if (name === 'MulticastNotifyHeal' || name === 'MulticastSectionLifeChange' || name === 'MulticastNotifyOverhealDecay') {
+      this.gear.life(t, id, payload)
+    } else if (name === 'MulticastAddSmokeScreenPoint' || actorProperties.has(name)) this.actors.observe(t, id, name, payload.Translation)
   }
 
   receive(r: Row, table: string) {
     if (table === 'movement') return this.movement(r)
+    if (table === 'net_guids') {
+      if (time(r.net_guid) && r.net_guid && typeof r.path === 'string') {
+        this.actors.registry.set(r.net_guid, { path: r.path, outer: num(r.outer_net_guid) })
+      }
+      return
+    }
     const t = r.time_ms ?? r.time1
     if (!time(t)) return
     this.end = Math.max(this.end, t)
-    const guid = num(r.actor_net_guid) ?? 0
-    const payload: Row = record(r.payload) ? r.payload : {}
+    const id = time(r.actor_net_guid) ? r.actor_net_guid : 0
+    if (table === 'fields') return this.fields.receive(t, id, r)
     if (table === 'actors') {
-      if (r.event !== 'dormant') this.actor(t, guid, r.event === 'open', str(r.class_path),
-        vector([r.spawn_x, r.spawn_y, r.spawn_z]))
-    } else if (table === 'fields') {
-      const k = str(r.field_name)
-      if (!k) return
-      if (k === '241' && r.compatible_checksum != null && r.compatible_checksum !== 965928656) return
-      const v = r.value_i64 ?? r.value_f64 ?? r.value_bool ?? r.value_str
-      this.prop(t, guid, k, v, str(r.group_path))
-      if (k === '241' && r.bit_count === 8 && (r.raw_bits === '00' || r.raw_bits === '01')) {
-        this.prop(t, guid, k, Number(r.raw_bits), str(r.group_path))
-      }
-      if (k === 'BombPlantedRPC.PlantLocation') this.plants.push({ t, at: vector(v) })
-    } else if (r.type === 'server_timeline_event' || typeof r.group === 'string') {
-      this.server(t, str(r.event_group) ?? str(r.group) ?? '', num(r.word0), num(r.word1))
-    } else if (r.type === 'actor_spawned' || r.type === 'actor_closed') {
-      this.actor(t, guid, r.type === 'actor_spawned', str(r.replication_class_path), vector(r.location))
-    } else if (r.type === 'export_group_received') {
-      for (const k of Object.keys(payload)) this.prop(t, guid, k, payload[k], str(r.export_group_path))
+      if (r.event === 'open' || r.event === 'close') this.actors.actor(t, id, r.event === 'open', str(r.class_path),
+        vector([r.spawn_x, r.spawn_y, r.spawn_z]), num(r.spawn_yaw))
+    } else if (r.type === 'server_timeline_event' || typeof r.group === 'string') this.server(t, r)
+    else if (r.type === 'actor_spawned' || r.type === 'actor_closed') {
+      this.actors.actor(t, id, r.type === 'actor_spawned', str(r.replication_class_path), vector(r.location),
+        record(r.rotation) ? num(r.rotation.yaw) : undefined)
+    } else if (r.type === 'export_group_received' && record(r.payload)) {
+      for (const [k, v] of Object.entries(r.payload)) this.prop(t, id, k, v, str(r.export_group_path), num(r.object_net_guid) ?? 0)
     } else if (r.type === 'valorant_shot_received' && record(r.shot)) {
       const s = r.shot
       if (!time(s.firing_player_state)) return
@@ -201,162 +190,96 @@ export class Projection {
         at: vector(s.location), vector: Array.isArray(s.attack_vectors) ? vector(s.attack_vectors[0]) : undefined,
         weapon: record(s.equippable) ? publicWeapon(s.equippable.name) : undefined, ammo: num(s.ammo_remaining),
         burst: num(s.burst_shot_number) } })
-    } else if (r.type === 'rpc_received') {
-      if (r.function_name === 'MulticastSetPhase' && finite(payload.NewPhase)) this.phases.push([t, payload.NewPhase])
-      if (r.function_name === 'BombDefusedRPC') this.prop(t, guid, 'BombDefusedRPC.DefusingCharacter', payload.DefusingCharacter)
-      if (r.function_name === 'MulticastReceivePlayerResurrectEvent' && time(payload.ResurrectedPlayer)) {
-        this.references.push({ state: payload.ResurrectedPlayer, caster: num(payload.ResurrectorPlayer),
-          event: { t, kind: 'revive' } })
-      }
-      if (r.function_name === 'BombPlantedRPC') {
-        this.plants.push({ t, at: vector(payload.PlantLocation), actor: num(payload.BombPlanter) })
-        if ('PlantSite' in payload) this.prop(t, guid, 'BombPlantedRPC.PlantSite', payload.PlantSite)
-      }
-      if (str(r.function_name)?.startsWith('MulticastNotifyDamage_') && finite(payload.DamageDealt)) {
-        const w = record(payload.EquippableUsed) ? num(payload.EquippableUsed.NetGuid) : undefined
-        this.references.push({ state: num(payload.DamagerPlayerState), target: guid, event: {
-          t, kind: 'damage', at: vector(payload.DamageImpactLocation), amount: payload.DamageDealt,
-          lethal: typeof payload.DamageKilledTarget === 'boolean' ? payload.DamageKilledTarget : undefined,
-          head: typeof payload.DamagedBone === 'string' ? payload.DamagedBone.toLowerCase() === 'head' : undefined,
-          wallbang: typeof payload.IsWallPenetration === 'boolean' ? payload.IsWallPenetration : undefined,
-          weapon: w ? weapon(this.classes.get(w)) : undefined,
-        } })
-      }
+    } else if (r.type === 'rpc_received' && typeof r.function_name === 'string') {
+      this.rpc(t, id, num(r.object_net_guid) ?? 0, r.function_name, record(r.payload) ? r.payload : {})
     }
   }
 
-  private rounds(): Round[] {
-    for (const row of this.resultFields.values()) if (time(row.RoundNumber)) this.results.set(row.RoundNumber, row)
-    const starts = this.timeline.sort((a, b) => a.t - b.t).filter((entry, i, list) =>
-      !i || entry.t !== list[i - 1].t || entry.number !== list[i - 1].number)
-    this.phases.sort((a, b) => a[0] - b[0])
-    if (!starts.length) {
-      let started = false
-      for (const [t, code] of this.phases) {
-        if (code === 3 && !started && starts.at(-1)?.t !== t) { starts.push({ t }); started = true }
-        else if (code === 2 || code === 4 || code === 5) started = false
-      }
-      if (!starts.length) {
-        starts.push({ t: 0 })
-        this.notes.push('No played rounds supplied. Showing one recording interval.')
-      }
-    }
-    const resets = [...new Set(this.phases.filter(([, code]) => code === 2).map(([t]) => t))]
-    let previous = -1, cursor = 0
-    for (const start of starts) {
-      const native = start.t
-      const first = cursor
-      while (cursor < resets.length && resets[cursor] <= native) cursor++
-      if (cursor === first + 1 && resets[first] > previous) start.t = resets[first]
-      previous = native
-    }
-    this.end = Math.max(this.end, time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0, starts.at(-1)!.t + 1)
-    return starts.map(({ t, number }, i) => {
-      const end = starts[i + 1]?.t ?? this.end
-      const phase = (v: number) => this.phases.find(([at, code]) => code === v && at >= t && at < end)?.[0]
-      const result = number === undefined ? undefined : this.results.get(number)
-      const winner = team(result?.WinningTeam)
-      const attack = !winner ? undefined : result?.WinningTeamRole === 'attacker' ? winner :
-        result?.WinningTeamRole === 'defender' ? opposite(winner) : undefined
-      const live = phase(4), post = phase(5), method = str(result?.RoundResult)
-      return { number: i + 1, sourceNumber: number, start: t, end, live,
-        post: post !== undefined && post >= (live ?? t) ? post : undefined,
-        winner, attack, result: method && Object.hasOwn(resultNames, method) ? method : undefined }
-    })
-  }
-
-  finish(): Bundle {
-    const tracks: Track[] = [], players: Player[] = [], states: State[] = []
+  private players() {
+    const tracks: Track[] = [], players: Player[] = []
     const playerId = new Map<number, number>()
     const anonymous = !this.spawn.size && !this.ambiguous.size
     if (anonymous) this.notes.push('No body ownership data. Each moving actor has a separate anonymous label.')
-    for (const [pawn, samples] of this.samples) {
+    for (const [pawn, samples] of this.actors.samples) {
       const owner = anonymous ? pawn : this.spawn.get(pawn)
-      if (!owner) { this.diagnostics.filteredPawns++; continue }
+      const path = this.actors.path(pawn), leaf = actorName(path)
+      if (!owner || forms.has(leaf) || anonymous && path && !/_PC$/i.test(leaf)) {
+        this.diagnostics.filteredPawns++
+        continue
+      }
       let p = playerId.get(owner)
       if (!p) {
         p = players.length + 1
         playerId.set(owner, p)
-        const agent = this.classes.get(pawn)?.match(/\/Characters\/([a-z]{2,24})\//i)?.[1] ?? null
-        players.push({ id: p, label: (anonymous ? 'Actor ' : 'Player ') + p, agent, team: this.teams.get(owner) ?? null })
+        players.push({ id: p, label: (anonymous ? 'Actor ' : 'Player ') + p, agent: agentCode(path) ?? null,
+          team: anonymous ? null : this.teams.get(owner) ?? null })
         tracks.push({ p, samples: [] })
       }
-      const track = tracks[p - 1]
-      track.samples = mergeTracks(track.samples, samples, this.diagnostics)
+      mergeTracks(tracks[p - 1], samples, this.diagnostics)
     }
     if (!tracks.length) throw new ViewerError('movementError')
-    const resolve = (pawn?: number, state?: number) => anonymous && state !== undefined ? undefined :
+    const resolve: Resolve = (pawn, state) => anonymous && state !== undefined ? undefined :
       playerId.get(state ?? (anonymous ? pawn : this.spawn.get(pawn ?? 0)) ?? 0)
+    return { tracks, players, resolve, anonymous }
+  }
+
+  finish(): Bundle {
+    this.fields.flush()
+    const { tracks, players, resolve, anonymous } = this.players()
+    this.gear.finalize()
+    const states: State[] = []
     for (const update of this.updates) {
       const p = resolve(update.pawn, update.state)
-      if (p) {
-        if (update.equipment !== undefined) update.changes.weapon = weapon(this.classes.get(update.equipment)) ?? null
-        states.push({ p, ...update.changes })
-      }
+      if (p) states.push({ p, ...update.changes })
     }
-    const rounds = this.rounds()
-    const events: ReplayEvent[] = []
-    const sameRound = (a: number, b: number) => a >= rounds[0].start && b >= rounds[0].start &&
-      roundIndex(rounds, a) === roundIndex(rounds, b)
-    for (const { event, pawn, state, target, caster } of this.references) {
+    states.sort((a, b) => a.t - b.t)
+    const events = this.actors.effects(resolve, players)
+    const duration = Math.max(this.end, time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0)
+    const owner = (id: number, t: number) => {
+      const p = resolve(id)
+      if (p) return p
+      const life = this.actors.life(id, t)
+      if (!life || !forms.has(actorName(life.path))) return
+      const caster = this.actors.caster(life, t, t + 1, resolve)
+      return caster && players[caster - 1].agent === agentCode(life.path) ? caster : undefined
+    }
+    const rounds = this.rounds.build(duration, events, resolve, owner, this.diagnostics, this.notes)
+    this.gear.purchases(rounds, resolve)
+    for (const { event, pawn, state, target, caster, credit, source } of this.references) {
       const owner = pawn && this.spawn.get(pawn)
       if (event.kind === 'ultimate' && owner && this.ultimate.has(owner) && state === undefined) continue
-      const p = resolve(pawn, state)
-      const victim = resolve(target)
+      const p = resolve(pawn, state), victim = resolve(target)
+      if (event.kind === 'damage' && !victim) continue
+      if (source) {
+        const path = this.actors.itemPath(source.item || source.causer, event.t)
+        event.weapon = damageLabel(source.item || path?.includes('/Ability_') ? path : undefined, this.actors.path(source.type, event.t))
+      }
       if ((pawn || state) && !p || target && !victim) this.diagnostics.unresolved++
       if (p) event.p = p
       if (caster) event.caster = resolve(undefined, caster)
+      if (credit && credit !== state) event.credit = resolve(undefined, credit)
       if (victim) event.target = victim
-      if (event.kind === 'damage' && !victim) continue
-      if (event.kind === 'defuse') {
-        const round = rounds.find(r => r.start <= event.t && event.t < r.end)
-        if (round) {
-          const matches = this.defuses.filter(d => round.start <= d.t && d.t < round.end)
-          if (matches.length === 1) event.p = resolve(matches[0].actor)
-        }
-      }
-      if (event.kind === 'plant') {
-        const match = this.plants.filter(x => Math.abs(x.t - event.t) <= 100 && sameRound(x.t, event.t))
-        if (match.length === 1) {
-          event.at = match[0].at
-          event.p = resolve(match[0].actor)
-          const reports = this.siteReports.filter(x => Math.abs(x.t - event.t) <= 100 && sameRound(x.t, event.t))
-          const labels = new Set(reports.map(x => x.site).filter(Boolean))
-          if (labels.size === 1) event.site = [...labels][0]
-          else if (labels.size > 1) this.diagnostics.conflictingPlantSite++
-          else if (event.at && !reports.length) {
-            event.site = 'A'
-            this.diagnostics.omittedPlantSite++
-          }
-        }
-      }
       events.push(event)
     }
+    this.spike.append(events, rounds, resolve, players, this.diagnostics)
     events.sort((a, b) => a.t - b.t)
-    // Server kills and RPCs have separate clocks. Enrich only unambiguous
-    // matches for the same victim and compatible shooter, as in the packer.
-    const lethal = events.filter(e => e.kind === 'damage' && e.lethal && e.target)
-    for (const e of events) {
-      if (e.kind !== 'kill' || !e.target) continue
-      const hits = lethal.filter(hit => hit.target === e.target && Math.abs(hit.t - e.t) <= 100 && sameRound(hit.t, e.t))
-      if (hits.length !== 1 || (hits[0].p && e.p && hits[0].p !== e.p)) {
-        this.diagnostics.unmatchedKillDamage++
-        continue
-      }
-      const { weapon, head, wallbang, at } = hits[0]
-      Object.assign(e, { weapon, head, wallbang, at })
-    }
-    states.sort((a, b) => a.t - b.t)
+    this.enrichKills(events, rounds)
     const counts: Record<string, number> = { players: players.length, rounds: rounds.length,
-      movement: tracks.reduce((n, tr) => n + tr.samples.length / STRIDE, 0) }
-    for (const e of events) counts[e.kind] = (counts[e.kind] ?? 0) + 1
+      movement: tracks.reduce((n, tr) => n + tr.samples.length / STRIDE, 0),
+      loadouts: rounds.reduce((total, r) => total + (r.loadouts?.length ?? 0), 0) }
+    for (const e of events) {
+      const key = e.summon ? 'summon' : e.kind
+      counts[key] = (counts[key] ?? 0) + 1
+      if (e.motion) counts.actorMotion = (counts.actorMotion ?? 0) + e.motion.length / 4
+    }
+    for (const s of states) for (const [k, v] of Object.entries(s)) {
+      if (k !== 'p' && k !== 't' && v != null) counts[k] = (counts[k] ?? 0) + 1
+    }
     counts.teams = players.filter(p => p.team !== null).length
     const layers: Record<string, Status> = { movement: 'present', rounds: 'partial', players: anonymous ? 'partial' : 'present',
       teams: counts.teams === players.length ? 'present' : counts.teams ? 'partial' : 'unavailable' }
-    for (const key of KINDS) layers[key] = counts[key] ? 'partial' : 'unavailable'
-    for (const key of ['hp', 'armor', 'credits', 'weapon', 'ult', 'assists']) {
-      layers[key] = states.some(s => key in s) ? 'partial' : 'unavailable'
-    }
+    for (const key of [...KINDS, 'hp', 'overheal', 'armor', 'armorType', 'credits', 'weapon', 'ult', 'assists', 'loadouts',
+      'equippedSlot', 'magazineAmmo', 'reserveAmmo', 'reloading', 'regenPool', 'summon', 'actorMotion']) layers[key] = counts[key] ? 'partial' : 'unavailable'
     return validate({
       format: 'vrfview', version: 1, map: publicMap(this.manifest), players, rounds, states, tracks, events,
       provenance: { source: this.mode, build: publicBuild(this.manifest.replay_build), redacted: true,
@@ -364,5 +287,21 @@ export class Projection {
         manifest: { quality: metrics(this.manifest.quality), adapter: metrics(this.manifest.adapter),
           duration_ms: time(this.manifest.duration_ms) ? this.manifest.duration_ms : null }, tables: this.tables, sampleHz: 12 },
     })
+  }
+
+  private enrichKills(events: ReplayEvent[], rounds: Round[]) {
+    const groups: ReplayEvent[][] = rounds.map(() => [])
+    for (const e of events) if ((e.kind === 'kill' || e.kind === 'damage' && e.lethal) && e.t >= rounds[0].start) {
+      groups[roundIndex(rounds, e.t)].push(e)
+    }
+    for (const [index, group] of groups.entries()) {
+      const hits = lethalContacts(group, rounds[index], true)
+      for (const e of group) if (e.kind === 'kill' && e.target) {
+        const hit = hits.get(e)
+        if (!hit) { this.diagnostics.unmatchedKillDamage++; continue }
+        const { weapon, head, wallbang, at } = hit
+        Object.assign(e, { weapon, head, wallbang, at })
+      }
+    }
   }
 }

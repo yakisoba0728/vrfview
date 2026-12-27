@@ -4,20 +4,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .observations import agent, armor_type, weapon
+from .observations import SLOTS, agent, armor_type, weapon
 from .source import timestamp
 
-# AresInventory.ItemSlots is a static array starting at handle 2. Validate
-# each property checksum independently, including ItemSlot.Contents.
-SLOTS = {
-    2: ("primary", 3092365079),
-    3: ("sidearm", 15587442),
-    5: ("C", 2867073273),
-    6: ("Q", 926099520),
-    7: ("E", 2408533797),
-    11: ("X", 3311005853),
-    13: ("armorType", 1867528214),
-}
 ABILITIES = {"C": 3, "Q": 4, "E": 5, "X": 9}
 ITEMS = ("primary", "sidearm", "armorType")
 SIDEARMS = {"Classic", "Frenzy", "Shorty", "Ghost", "Compact Pistol", "Sheriff"}

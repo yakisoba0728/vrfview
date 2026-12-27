@@ -1,4 +1,48 @@
 {
+  "checksums": {
+    "Money": 2437143533,
+    "NumUltimatePoints": 3828482062,
+    "AggregateAssists": 4072814933,
+    "bUltimateActive": 451234599,
+    "CurrentEquippable": 1729235497,
+    "NewCurrentEquippable": 3387035138,
+    "Owner": 1022089157,
+    "Instigator": 220456479,
+    "WallActivated": 1405358241,
+    "CurrentDefuser": 199454979,
+    "CurrentDefuseSection": 899085191,
+    "DefuseProgress": 195753536,
+    "TimeRemainingToExplode": 513457490,
+    "PlantedAtSite": 1767712565,
+    "SpawnedCharacter": 1413303948,
+    "BombDefuseState": 1734112453,
+    "ReplicatedMovement": 2749104612,
+    "CurrentRegenPool": 2095197785,
+    "MulticastNotifySetLife.NewLife": 483411744,
+    "MulticastNotifySetLife.bNewAlive": 3653658445
+  },
+  "actorOnly": [
+    "BombDefuseState",
+    "CurrentRegenPool",
+    "ReplicatedMovement",
+    "CurrentDefuseSection",
+    "CurrentDefuser",
+    "DefuseProgress",
+    "Instigator",
+    "Owner",
+    "PlantedAtSite",
+    "TimeRemainingToExplode",
+    "WallActivated"
+  ],
+  "slots": {
+    "2": ["primary", 3092365079],
+    "3": ["sidearm", 15587442],
+    "5": ["C", 2867073273],
+    "6": ["Q", 926099520],
+    "7": ["E", 2408533797],
+    "11": ["X", 3311005853],
+    "13": ["armorType", 1867528214]
+  },
   "weapons": {
     "ak": "Vandal",
     "autopistol": "Frenzy",

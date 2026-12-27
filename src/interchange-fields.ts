@@ -1,0 +1,104 @@
+import classes from './classes.js'
+import type { ActorHistory } from './interchange-actors.js'
+import type { Gear } from './interchange-gear.js'
+import { num, str, vector, weapon } from './interchange.js'
+import type { Row } from './interchange.js'
+import { record, timestamp } from './model.js'
+
+const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|ReceivePlayerResurrectEvent|AddSmokeScreenPoint|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
+const properties = new Set([...Object.keys(classes.checksums).filter(k => !k.includes('.')), '241', 'Multicast Destroy Smoke',
+  'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
+type Call = (t: number, actor: number, component: number, name: string, payload: Row) => void
+type Packet = { t: number, actor: number, component: number, name: string, packet: unknown, payload: Row }
+
+/** Preserve individual calls when a packet repeats a function or parameter. */
+export class Fields {
+  private pending?: Packet
+  constructor(private gear: Gear, private diag: Record<string, number>, private call: Call,
+    private property: (t: number, actor: number, name: string, value: unknown, group?: string) => void) {}
+
+  flush() {
+    if (!this.pending) return
+    const { t, actor, component, name, payload } = this.pending
+    this.call(t, actor, component, name, payload)
+    this.pending = undefined
+  }
+
+  receive(t: number, actor: number, row: Row) {
+    const k = str(row.field_name)
+    if (!k) return
+    const value = row.value_i64 ?? row.value_f64 ?? row.value_bool ?? row.value_str
+    const component = num(row.object_net_guid) ?? 0
+    if (k === 'AbilityCastsThisRound') {
+      this.flush()
+      this.call(t, actor, component, k, { clear: row.bit_count === 16 })
+      return
+    }
+    if (k === 'Contents' || k === 'ItemSlots' || k === 'CurrentState' || k === 'AuthResourceAmount') {
+      this.flush()
+      if (k === 'Contents' || k === 'ItemSlots') return this.gear.slot(t, actor, row, value)
+      return this.gear.ammo(t, actor, row, value)
+    }
+    const checksum = k === '241' ? 965928656 : Object.hasOwn(classes.checksums, k) ? classes.checksums[k] : undefined
+    if (checksum && row.compatible_checksum != null && row.compatible_checksum !== checksum) {
+      this.flush()
+      this.diag.unverifiedFieldLayout++
+      return
+    }
+    if (properties.has(k) || k.startsWith('RoundResults[')) {
+      if (component && classes.actorOnly.includes(k)) return
+      this.flush()
+      const raw = k === '241' && row.bit_count === 8 && (row.raw_bits === '00' || row.raw_bits === '01')
+      this.property(t, actor, k, value ?? (raw ? Number(row.raw_bits) : undefined), str(row.group_path))
+      return
+    }
+    const dot = k.indexOf('.'), name = dot === -1 ? k : k.slice(0, dot)
+    if (!rpc.test(name)) return
+    let member = dot === -1 ? '' : k.slice(dot + 1)
+    if (name.startsWith('AbilityCastsThisRound[')) {
+      member = member.split('_', 1)[0]
+      if (!['Player', 'Round', 'RoundPhase', 'Slot', 'CastTime', 'CastLocation'].includes(member)) return
+    }
+    const packet = row.packet_id, prior = this.pending
+    if (prior && (prior.t !== t || prior.packet !== packet || prior.actor !== actor ||
+        prior.component !== component || name !== prior.name || Object.hasOwn(prior.payload, member))) this.flush()
+    this.pending ??= { t, actor, component, name, packet, payload: Object.create(null) }
+    this.pending.payload[member] = value
+  }
+}
+
+export function firingTags(manifest: Row) {
+  const tags = new Map<number, string>(), groups = manifest.net_field_export_groups
+  if (!Array.isArray(groups)) return tags
+  const rows = groups.filter(g => record(g) && g.path === 'NetworkGameplayTagNodeIndex')
+  if (rows.length !== 1 || !Array.isArray(rows[0].fields)) return tags
+  for (const row of rows[0].fields) {
+    if (!record(row) || !timestamp(row.handle) || !str(row.name)) continue
+    if (tags.has(row.handle)) { tags.clear(); break }
+    tags.set(row.handle, String(row.name))
+  }
+  return tags
+}
+
+export function shot(t: number, payload: Row, tags: Map<number, string>, actors: ActorHistory, diag: Record<string, number>) {
+  if (!tags.size) return
+  const data = new Map<string, unknown>()
+  for (const key of ['ObjectValues', 'VectorValues', 'FloatValues']) {
+    const encoded = payload[key]
+    if (typeof encoded !== 'string') continue
+    try {
+      const values = JSON.parse(encoded)
+      if (!Array.isArray(values)) throw new Error()
+      for (const pair of values) {
+        if (!record(pair) || !timestamp(pair.tag)) throw new Error()
+        const tag = tags.get(pair.tag)
+        if (tag?.startsWith('FiringState.')) data.set(tag.slice(12), pair.value)
+      }
+    } catch { diag.malformedEffects++; return }
+  }
+  const state = num(data.get('FiringPlayerState')), firing = num(data.get('FiringState'))
+  if (!state) return
+  const instance = firing && actors.registry.get(firing)?.outer
+  return { state, event: { t, kind: 'shot' as const, at: vector(payload['248']), vector: vector(data.get('AttackVector.1')),
+    weapon: weapon(actors.path(instance)), ammo: num(data.get('AmmoRemaining')), burst: num(data.get('BurstShotNumber')) } }
+}
