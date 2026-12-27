@@ -1,47 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { gzipSync } from 'node:zlib'
 import { loadFiles } from '../dist/importers.js'
 import { Replay } from '../dist/playback.js'
+import {
+  actor, call, close, field, fieldSchema, fullRow, manifest, move, ndjson, property, registrySchema, rpc, spawn, table, valMove,
+} from './inputs.mjs'
 
-const columns = (names, other = {}) => names.split(' ').map(name => ({ name, encoding: other[name] ?? 'json_integer' }))
-const registrySchema = columns('net_guid path outer_net_guid', { path: 'json_string' })
-const fieldSchema = columns('time_ms packet_id channel_index actor_net_guid object_net_guid group_path handle field_name ' +
-  'compatible_checksum bit_count raw_bits value_i64 value_f64 value_bool value_str', {
-  group_path: 'json_string', field_name: 'json_string', raw_bits: 'hex',
-  value_f64: 'json_number_finite', value_bool: 'json_boolean', value_str: 'json_string',
-})
-const fullRow = r => ({ ...Object.fromEntries(fieldSchema.map(c => [c.name, null])),
-  channel_index: 0, packet_id: r.time_ms, bit_count: 0, handle: 0, group_path: '', ...r })
-
-function table(name, rows, compressed = false, schema = name === 'net_guids' ? registrySchema : undefined) {
-  const header = { type: 'schema', format: 'vrfkit.parquet-jsonl', version: 1, rows: rows.length, table: name, columns: schema }
-  const data = [header, ...rows.map(values => ({ type: 'row', values }))].map(v => JSON.stringify(v)).join('\n')
-  return new File([compressed ? gzipSync(data) : data], 'input.jsonl' + (compressed ? '.gz' : ''))
-}
-const actor = (actor_net_guid, class_path, time_ms = 0, x = 100, y = 200) =>
-  ({ actor_net_guid, time_ms, event: 'open', class_path, spawn_x: x, spawn_y: y, spawn_z: 5 })
-const close = (actor_net_guid, time_ms) => ({ actor_net_guid, time_ms, event: 'close' })
-const move = (character_net_guid, time_ms = 0, pos_x = 0) =>
-  ({ character_net_guid, time_ms, pos_x, pos_y: 200, pos_z: 5, yaw: 135, pitch: 0 })
-const field = (time_ms, actor_net_guid, field_name, value, extra) => {
-  const decimal = /(?:^|\.)(?:CastTime|LifeResult|NewLife|CurrentRegenPool|DamageDealt|DamageTaken|TimeRemainingToExplode|DefuseProgress)$/
-  const key = typeof value === 'string' ? 'value_str' : typeof value === 'boolean' ? 'value_bool' :
-    decimal.test(field_name) || typeof value === 'number' && !Number.isInteger(value) ? 'value_f64' : 'value_i64'
-  return { time_ms, actor_net_guid, field_name, [key]: value, ...extra }
-}
-const rpc = (time, actor, name, payload, packet_id = time) => Object.entries(payload)
-  .map(([key, v]) => field(time, actor, name + '.' + key, v, { packet_id }))
 const screenPath = '/Characters/Pandemic/GameObject_Pandemic_E_SmokeScreenManager'
 const screenPoint = (t, value, extra = {}) => field(t, 30, 'MulticastAddSmokeScreenPoint.Translation', value,
   { packet_id: t, group_path: screenPath + '_ClassNetCache', compatible_checksum: 2794273677, bit_count: 192, ...extra })
-const manifest = (extra = {}) => new File([JSON.stringify({
-  duration_ms: 9000, players: [{ actor_net_guid: 1, character_net_guid: 10, subject: 'local-test' },
-    { actor_net_guid: 2, character_net_guid: 20 }], ...extra,
-})], 'manifest.json')
 const player = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
-const ndjson = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\n')], name + '.ndjson')
 
 test('physical gaps, channels, groups and repeated members separate sparse damage calls', async () => {
   const fn = 'MulticastNotifyDamage_Point', rows = []
@@ -59,8 +28,7 @@ test('physical gaps, channels, groups and repeated members separate sparse damag
   const summary = doc => doc.events.filter(e => e.kind === 'damage').map(e => [e.amount, e.p, e.lethal])
   assert.deepEqual(summary(data), [[20, 1, true], ...Array(4).fill([20, 1, undefined]), [10, undefined, true]])
   const calls = [{ DamagerPlayerState: 1, DamageDealt: 20 }, { DamageKilledTarget: true, DamagedBone: 'Head' }]
-  const valplay = await loadFiles([manifest(), ndjson('movement', [10, 20].map(shooter_character_net_guid =>
-    ({ time_ms: 0, shooter_character_net_guid, position: { x: 0, y: 200, z: 5 }, yaw: 135, pitch: 0 }))),
+  const valplay = await loadFiles([manifest(), ndjson('movement', [valMove(10), valMove(20)]),
   ndjson('events', calls.map(payload => ({ time_ms: 300, type: 'rpc_received', actor_net_guid: 20, function_name: fn, payload })))])
   assert.deepEqual(summary(valplay), [[20, 1, undefined]])
 })
@@ -86,7 +54,7 @@ test('projectile labels resolve at the damage packet across a same-tick close an
   }
 
   const registry = table('net_guids', [{ net_guid: 71, path: 'HealthDamageSection', outer_net_guid: 20 }])
-  const handshake = { type: 'export_group_received', time_ms: 10, actor_net_guid: 10, payload: { PlayerState: 1 } }
+  const handshake = property(10, 10, { PlayerState: 1 })
   for (const count of [1, 4]) {
     const rows = [field(10, 10, 'PlayerState', 1), ...packets.slice(0, count).flatMap(p => rpc(100, 20, fn, payload, p))]
     const ordered = events.filter(r => r.type !== 'rpc_received' || r.packet_id < 100 + count).map(({ packet_id, ...row }) => row)
@@ -109,8 +77,7 @@ test('regional damage overrules ambiguous neck and head bones across numeric and
       DamageKilledTarget: !i, DamagerPlayerState: 1 } })))]
   for (const source of sources) {
     const movement = source.name.endsWith('.ndjson') ?
-      ndjson('movement', [10, 20].map(shooter_character_net_guid => ({ time_ms: 0, shooter_character_net_guid,
-        position: { x: 0, y: 200, z: 5 }, yaw: 135, pitch: 0 }))) : table('movement', [move(10), move(20)])
+      ndjson('movement', [valMove(10), valMove(20)]) : table('movement', [move(10), move(20)])
     const doc = await loadFiles([manifest(), source, movement])
     assert.deepEqual(doc.events.filter(e => e.kind === 'damage').map(e => [e.hitRegion, e.head, e.zoomed]), [
       ['head', true, true], ['normal', false, false], ['legs', false, false],
@@ -244,30 +211,26 @@ test('carrier lifetimes, Wingman, interruptions, section progress and the observ
 })
 
 test('valplay tracks shifting cast entries, equal casts, a controlled form and a later weapon class', async () => {
-  const spawn = (actor_net_guid, replication_class_path, time_ms = 0) =>
-    ({ type: 'actor_spawned', time_ms, actor_net_guid, replication_class_path })
-  const fields = (time_ms, actor_net_guid, payload) => ({ type: 'export_group_received', time_ms, actor_net_guid, payload })
-  const call = (time_ms, actor_net_guid, function_name, payload) => ({ type: 'rpc_received', time_ms, actor_net_guid, function_name, payload })
   const cast = { Player_6: 'local-test', Round_4: 9, RoundPhase_3: 4, Slot_2: 5, CastTime_0: 0.3, CastLocation_12: [22, 54, -1] }
   const events = ndjson('events', [
     spawn(10, '/Characters/Rift/Rift_PC'), spawn(20, '/Characters/Wushu/Wushu_PC'),
     spawn(30, '/Characters/Rift/Rift_TargetingForm_PC'),
     { type: 'server_timeline_event', event_group: 'roundStarted', word0: 9, time_ms: 0 },
     spawn(1, '/Game/GameModes/Bomb/BombPlayerState'),
-    fields(0, 1, { Owner: 90, SpawnedCharacter: 10 }), fields(0, 10, { Owner: 90, PlayerState: 1 }),
-    fields(0, 30, { Instigator: 10, Owner: 90, PlayerState: 1 }), call(100, 60, 'MulticastSetPhase', { NewPhase: 4 }),
-    fields(400, 30, { AbilityCastsThisRound: [{ Index: 0, ...cast }] }),
-    fields(410, 30, { AbilityCastsThisRound: [{ Index: 1, ...cast }] }),
-    fields(420, 30, { AbilityCastsThisRound: [{ Index: 0, ...cast }, { Index: 1, ...cast }] }),
-    fields(510, 30, { AbilityCastsThisRound: [{ Index: 1, CastTime_0: 0.4, Slot_2: 3 }] }),
-    fields(520, 30, { AbilityCastsThisRound: [] }),
-    fields(530, 30, { AbilityCastsThisRound: [{ Index: 1, CastTime_0: 0.42 }] }),
-    fields(540, 20, { AbilityCastsThisRound: [{ Index: 0, ...cast }] }),
-    fields(550, 10, { NewCurrentEquippable: 42 }),
+    property(0, 1, { Owner: 90, SpawnedCharacter: 10 }), property(0, 10, { Owner: 90, PlayerState: 1 }),
+    property(0, 30, { Instigator: 10, Owner: 90, PlayerState: 1 }), call(100, 60, 'MulticastSetPhase', { NewPhase: 4 }),
+    property(400, 30, { AbilityCastsThisRound: [{ Index: 0, ...cast }] }),
+    property(410, 30, { AbilityCastsThisRound: [{ Index: 1, ...cast }] }),
+    property(420, 30, { AbilityCastsThisRound: [{ Index: 0, ...cast }, { Index: 1, ...cast }] }),
+    property(510, 30, { AbilityCastsThisRound: [{ Index: 1, CastTime_0: 0.4, Slot_2: 3 }] }),
+    property(520, 30, { AbilityCastsThisRound: [] }),
+    property(530, 30, { AbilityCastsThisRound: [{ Index: 1, CastTime_0: 0.42 }] }),
+    property(540, 20, { AbilityCastsThisRound: [{ Index: 0, ...cast }] }),
+    property(550, 10, { NewCurrentEquippable: 42 }),
     call(551, 20, 'MulticastNotifyDamage_Point', { EquippableUsed: { NetGuid: 42 }, DamageDealt: 26, DamagerPlayerState: 1 }),
     spawn(42, '/Equippables/Guns/Rifles/AK/Weapon', 552),
     spawn(43, '/Characters/Deadeye/Ability_X/Gun_Deadeye_X_Giantslayer_Prototype_FIreRatePrototype', 610),
-    fields(630, 10, { NewCurrentEquippable: 43 }),
+    property(630, 10, { NewCurrentEquippable: 43 }),
   ])
   const movement = ndjson('movement', [move(10), move(20), move(30), move(10, 800)])
   const doc = await loadFiles([movement, manifest(), events])
@@ -285,7 +248,7 @@ test('matching typed fields restore grouped life writes without duplicating valp
   const registry = table('net_guids', [{ net_guid: 101, path: 'HealthDamageSection', outer_net_guid: 20 }])
   const events = ndjson('events', [
     { type: 'server_timeline_event', event_group: 'roundStarted', word0: 0, time_ms: 0 },
-    { type: 'export_group_received', actor_net_guid: 10, time_ms: 10, payload: { PlayerState: 1 } },
+    property(10, 10, { PlayerState: 1 }),
     { type: 'rpc_received', time_ms: 100, actor_net_guid: 20, function_name: 'MulticastNotifyDamage_Base',
       payload: { DamageDealt: 28.5, DamagerPlayerState: 1 } },
     { type: 'valorant_shot_received', time_ms: 95, shot: { firing_player_state: 1, ammo_remaining: 22 } },
@@ -328,8 +291,6 @@ test('matching typed fields restore grouped life writes without duplicating valp
 })
 
 test('valplay accepts a matching registry and verifies ammo layouts and explicit weapon evidence', async () => {
-  const spawn = (actor_net_guid, replication_class_path) =>
-    ({ type: 'actor_spawned', time_ms: 0, actor_net_guid, replication_class_path })
   const update = (actor_net_guid, object_net_guid, payload, export_group_path) =>
     ({ type: 'export_group_received', time_ms: 10, actor_net_guid, object_net_guid, export_group_path, payload })
   const path = '/Script/ShooterGame.AmmoComponent'
@@ -433,10 +394,10 @@ test('screen translations require a verified actor layout and agreeing represent
     [[40, 100, [[1, 2], [50, 0]]], [100, 300, [[60, 0], [50, 0]]]])
   const name = 'MulticastAddSmokeScreenPoint'
   const events = ndjson('events', [
-    { type: 'actor_spawned', time_ms: 0, actor_net_guid: 30, replication_class_path: screenPath },
+    spawn(30, screenPath),
     ...[10, 20, 30].map(t => ({ type: 'rpc_received', function_name: name, time_ms: t, actor_net_guid: 30,
       object_net_guid: t === 30 ? 70 : undefined, payload: { Translation: [t, 2, 3] } })),
-    { type: 'export_group_received', time_ms: 40, actor_net_guid: 30, payload: { WallActivated: true } },
+    property(40, 30, { WallActivated: true }),
   ])
   for (const compatible_checksum of [undefined, 2794273677]) {
     const path = screenPath + '.GameObject_Pandemic_E_SmokeScreenManager_C:' + name
@@ -521,7 +482,7 @@ test('wall points require exact layouts and matching actors in both interchange 
   const registry = table('net_guids', [{ net_guid: 70, path: 'MagazineAmmo', outer_net_guid: 75 }])
   const eventsWithOwner = ndjson('events', [
     { type: 'actor_spawned', time_ms: 10, actor_net_guid: 30, replication_class_path: path, location: [100, 200, 5], rotation: { yaw: 0 } },
-    { type: 'export_group_received', time_ms: 10, actor_net_guid: 10, payload: { PlayerState: 1 } },
+    property(10, 10, { PlayerState: 1 }),
   ])
   const group_path = path + '.GameObject_Sprinter_4_Tunnel_C_ClassNetCache'
   const companion = table('fields', [field(10, 10, 'PlayerState', 1), point(12, 100, { group_path }),
@@ -587,11 +548,9 @@ test('interleaved bodies use explicit cuts and preserve both sides of a teleport
 })
 
 test('a downed player can return in a partial recording with no health update', async () => {
-  const call = (time_ms, actor_net_guid, function_name, payload = {}) =>
-    ({ type: 'rpc_received', time_ms, actor_net_guid, function_name, payload })
   const movement = ndjson('movement', [move(10), move(20), ...[610, 630, 650, 660, 900].map(t => move(20, t))])
   const events = ndjson('events', [
-    { type: 'actor_spawned', time_ms: 0, actor_net_guid: 20, replication_class_path: '/Characters/Grenadier/Grenadier_PC' },
+    spawn(20, '/Characters/Grenadier/Grenadier_PC'),
     call(300, 50, 'MulticastReceivePlayerTemporaryDeathEvent_Point', { DownedPlayer: 2 }),
     call(450, 1, 'MulticastEndDownedTimer'),
     call(450, 20, 'MulticastRecoverWhileDowned', { RecoveredByPlayer: 1 }),
@@ -748,9 +707,8 @@ test('life ordering at a shared tick is independent of stream order on fresh and
       table('movement', [move(10), move(20)])])
     const valplay = await loadFiles([manifest(), ndjson('events', [
       ...kills.map(({ time1, group, word0, word1 }) => ({ type: 'server_timeline_event', time_ms: time1, event_group: group, word0, word1 })),
-      { type: 'rpc_received', time_ms: 500, actor_net_guid: 20, function_name: fn, payload },
-    ]), ndjson('movement', [10, 20].map(shooter_character_net_guid => ({ time_ms: 0, shooter_character_net_guid,
-      position: { x: 0, y: 200, z: 5 }, yaw: 135, pitch: 0 })))])
+      call(500, 20, fn, payload),
+    ]), ndjson('movement', [valMove(10), valMove(20)])])
     const packed = { ...jsonl, events: jsonl.events.slice().sort((a, b) => a.t - b.t || Number(b.kind === 'revive') - Number(a.kind === 'revive')) }
     for (const doc of [jsonl, valplay, await loadFiles([new File([JSON.stringify(packed)], 'bundle.json')])]) {
       const game = new Replay(doc)
@@ -782,8 +740,8 @@ test('packed, JSONL and paired Valplay preserve unknown shield life, measured ze
   const jsonl = await loadFiles([source, registry, fields, table('actors', [actor(30, path)]),
     table('movement', [move(10), move(20)])])
   const valplay = await loadFiles([source, registry, fields, ndjson('events', [
-    { type: 'actor_spawned', time_ms: 0, actor_net_guid: 30, replication_class_path: path },
-    { type: 'export_group_received', actor_net_guid: 10, time_ms: 0, payload: { PlayerState: 1 } },
+    spawn(30, path),
+    property(0, 10, { PlayerState: 1 }),
   ]), ndjson('movement', [move(10), move(20)])])
   const packed = await loadFiles([new File([JSON.stringify(jsonl)], 'bundle.json')])
   for (const data of [packed, jsonl, valplay]) {
@@ -871,7 +829,7 @@ test('a started surrender is scored separately and unstarted award rows do not c
       table('fields', result.flatMap((row, i) => rpc(40, 88, 'RoundResults[' + i + ']', row)))]),
     await loadFiles([manifest(), ndjson('movement', [move(10)]), ndjson('events', [
       { type: 'server_timeline_event', time_ms: 0, event_group: 'roundStarted', word0: 0 },
-      { type: 'export_group_received', time_ms: 40, actor_net_guid: 88, payload: { RoundResults: result } },
+      property(40, 88, { RoundResults: result }),
     ])]),
   ]
   for (const data of docs) {
@@ -1006,7 +964,7 @@ test('typed heal and decay members keep both overheal aliases independent throug
     const fields = table('fields', rows.map(fullRow), false, fieldSchema)
     const direct = await loadFiles([source, registry, fields, table('movement', [move(10)])])
     const paired = await loadFiles([source, registry, fields, ndjson('events', [
-      { type: 'export_group_received', actor_net_guid: 10, time_ms: 0, payload: { PlayerState: 1 } },
+      property(0, 10, { PlayerState: 1 }),
     ]), ndjson('movement', [move(10)])])
     for (const data of [direct, paired]) {
       assert.deepEqual(data.states.filter(s => Object.hasOwn(s, 'overheal')).map(s => [s.t, s.overheal]),
@@ -1128,11 +1086,10 @@ test('JSONL, Valplay and a v1 round trip agree on zero, interruption and invalid
   const typed = await loadFiles([manifest(), table('movement', [move(10)]), table('actors', [actor(40, '/TimedBomb', 110)]),
     table('events', [{ time1: 100, group: 'spikePlanted' }]), table('fields', ticks.flatMap(([t, values]) =>
       Object.entries(values).map(([k, v]) => field(t, 40, k, v, { packet_id: t }))))])
-  const grouped = await loadFiles([manifest(), ndjson('movement', [{ time_ms: 0, shooter_character_net_guid: 10,
-    position: { x: 0, y: 200, z: 5 }, yaw: 135, pitch: 0 }]), ndjson('events', [
+  const grouped = await loadFiles([manifest(), ndjson('movement', [valMove(10)]), ndjson('events', [
     { type: 'server_timeline_event', time_ms: 100, event_group: 'spikePlanted' },
-    { type: 'actor_spawned', time_ms: 110, actor_net_guid: 40, replication_class_path: '/TimedBomb' },
-    ...ticks.map(([time_ms, payload]) => ({ type: 'export_group_received', actor_net_guid: 40, time_ms, payload })),
+    spawn(40, '/TimedBomb', 110),
+    ...ticks.map(([t, payload]) => property(t, 40, payload)),
   ])])
   const read = doc => loadFiles([new File([JSON.stringify(doc)], 'review.json')])
   const reference = { ...typed, events: [{ kind: 'plant', t: 100 }, ...events] }
@@ -1188,9 +1145,8 @@ test('proxy custody, caster and movement stop at each handoff or close in both d
       ...actors.map(({ event, actor_net_guid, time_ms, class_path, spawn_x }) =>
         ({ actor_net_guid, time_ms, type: event === 'open' ? 'actor_spawned' : 'actor_closed',
           replication_class_path: class_path, location: { x: spawn_x, y: 200, z: 5 } })),
-      ...props.map(([time_ms, actor_net_guid, k, v]) => ({ time_ms, actor_net_guid, type: 'export_group_received', payload: { [k]: v } })),
-      ...calls.map(([time_ms, actor_net_guid, function_name, payload]) => ({ time_ms, actor_net_guid, type: 'rpc_received',
-        function_name, payload: Object.keys(payload).length ? payload : { '': 0 } })),
+      ...props.map(([t, id, k, v]) => property(t, id, { [k]: v })),
+      ...calls.map(([t, id, name, args]) => call(t, id, name, Object.keys(args).length ? args : { '': 0 })),
       ...markers.map(({ time1, group }) => ({ time_ms: time1, type: 'server_timeline_event', event_group: group })),
     ].sort(byTime)
     const expected = [
