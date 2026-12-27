@@ -341,7 +341,13 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     readings = projection.shields.entries if projection.shields else views["armor"]
     projection.changes.extend(
         armor_changes(
-            readings, projection.pawns, source.diag, shields, projection.balances, projection.effects
+            readings,
+            projection.pawns,
+            source.diag,
+            shields,
+            projection.balances,
+            projection.effects,
+            source.registry,
         )
     )
     projection.changes.sort(key=lambda e: e["t"])

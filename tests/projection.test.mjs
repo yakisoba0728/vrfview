@@ -761,6 +761,65 @@ const put = (t, body, slot, item, compatible_checksum = 914122246) => field(t, b
 const emptyShield = { armorType: null, armor: null, regenPool: undefined }
 const plasma = (armor, regenPool) => ({ armorType: 'Plasma', armor, regenPool })
 
+test('pre-binding life is scoped to a pawn, shield opening, section and tick', async () => {
+  const path = '/Equippables/Armor/PlasmaArmorItem'
+  const registry = table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }])
+  const cases = JSON.parse(readFileSync(new URL('./fixtures/shield-attachment.json', import.meta.url), 'utf8'))
+  for (const [sequence, recipient, expected] of cases) {
+    const rows = [field(0, 10, 'PlayerState', 1)]
+    for (const op of sequence.split(' ')) {
+      if (op === 'bind') rows.push(bind(2, recipient * 10, 130))
+      else if (op === 'attach' || op === 'empty') rows.push(put(2, recipient * 10, 130, op === 'attach' ? 30 : 0))
+      else if (op.startsWith('pawn') || op === 'prior') rows.push(...rpc(op === 'prior' ? 1 : 2, 10, 'MulticastSectionLifeChange', {
+        'LifeChangeEvents[0].ChangedComponent': 300, 'LifeChangeEvents[0].LifeResult': op === 'pawn0' ? 0 : 7,
+      }))
+      else rows.push(...rpc(2, 30, 'MulticastNotifySetLife',
+        op === 'omit' ? { bNewAlive: true } : { NewLife: op === 'item0' ? 0 : 9, bNewAlive: true })
+        .map(r => ({ ...r, object_net_guid: 300 })))
+    }
+    const fields = table('fields', rows.map(fullRow), false, fieldSchema)
+    const meta = manifest({ adapter: { net_guid_rows_read: 1, field_rows_read: rows.length } })
+    for (const files of [
+      [table('actors', [actor(30, path)]), table('movement', [move(10), move(20)])],
+      [ndjson('events', [spawn(30, path), property(0, 10, { PlayerState: 1 })]), ndjson('movement', [move(10), move(20)])],
+    ]) {
+      const replay = new Replay(await loadFiles([meta, registry, fields, ...files]))
+      assertSeeks(replay, [[2, recipient, plasma(expected)], [0, recipient, { armor: undefined }], [2, recipient, plasma(expected)]])
+    }
+  }
+})
+
+test('a balance before a same-tick close cannot attach to a later opening', async () => {
+  const path = '/Equippables/Armor/PlasmaArmorItem'
+  const actors = [actor(30, path), { ...close(30, 5), packet_id: 60 }, { ...actor(30, path, 5), packet_id: 61 }]
+  const registry = table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }])
+  for (const packet of [59, 61]) {
+    const fields = [...rpc(5, 10, 'MulticastSectionLifeChange',
+      { 'LifeChangeEvents[0].ChangedComponent': 300, 'LifeChangeEvents[0].LifeResult': 0 }, packet),
+      bind(5, 10, 130), put(5, 10, 130, 30)]
+    const replay = new Replay(await loadFiles([manifest(), registry, table('actors', actors),
+      table('movement', [move(10)]), table('fields', fields)]))
+    assertSeeks(replay, [[5, 1, plasma(packet === 61 ? 0 : null)], [4, 1, { armor: undefined }]])
+  }
+})
+
+test('an explicit post-revival section identifies the pawn even with another registered section', async () => {
+  const path = '/Equippables/Armor/PlasmaArmorItem'
+  for (const count of [1, 2]) for (const conflict of [false, true]) {
+    const registry = table('net_guids', [300, 301].slice(0, count).map(net_guid =>
+      ({ net_guid, path: 'AttachedDamageSection', outer_net_guid: 30 })))
+    const rows = [bind(1, 10, 130), put(2, 10, 130, 30), field(3, 30, 'Owner', conflict ? 20 : 10),
+      ...rpc(20, 10, 'MulticastReceivePlayerResurrectEvent', { ResurrectedPlayer: 1 }),
+      ...rpc(21, 10, 'MulticastSectionLifeChange', {
+        'LifeChangeEvents[0].ChangedComponent': 300, 'LifeChangeEvents[0].LifeResult': 17,
+      })]
+    const replay = new Replay(await loadFiles([manifest(), registry, table('actors', [actor(30, path)]),
+      table('movement', [move(10), move(20)]), table('fields', rows)]))
+    const restored = conflict ? { armor: undefined, armorType: undefined } : plasma(17)
+    assertSeeks(replay, [[21, 1, restored], [20, 1, { armor: undefined }], [21, 1, restored]])
+  }
+})
+
 test('packed, JSONL and paired Valplay preserve unknown shield life, measured zeros and coverage', async () => {
   const path = '/Equippables/Armor/PlasmaArmorItem'
   const rows = [field(0, 10, 'PlayerState', 1), bind(1, 10, 130), put(2, 10, 130, 30),

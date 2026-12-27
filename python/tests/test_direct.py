@@ -324,6 +324,87 @@ class DirectTests(FieldCase):
             [doc["provenance"]["counts"][k] for k in ("progress", "fuse", "defusing")], [6, 3, 2]
         )
 
+    def test_pre_binding_life_is_scoped_to_the_same_pawn_item_section_and_tick(self):
+        path = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "shield-attachment.json"
+        base = self.rows[:]
+        for sequence, recipient, expected in json.loads(path.read_text(encoding="utf-8")):
+            with self.subTest(sequence=sequence, recipient=recipient):
+                self.rows = base[:]
+                body = 10 if recipient == 1 else 12
+                for op in sequence.split():
+                    if op == "bind":
+                        self.rows.append(binding(1000, body, 130, 13, 1867528214))
+                    elif op in ("attach", "empty"):
+                        self.rows.append(contents(1000, body, 130, 50 if op == "attach" else 0))
+                    elif op.startswith("pawn") or op == "prior":
+                        self.rpc(
+                            999 if op == "prior" else 1000,
+                            10,
+                            "MulticastSectionLifeChange",
+                            **{
+                                "LifeChangeEvents[0].ChangedComponent": 91,
+                                "LifeChangeEvents[0].LifeResult": 0.0 if op == "pawn0" else 7.0,
+                            },
+                        )
+                    else:
+                        if op != "omit":
+                            self.field(
+                                1000,
+                                50,
+                                "MulticastNotifySetLife.NewLife",
+                                0.0 if op == "item0" else 9.0,
+                                object_net_guid=91,
+                            )
+                        self.field(1000, 50, "MulticastNotifySetLife.bNewAlive", True, object_net_guid=91)
+                changes = [
+                    s
+                    for s in self.project()["states"]
+                    if s["t"] == 1000 and s["p"] == recipient and "armor" in s
+                ]
+                self.assertEqual(next(s["armorType"] for s in reversed(changes) if "armorType" in s), "Heavy")
+                self.assertEqual(changes[-1]["armor"], expected)
+
+    def test_shield_measurement_must_belong_to_the_equipped_opening(self):
+        actors = [dict(r, packet_id=r["time_ms"]) for r in self.read("actors")]
+        actors.extend(
+            [
+                dict(actors[7], time_ms=1000, packet_id=1000, event="close"),
+                dict(actors[7], time_ms=1000, packet_id=1001),
+            ]
+        )
+        self.table("actors", sorted(actors, key=lambda r: r["time_ms"]))
+        base = self.rows[:]
+        for packet in (999, 1001):
+            self.rows = base[:]
+            for key, value in [("ChangedComponent", 91), ("LifeResult", 0.0)]:
+                self.field(
+                    1000, 10, "MulticastSectionLifeChange.LifeChangeEvents[0]." + key, value, packet_id=packet
+                )
+            self.rows.extend([binding(1000, 10, 130, 13, 1867528214), contents(1000, 10, 130, 50)])
+            observed = [
+                s for s in self.project()["states"] if s["t"] == 1000 and s.get("armorType") == "Heavy"
+            ]
+            self.assertEqual([s["armor"] for s in observed], [0 if packet == 1001 else None])
+
+    def test_named_revived_section_does_not_require_item_wide_uniqueness(self):
+        registry, base = self.read("net_guids"), self.rows[:]
+        for count in (1, 2):
+            self.table("net_guids", registry + [dict(registry[1], net_guid=92)] * (count - 1))
+            for conflict in (False, True):
+                self.rows = [*base, binding(917, 12, 300, 13, 1867528214), contents(918, 12, 300, 50)]
+                self.field(920, 50, "Owner", 10 if conflict else 12)
+                self.rpc(1000, 12, "MulticastReceivePlayerResurrectEvent", ResurrectedPlayer=8)
+                self.rpc(
+                    1001,
+                    12,
+                    "MulticastSectionLifeChange",
+                    **{"LifeChangeEvents[0].ChangedComponent": 91, "LifeChangeEvents[0].LifeResult": 17.0},
+                )
+                observed = [s for s in self.project()["states"] if s["t"] == 1001 and "armor" in s]
+                self.assertEqual(
+                    observed, [] if conflict else [{"t": 1001, "p": 2, "armorType": "Heavy", "armor": 17}]
+                )
+
     def test_revived_shield_needs_a_new_pawn_reading_on_the_same_binding(self):
         self.rows.extend([binding(917, 12, 300, 13, 1867528214), contents(918, 12, 300, 50)])
         self.rpc(1000, 12, "MulticastReceivePlayerResurrectEvent", ResurrectedPlayer=8)

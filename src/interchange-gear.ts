@@ -29,7 +29,7 @@ export class Gear {
   private shields = new Map<number, number>()
   private sections = new Map<number, number | null>()
   private pools = new Map<number, number>()
-  private balances = new Map<number, { t: number, life: number | null }>()
+  private balances = new Map<number, { t: number, section: number, body?: number, life: number | null }>()
   private writes: { t: number, run: () => void }[] = []
   private bodies = new Map<number, number>()
   private resolve!: Resolve
@@ -187,7 +187,7 @@ export class Gear {
     }
     const balance = item ? this.balances.get(item) : undefined
     const changes: Update['changes'] = { t, armorType: armor(this.actors.itemPath(item, t)) ?? null,
-      armor: item === 0 ? 0 : balance?.t === t ? balance.life : null }
+      armor: item === 0 ? 0 : balance?.t === t && (!balance.body || balance.body === body) ? balance.life : null }
     if (item && changes.armorType === 'Plasma' && this.pools.has(item)) changes.regenPool = this.pools.get(item)
     this.updates.push({ pawn: body, changes })
   }
@@ -210,22 +210,27 @@ export class Gear {
   private balance(t: number, item: number, component: number, payload: Row, mark: Mark) {
     if (payload.bNewAlive !== true || !armor(this.actors.itemPath(item, t))) return
     if (this.sections.get(item) !== component) { this.diagnostics.missingArmorSection++; return }
-    const life = finite(payload.NewLife) ? payload.NewLife : null, prior = this.balances.get(item)
-    if (life === null && prior?.t === t && prior.life === 0) return
-    this.balances.set(item, { t, life })
-    const pawn = this.shields.get(item)
-    if (pawn) this.measured(t, item, pawn, life, false, mark)
+    this.measured(t, item, component, finite(payload.NewLife) ? payload.NewLife : null, mark)
   }
 
-  private measured(t: number, item: number, pawn: number, life: number | null, pawnReading: boolean, mark: Mark) {
-    const inv = this.inventories.get(pawn)
+  private measured(t: number, item: number, section: number, life: number | null, mark: Mark, body?: number) {
+    if (this.actors.life(item, t, mark.packet) !== this.actors.life(item, t)) return
+    const owner = this.shields.get(item), pawn = body ?? owner
+    if (body && owner && body !== owner) return
+    const prior = this.balances.get(item)
+    if (life === null && prior?.t === t && prior.section === section && prior.life === 0 &&
+        (!pawn || !prior.body || pawn === prior.body)) return
+    const inv = pawn ? this.inventories.get(pawn) : undefined
+    if (inv?.shield && inv.shield !== item) return
     const changes: Update['changes'] = { t, armor: life }
-    if (inv?.suspended) {
-      if (life === null || !this.actors.attached(item, t, pawn, pawnReading, mark)) return
+    if (pawn && inv?.suspended) {
+      if (life === null || !this.actors.attached(item, t, pawn, body !== undefined, mark)) return
       inv.suspended = false
       changes.armorType = armor(this.actors.path(item, t))
       if (changes.armorType === 'Plasma' && this.pools.has(item)) changes.regenPool = this.pools.get(item)
     }
+    this.balances.set(item, { t, life, body: pawn, section })
+    if (!pawn || inv && Object.hasOwn(inv.slots, 'armorType') && inv.shield !== item) return
     this.updates.push({ pawn, changes })
   }
 
@@ -242,11 +247,7 @@ export class Gear {
       if (path === 'HealthDamageSection') key = 'hp'
       else if (path === 'OverhealDamageSection' || path === 'DamageSection_Vampire_Q_BloodArmor') key = 'overheal'
       else if (path === 'AttachedDamageSection' && outer && armor(this.actors.itemPath(outer, t))) {
-        const inv = this.inventories.get(body)
-        if (inv && Object.hasOwn(inv.slots, 'armorType') && inv.shield !== outer) continue
-        if (inv?.suspended && this.sections.get(outer) !== id) continue
-        this.balances.set(outer, { t, life: v })
-        this.measured(t, outer, body, v, true, mark)
+        this.measured(t, outer, id, v, mark, body)
         continue
       } else continue
       this.updates.push({ pawn: body, changes: { t, [key]: v } })

@@ -335,7 +335,13 @@ def _armor(folder):
                 if sections.setdefault(opening, section) != section:
                     sections[opening] = None
             keys = ("physical_row_ordinal", "section_net_guid", "character_net_guid", "item_class", "time_ms")
-            entries.append({"item_net_guid": row.get("item_net_guid"), **{key: row[key] for key in keys}})
+            entries.append(
+                {
+                    "item_net_guid": row.get("item_net_guid"),
+                    "packet_id": row.get("packet_id"),
+                    **{key: row[key] for key in keys},
+                }
+            )
     with (folder / "observations.ndjson").open(encoding="utf-8") as rows:
         for line in rows:
             row = json.loads(line)
@@ -354,6 +360,7 @@ def _armor(folder):
                         "physical_row_ordinal": row["physical_row_ordinal"],
                         "time_ms": row["parameters"][0]["time_ms"],
                         "packet_id": row["parameters"][0].get("packet_id"),
+                        "item_net_guid": row["parameters"][0].get("actor_net_guid"),
                         "section_net_guid": section,
                         "pool" if pool else "life": event.get("value"),
                     }

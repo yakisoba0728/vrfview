@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from .lifetimes import path_at
 from .observations import FieldOrder, armor_type
 from .source import finite
@@ -68,20 +70,30 @@ class ShieldReadings:
         self.entries.append(row)
 
 
-def armor_changes(entries, pawns, diag, shields=(), balances=(), actors=None):
+class Pending(NamedTuple):
+    life: float
+    body: int | None
+    placed: bool
+
+
+def armor_changes(entries, pawns, diag, shields=(), balances=(), actors=None, registry=None):
     """A typed inventory slot takes precedence over the item's last known owner."""
     owners, inventory, pools, sections = {}, {}, {}, {}
     pending, depleted, equipped = {}, {}, {}
     bound, suspended = set(), set()
 
-    def detach(player):
+    def detach(player, t):
         suspended.discard(player)
         equipped.pop(player, None)
         old = inventory.pop(player, None)
         if old is not None:
             owners.pop(old, None)
             depleted.pop(old, None)
+            pending.pop((t, old), None)
 
+    for section, (name, actor) in (registry or {}).items():
+        if name == "AttachedDamageSection" and sections.setdefault(actor, section) != section:
+            sections[actor] = None
     for row in (*entries, *balances):
         if actor := row.get("item_net_guid"):
             section = row["section_net_guid"]
@@ -92,7 +104,9 @@ def armor_changes(entries, pawns, diag, shields=(), balances=(), actors=None):
         change = {"p": p, "t": t, "armor": value}
         if p in suspended:
             body, item = equipped[p]
-            if value is None or not actors or sections.get(item) != section or pawn not in (None, body):
+            if value is None or not actors or pawn not in (None, body):
+                return None
+            if pawn is None and sections.get(item) != section:
                 return None
             mark = FieldOrder(row.get("physical_row_ordinal"), row.get("packet_id"))
             kind = armor_type(path_at(actors.history, item, t, packet=mark.packet))
@@ -119,21 +133,13 @@ def armor_changes(entries, pawns, diag, shields=(), balances=(), actors=None):
         if closed := row.get("closed"):
             section = sections.get(closed) or ("slot", closed)
             pools.pop(section, None)
+            pending.pop((t, section), None)
             if previous := owners.get(section):
-                detach(previous)
+                detach(previous, t)
                 yield {"p": previous, "t": t, "armorType": None, "armor": None}
             continue
-        if "balance" in row:
-            p, section = row["player"], row["section_net_guid"]
-            linked = inventory.get(p) in (section, ("slot", row["item_net_guid"]))
-            if (p not in bound or linked) and (
-                change := measured(p, section, t, row["balance"], row, row.get("character_net_guid"))
-            ):
-                yield change
-            else:
-                diag["unplacedArmorLife"] += 1
-            continue
-        player = pawns.get(row.get("character_net_guid"))
+        body = row.get("character_net_guid")
+        player = pawns.get(body)
         if "slot" in row:
             bound.add(player)
             actor = row["slot"]
@@ -145,13 +151,25 @@ def armor_changes(entries, pawns, diag, shields=(), balances=(), actors=None):
                     pools.pop(inventory[player], None)
                     depleted.pop(inventory[player], None)
                 else:
-                    detach(player)
+                    detach(player, t)
                 yield {"p": player, "t": t, "armorType": None, "armor": 0 if actor == 0 else None}
                 continue
             section = sections.get(actor) or ("slot", actor)
         else:
             section = row["section_net_guid"]
-            if player in bound:
+            actor = row.get("item_net_guid")
+            if (
+                actor
+                and actors
+                and actors.current(actor, t, row.get("packet_id")) is not actors.current(actor, t)
+            ):
+                continue
+            if "balance" in row:
+                section = sections.get(actor) or ("slot", actor)
+            elif actor and sections.get(actor) != section:
+                diag["missingArmorSection"] += 1
+                continue
+            elif player in bound:
                 continue
         if not section:
             diag["missingArmorSection"] += 1
@@ -168,37 +186,51 @@ def armor_changes(entries, pawns, diag, shields=(), balances=(), actors=None):
             else:
                 diag["invalidShield"] += 1
             continue
-        if "life" in row:
-            life = row["life"] if finite(row["life"]) else None
+        if "life" in row or "balance" in row:
+            p = row.get("player", previous)
+            wrong_body = body and p in equipped and equipped[p][0] != body
+            if p and (previous not in (None, p) or inventory.get(p, section) != section or wrong_body):
+                diag["unplacedArmorLife"] += 1
+                continue
+            value = row.get("balance", row.get("life"))
+            life = value if finite(value) else None
             if life is None and previous and depleted.get(section) == (t, previous):
                 continue
-            if previous and (change := measured(previous, section, t, life, row)):
-                yield change
-                if life is None:
+            placed = bool(p and (previous or p not in bound))
+            if placed:
+                if change := measured(p, section, t, life, row, body):
+                    yield change
+                elif life is not None:
                     diag["unplacedArmorLife"] += 1
-            elif life is not None:
-                pending[t, section] = life
-            elif pending.get((t, section)) != 0:
-                pending.pop((t, section), None)
+            if not previous:
+                if life is not None:
+                    pending[t, section] = Pending(life, body, placed)
+                elif (saved := pending.get((t, section))) and saved.life == 0:
+                    continue
+                else:
+                    pending.pop((t, section), None)
+            if life is None:
                 diag["unplacedArmorLife"] += 1
             continue
         if player == previous and player not in suspended:
             continue
         if previous and previous != player:
-            detach(previous)
+            detach(previous, t)
             yield {"p": previous, "t": t, "armorType": None, "armor": None}
         if player:
-            detach(player)
+            saved = pending.pop((t, section), None)
+            detach(player, t)
             owners[section] = player
             inventory[player] = section
             if "slot" in row:
                 equipped[player] = row["character_net_guid"], row["slot"]
             kind = armor_type(row["item_class"])
             # Some purchases write life just before the slot in the same tick.
-            change = {"p": player, "t": t, "armorType": kind, "armor": pending.pop((t, section), None)}
+            life = saved.life if saved and saved.body in (None, body) else None
+            change = {"p": player, "t": t, "armorType": kind, "armor": life}
             if change["armor"] == 0:
                 depleted[section] = (t, player)
             if kind == "Plasma" and section in pools:
                 change["regenPool"] = pools[section]
             yield change
-    diag["unplacedArmorLife"] += len(pending)
+    diag["unplacedArmorLife"] += sum(not value.placed for value in pending.values())
