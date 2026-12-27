@@ -17,6 +17,8 @@ from .source import counters, timestamp
 # Each report is produced in isolation and removed before the next one starts.
 REPORTS = {
     "rounds": None,
+    "ability_resources": "casts",
+    "lives": "calls",
     "spike_carrier": None,
     "spike_interactions": None,
     "active_effects": None,
@@ -153,8 +155,17 @@ def _parquet(name, path):
         columns = list(COLUMNS[name])
         if not set(columns) <= set(table.schema_arrow.names):
             raise ValueError("Missing view columns")
-        if name == "active_effects" and "class_path" in table.schema_arrow.names:
-            columns.append("class_path")
+        optional = {
+            "rounds": ("reset_ms", "start_ms"),
+            "active_effects": ("class_path",),
+            "damage_events": (
+                "damage_taken",
+                "damage_type_name",
+                "weapon_class_path",
+                "kill_credit_player_state",
+            ),
+        }
+        columns.extend(c for c in optional.get(name, ()) if c in table.schema_arrow.names)
         return [
             row
             for batch in table.iter_batches(columns=columns, use_threads=False)
@@ -168,6 +179,8 @@ def _check_view(name, row):
         return
     if not timestamp(row[clock]):
         raise ValueError("Invalid view time")
+    if name == "ability_resources" and not all(timestamp(row[k]) for k in ("round", "slot", "phase")):
+        raise ValueError("Invalid cast identity")
     end = (
         row.get("to_ms")
         if name == "spike_carrier"
@@ -277,7 +290,28 @@ def _armor(folder):
 
 
 def _project(name, row):
-    # Keep neither raw evidence nor account metadata, even in intermediate collections.
+    if name == "ability_resources":
+        values = row["values"]
+        return {
+            "time_ms": row["first_seen_ms"],
+            "state": row["source_player_state_net_guid"],
+            "body": row["source_character_net_guid"],
+            "round": values["round"],
+            "slot": values["slot"],
+            "phase": row["first_round_phase"],
+            "clock": values["cast_time"],
+            "location": values["cast_location"],
+        }
+    if name == "lives":
+        if row["status"] != "decoded":
+            raise ValueError("Unverified life observation")
+        return {
+            "time_ms": row["time_ms"],
+            "function": row["function"],
+            "body": row["target"]["character_net_guid"],
+            "state": row["target"]["player_state_net_guid"],
+            "caster": (row.get("caster") or {}).get("player_state_net_guid"),
+        }
     keys = {
         "firing": ("firing", "position"),
         "blinds": ("status", "end", "invalidated_at"),

@@ -37,13 +37,13 @@ FIELDS = (
     r"Owner|Instigator|CurrentDefuser|TimeRemainingToExplode|DefuseProgress|PlantedAtSite|"
     r"Bomb(PlantedRPC(\.(BombPlanter|PlantSite|PlantLocation))?|PlantStartRPC\.Planter|"
     r"PlantStopRPC.*|DefuseStartRPC\.Defuser|DefusedRPC\.DefusingCharacter)|"
-    r"MulticastReceivePlayerResurrectEvent\.ResurrectedPlayer|"
+    r"MulticastReceivePlayerResurrectEvent\.(ResurrectedPlayer|ResurrectorPlayer)|"
     r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageCauser|DamageDealt|"
     r"DamageImpactLocation|DamageOrigin|bDamageKilledTarget|bIsWallPenetration|DamagedBone)|"
     r"Multicast(NotifyDamage_(Point|Base)|SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
     r"MulticastAddSmokeScreenPoint\.Translation|"
-    r"AbilityCastsThisRound\[\d+\]\.(Player|Round|Slot|CastTime|CastLocation)(_.+)?|"
+    r"AbilityCastsThisRound\[\d+\]\.(Player|Round|RoundPhase|Slot|CastTime|CastLocation)(_.+)?|"
     r"ReplayPlayContinuousEffectAtLocation\.(248|ObjectValues|VectorValues|FloatValues))$"
 )
 

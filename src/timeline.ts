@@ -146,7 +146,7 @@ export class Timeline {
     for (const e of this.markers) {
       const pos = x(e.t)
       ctx.save(); ctx.translate(pos, mid)
-      const highlight = this.board.follow && (e.p === this.board.follow || e.target === this.board.follow)
+      const highlight = this.board.follow && (e.p === this.board.follow || e.target === this.board.follow || e.caster === this.board.follow)
       if (e.kind === 'kill') {
         const team = side(this.board.info.players.get(e.p ?? 0)?.team, r)
         ctx.fillStyle = palette[team]

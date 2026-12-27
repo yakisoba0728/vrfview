@@ -59,7 +59,7 @@ export class Descriptions {
   }
 
   skill(e: ReplayEvent) {
-    return this.view.art.skill(e, this.players.get(e.p ?? 0)?.agent)
+    return this.view.art.skill(e, this.players.get(e.caster ?? e.p ?? 0)?.agent)
   }
 
   spike() {
@@ -98,6 +98,9 @@ export class Descriptions {
     }
     if (e.kind === 'shot') return join(t('shot'), who, weapon, e.burst !== undefined && t('burst', e.burst), e.ammo !== undefined && t('ammo', e.ammo))
     if (e.kind === 'defusing' && e.active === false) return t('defuseStop')
+    if (e.kind === 'revive' && e.caster) {
+      return join(t('revive'), skill?.name, e.caster === e.p ? who : this.name(e.caster) + ' → ' + who)
+    }
     const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) : e.p ? who : e.effectAgent && art.agent(e.effectAgent)
     const action = t(e.kind)
     const ability = skill && skill.name + ' (' + slotKeys[skill.slot] + ')'

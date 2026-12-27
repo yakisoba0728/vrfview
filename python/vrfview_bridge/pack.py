@@ -23,7 +23,7 @@ from .observations import (
     weapon,
     xyz,
 )
-from .rounds import RoundLog, site_name
+from .rounds import Cast, RoundLog, site_name
 from .source import Export, finite, public, timestamp, version_text
 from .views import collect
 
@@ -54,6 +54,7 @@ class Projection:
         self.last_t = 0
 
     def read(self):
+        casts = {}
         for t, actor, name, values in event_groups(self.source, self.inventory):
             self.last_t = max(self.last_t, t)
             value = values.get("")
@@ -93,15 +94,19 @@ class Projection:
                 event = shot(self.source, t, values, self.tags, self.states)
                 if event:
                     self.events.append(event)
-            elif name == "MulticastReceivePlayerResurrectEvent":
+            elif name == "MulticastReceivePlayerResurrectEvent" and "lives" not in self.views:
                 p = self.states.get(values.get("ResurrectedPlayer"))
                 if p:
-                    self.events.append(item(t=t, kind="revive", p=p))
-            elif name.startswith("AbilityCastsThisRound["):
+                    self.events.append(
+                        item(t=t, kind="revive", p=p, caster=self.states.get(values.get("ResurrectorPlayer")))
+                    )
+            elif name.startswith("AbilityCastsThisRound[") and "ability_resources" not in self.views:
                 p = self.subjects.get(values.get("Player"))
                 clock, slot, number = (values.get(k) for k in ("CastTime", "Slot", "Round"))
-                if p and all(finite(x) for x in (clock, number, slot)):
-                    self.rounds.casts[p, number, slot, clock] = xyz(values.get("CastLocation"), self.diag)
+                if p and finite(clock) and timestamp(number) and timestamp(slot):
+                    at = xyz(values.get("CastLocation"), self.diag)
+                    key = (p, number, slot, clock, values.get("RoundPhase"))
+                    casts.setdefault(key, Cast(*key, at, t))
             elif name == "MulticastAddSmokeScreenPoint":
                 point = xyz(values.get("Translation"), self.diag)
                 if point:
@@ -111,6 +116,7 @@ class Projection:
             if body and name.startswith("Multicast"):
                 self.changes.extend(snapshot_fields(self.source, body, t, values))
 
+        self.rounds.casts.extend(casts.values())
         for p, teams in self.teams.items():
             if len(teams) == 1:
                 self.players[p - 1]["team"] = next(iter(teams))
@@ -183,6 +189,25 @@ class Projection:
         )
 
     def enrich(self):
+        for row in self.views.get("ability_resources", ()):
+            p = self.states.get(row["state"])
+            if not p or p != self.pawns.get(row["body"]):
+                self.diag["unplacedCast"] += 1
+                continue
+            at = xyz(row["location"], self.diag)
+            self.rounds.casts.append(
+                Cast(p, row["round"], row["slot"], row["clock"], row["phase"], at, row["time_ms"])
+            )
+        for row in self.views.get("lives", ()):
+            p = self.states.get(row["state"])
+            if (
+                row["function"] == "MulticastReceivePlayerResurrectEvent"
+                and p
+                and p == self.pawns.get(row["body"])
+            ):
+                self.events.append(
+                    item(t=row["time_ms"], kind="revive", p=p, caster=self.states.get(row["caster"]))
+                )
         self.changes.extend(armor_changes(self.views.get("armor", ()), self.pawns, self.diag))
         for row in self.views.get("spike_interactions", ()):
             start, end = row["start_time_ms"], row["end_time_ms"]

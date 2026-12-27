@@ -48,6 +48,7 @@ export type ReplayEvent = {
   kind: Kind
   p?: number
   target?: number
+  caster?: number
   end?: number
   at?: Vec
   vector?: Vec
@@ -190,6 +191,7 @@ export function validate(value: unknown): Bundle {
         check(label(e.kind) && kinds.has(e.kind), 'event kind')
         check(e.effectAgent === undefined || (label(e.effectAgent) && /^[a-z]{2,24}$/i.test(e.effectAgent)), 'effect agent')
         check(e.target === undefined || id(e.target), 'target player')
+        check(e.caster === undefined || e.kind === 'revive' && id(e.caster), 'revive caster')
         check(e.end === undefined || (timestamp(e.end) && e.end >= e.t), 'effect duration')
         check(e.at === undefined || point(e.at, 3), 'event position')
         check(e.vector === undefined || point(e.vector, 3), 'event direction')

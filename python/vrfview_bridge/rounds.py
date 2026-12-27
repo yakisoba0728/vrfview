@@ -4,12 +4,21 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import defaultdict
+from typing import NamedTuple
 
 from .observations import coords, item
-from .source import timestamp
+from .source import finite, timestamp
 
 TEAMS = ("Red", "Blue")
-OUTCOMES = {"elimination", "defuse", "detonation", "time_expired", "bomb_detonated", "surrendered"}
+OUTCOMES = {
+    "elimination",
+    "defuse",
+    "detonate",
+    "detonation",
+    "time_expired",
+    "bomb_detonated",
+    "surrendered",
+}
 TIMELINE = {
     "characterDeath": "kill",
     "spikePlanted": "plant",
@@ -38,6 +47,32 @@ def observed_site(reports, located, diag):
     return None
 
 
+class Cast(NamedTuple):
+    player: int
+    number: int
+    slot: int
+    clock: float
+    phase: int | None
+    at: list | None
+    seen: int
+
+    def time(self, epoch):
+        """Setup uses reset or buy start. Post-round casts can retain the live clock."""
+        if not epoch or not finite(self.clock) or self.clock < 0:
+            return None
+        start, stop, buy, live, post = epoch
+        offset = round(self.clock * 1000)
+        origin = {2: start, 3: buy, 4: live, 5: live, None: live}.get(self.phase)
+        if self.phase == 5 and post is not None and (live is None or live + offset < post - 50):
+            origin = post
+        if origin is None:
+            return None
+        t = origin + offset
+        if self.phase == 3 and live is not None and t >= live:
+            return None
+        return t if start <= t < stop and t <= self.seen + 50 else None
+
+
 class RoundLog:
     def __init__(self, source, views, pawns):
         self.source = source
@@ -48,7 +83,7 @@ class RoundLog:
         }
         self.results, self.phases = defaultdict(dict), defaultdict(list)
         self.plants, self.defusers, self.site_reports = [], [], []
-        self.casts = {}
+        self.casts = []
 
     def phase(self, trusted, key, code, start, stop):
         value = trusted.get(key)
@@ -56,7 +91,7 @@ class RoundLog:
             return value
         return next((t for t in self.phases[code] if start <= t < stop), None)
 
-    def segments(self, tracks, last_t, events):
+    def boundaries(self, tracks):
         starts = []
         for row in self.source.timeline:
             if row["group"] != "roundStarted":
@@ -76,6 +111,21 @@ class RoundLog:
         if not starts:
             self.diag["unsegmented"] += 1
             starts = [(min(tr["samples"][0] for tr in tracks), None)]
+        # Respawn and inventory writes between reset and roundStarted
+        # already belong to the new round.
+        resets = sorted(set(self.phases[2]))
+        previous = -1
+        for native, number in starts:
+            reset = self.verified.get(number, {}).get("reset_ms")
+            if not timestamp(reset):
+                candidates = resets[bisect_right(resets, previous) : bisect_right(resets, native)]
+                reset = candidates[0] if len(candidates) == 1 else None
+            start = reset if reset is not None and previous < reset <= native else native
+            yield start, number, native
+            previous = native
+
+    def segments(self, tracks, last_t, events):
+        starts = list(self.boundaries(tracks))
         duration = self.source.manifest.get("duration_ms")
         end = max(
             duration if timestamp(duration) else 0,
@@ -88,7 +138,8 @@ class RoundLog:
             raise ValueError("Export round boundaries exceed the replay clock")
         results = {v["RoundNumber"]: v for v in self.results.values() if timestamp(v.get("RoundNumber"))}
         rounds = []
-        for index, (start, number) in enumerate(starts):
+        epochs = {}
+        for index, (start, number, native) in enumerate(starts):
             stop = starts[index + 1][0] if index + 1 < len(starts) else end
             if stop <= start:
                 raise ValueError("Export contains duplicate or reversed round boundaries")
@@ -105,6 +156,8 @@ class RoundLog:
             if post is not None and live is not None and post < live:
                 self.diag["invalidPhaseOrder"] += 1
                 post = None
+            buy = self.phase(trusted, "start_ms", 3, start, stop)
+            epochs[number] = (start, stop, native if buy is None else buy, live, post)
             rounds.append(
                 item(
                     number=index + 1,
@@ -118,14 +171,12 @@ class RoundLog:
                     result=result if result in OUTCOMES else None,
                 )
             )
-        for (p, number, slot, clock), at in self.casts.items():
-            segment = next((r for r in rounds if r.get("sourceNumber") == number), {})
-            if "live" in segment:
-                t = segment["live"] + round(clock * 1000)
-                if segment["start"] <= t < segment["end"]:
-                    events.append(item(t=t, p=p, kind="ability", slot=slot, at=at))
-                    continue
-            self.diag["unplacedCast"] += 1
+        for cast in self.casts:
+            time = cast.time(epochs.get(cast.number))
+            if time is not None:
+                events.append(item(t=time, p=cast.player, kind="ability", slot=cast.slot, at=cast.at))
+            else:
+                self.diag["unplacedCast"] += 1
         return rounds
 
     def timeline(self, rounds, events):

@@ -6,7 +6,7 @@ import { groups, mergeTracks, metrics, num, opposite, placed, publicBuild, publi
 import type { Row } from './interchange.js'
 import { roundIndex } from './playback.js'
 
-type Ref = { state?: number, pawn?: number, target?: number, event: ReplayEvent }
+type Ref = { state?: number, pawn?: number, target?: number, caster?: number, event: ReplayEvent }
 export class Projection {
   private timeline: { t: number, number?: number }[] = []
   private phases: [number, number][] = []
@@ -203,8 +203,9 @@ export class Projection {
     } else if (r.type === 'rpc_received') {
       if (r.function_name === 'MulticastSetPhase' && finite(payload.NewPhase)) this.phases.push([t, payload.NewPhase])
       if (r.function_name === 'BombDefusedRPC') this.prop(t, guid, 'BombDefusedRPC.DefusingCharacter', payload.DefusingCharacter)
-      if (r.function_name === 'MulticastReceivePlayerResurrectEvent') {
-        this.prop(t, guid, 'MulticastReceivePlayerResurrectEvent.ResurrectedPlayer', payload.ResurrectedPlayer)
+      if (r.function_name === 'MulticastReceivePlayerResurrectEvent' && time(payload.ResurrectedPlayer)) {
+        this.references.push({ state: payload.ResurrectedPlayer, caster: num(payload.ResurrectorPlayer),
+          event: { t, kind: 'revive' } })
       }
       if (r.function_name === 'BombPlantedRPC') {
         this.plants.push({ t, at: vector(payload.PlantLocation), actor: num(payload.BombPlanter) })
@@ -238,6 +239,15 @@ export class Projection {
         starts.push({ t: 0 })
         this.notes.push('No played rounds supplied. Showing one recording interval.')
       }
+    }
+    const resets = [...new Set(this.phases.filter(([, code]) => code === 2).map(([t]) => t))]
+    let previous = -1, cursor = 0
+    for (const start of starts) {
+      const native = start.t
+      const first = cursor
+      while (cursor < resets.length && resets[cursor] <= native) cursor++
+      if (cursor === first + 1 && resets[first] > previous) start.t = resets[first]
+      previous = native
     }
     this.end = Math.max(this.end, time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0, starts.at(-1)!.t + 1)
     return starts.map(({ t, number }, i) => {
@@ -287,13 +297,14 @@ export class Projection {
     const events: ReplayEvent[] = []
     const sameRound = (a: number, b: number) => a >= rounds[0].start && b >= rounds[0].start &&
       roundIndex(rounds, a) === roundIndex(rounds, b)
-    for (const { event, pawn, state, target } of this.references) {
+    for (const { event, pawn, state, target, caster } of this.references) {
       const owner = pawn && this.spawn.get(pawn)
       if (event.kind === 'ultimate' && owner && this.ultimate.has(owner) && state === undefined) continue
       const p = resolve(pawn, state)
       const victim = resolve(target)
       if ((pawn || state) && !p || target && !victim) this.diagnostics.unresolved++
       if (p) event.p = p
+      if (caster) event.caster = resolve(undefined, caster)
       if (victim) event.target = victim
       if (event.kind === 'damage' && !victim) continue
       if (event.kind === 'defuse') {

@@ -120,7 +120,7 @@ export class EventLog {
       const hidden = hideResults && (i > frame.index || i === frame.index && frame.phase !== 'POST-ROUND')
       return option(r.start, hidden ? t('round', r.number) : roundCaption(r), hidden ? 'unknown' : side(r.winner, r))
     }) : replay.events[index].filter(e => matches(e, mode) &&
-      (!this.player || this.player === e.p || this.player === e.target))
+      (!this.player || this.player === e.p || this.player === e.target || this.player === e.caster))
       .map(e => option(e.t, info.describe(e), side(info.players.get(e.p ?? 0)?.team, round), e))
     this.log.innerHTML = rows.join('') || '<div class="empty">' + t('noEvents') + '</div>'
     this.nodes = Array.from(this.log.querySelectorAll<HTMLButtonElement>('[data-time]'))

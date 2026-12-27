@@ -48,6 +48,65 @@ class ProjectionTests(unittest.TestCase):
         self.assertNotIn("weapon", next(e for e in doc["events"] if e["kind"] == "kill"))
         self.assertNotIn("post", doc["rounds"][1])  # an out-of-order phase is not a valid post
 
+    def test_reset_boundaries_include_setup_and_verified_casts_keep_multiplicity(self):
+        fields = self.read("fields")
+        for t, code in ((4, 2), (11, 3), (2000, 2)):
+            fields.append(dict(fields[0], time_ms=t, field_name="MulticastSetPhase.NewPhase", value_i64=code))
+        self.table("fields", sorted(fields, key=lambda r: r["time_ms"]))
+
+        def cast(phase, clock, body=10):
+            return {
+                "source_player_state_net_guid": 2,
+                "source_character_net_guid": body,
+                "first_seen_ms": 1940,
+                "first_round_phase": phase,
+                "values": {"round": 0, "slot": 5, "cast_time": clock, "cast_location": [10, 20, 30]},
+            }
+
+        def tool(name, table, records):
+            data = "".join(json.dumps(r) + "\n" for r in records)
+            (self.root / f"extract_{name}.py").write_text(
+                "import sys\nfrom pathlib import Path\nd=Path(sys.argv[-1])\nd.mkdir()\n"
+                f"(d/'{table}.ndjson').write_text({data!r})\n",
+                encoding="utf-8",
+            )
+
+        tool(
+            "ability_resources",
+            "casts",
+            [
+                cast(2, 0.005),
+                cast(3, 0.050),
+                cast(4, 0.100),
+                cast(4, 0.100),
+                cast(5, 1.7),
+                cast(5, 0.010),
+                cast(4, 1, 12),
+                cast(3, 1),
+            ],
+        )
+        tool(
+            "lives",
+            "calls",
+            [
+                {
+                    "status": "decoded",
+                    "time_ms": 1000,
+                    "function": "MulticastReceivePlayerResurrectEvent",
+                    "target": {"player_state_net_guid": 8, "character_net_guid": 12},
+                    "caster": {"player_state_net_guid": 2},
+                }
+            ],
+        )
+        doc = pack(self.root, tools=self.root)
+        self.assertEqual([r["start"] for r in doc["rounds"]], [4, 2000])
+        self.assertEqual(
+            [e["t"] for e in doc["events"] if e["kind"] == "ability"], [9, 61, 250, 250, 1810, 1850]
+        )
+        self.assertEqual(doc["provenance"]["diagnostics"]["unplacedCast"], 2)
+        revive = next(e for e in doc["events"] if e["kind"] == "revive")
+        self.assertEqual(revive, {"kind": "revive", "t": 1000, "p": 2, "caster": 1})
+
     def test_duration_and_timestamps_are_valid_json_with_optional_bad_inputs(self):
         self.manifest["duration_ms"] = math.inf
         self.save_manifest()

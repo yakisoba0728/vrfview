@@ -62,6 +62,7 @@ test('messages sent by workers and generated replay labels are localized at rend
   assert.equal(phaseName('POST-PLANT'), '스파이크 설치됨')
   assert.equal(outcomeName('cancelled'), '취소')
   assert.equal(roundResult({ result: 'bomb_detonated' }), '폭발')
+  assert.equal(roundResult({ result: 'detonate' }), '폭발')
   assert.equal(roundResult({ result: 'constructor' }), '결과 정보 없음')
   assert.equal(number(3900), '3,900')
   assert.equal(errorNotice(new Error('Invalid vrfview v1 bundle.')).key, 'bundleError')

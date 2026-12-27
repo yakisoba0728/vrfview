@@ -99,7 +99,7 @@ test('Valplay attaches only a unique lethal hit, and resolves the revived player
   const kill = time_ms => ({ type: 'server_timeline_event', event_group: 'characterDeath', time_ms, word0: 30, word1: 40 })
   const events = file('events.ndjson', [
     { type: 'actor_spawned', actor_net_guid: 50, time_ms: 0, replication_class_path: '/Equippables/AK/AK' },
-    hit(490), kill(510), rpc(2200, 'MulticastReceivePlayerResurrectEvent', { ResurrectedPlayer: 4 }),
+    hit(490), kill(510), rpc(2200, 'MulticastReceivePlayerResurrectEvent', { ResurrectedPlayer: 4, ResurrectorPlayer: 3 }),
     hit(3100), hit(3120), kill(3125), rpc(7500, 'BombDefusedRPC', { DefusingCharacter: 30 }),
     { type: 'server_timeline_event', time_ms: 7510, event_group: 'spikeDefused' },
   ])
@@ -112,6 +112,7 @@ test('Valplay attaches only a unique lethal hit, and resolves the revived player
   assert.equal(second.weapon, undefined)
   assert.equal(b.provenance.diagnostics.unmatchedKillDamage, 1)
   assert.equal(b.events.find(e => e.kind === 'revive').p, 2)
+  assert.equal(b.events.find(e => e.kind === 'revive').caster, 1)
   assert.equal(b.events.find(e => e.kind === 'defuse').p, 1)
 })
 

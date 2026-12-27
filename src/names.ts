@@ -97,6 +97,7 @@ const effects: Record<string, Partial<Record<ReplayEvent['kind'], AbilitySlot>>>
 
 export function eventSlot(event: ReplayEvent, agent: string): AbilitySlot | undefined {
   if (event.kind === 'ultimate') return 'Ultimate'
+  if (event.kind === 'revive' && event.caster && ['Sage', 'Clove'].includes(labelFor('agents', agent))) return 'Ultimate'
   if (event.slot !== undefined) return byInventory[event.slot]
   const kind = event.kind === 'patch' || event.kind === 'cells' ? 'ground' : event.kind
   return effects[labelFor('agents', agent)]?.[kind]

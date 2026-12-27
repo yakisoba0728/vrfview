@@ -47,6 +47,7 @@ export const phases = {
 
 export const results = {
   elimination: ['Elimination', '전멸'], defuse: ['Defuse', '해체'], detonation: ['Detonation', '폭발'],
+  detonate: ['Detonation', '폭발'],
   bomb_detonated: ['Detonation', '폭발'], time_expired: ['Time expired', '시간 초과'], surrendered: ['Surrender', '항복'],
 } as const satisfies Record<string, Pair>
 
