@@ -302,6 +302,52 @@ class DirectTests(FieldCase):
             [doc["provenance"]["counts"][k] for k in ("progress", "fuse", "defusing")], [6, 3, 2]
         )
 
+    def test_revived_shield_needs_a_new_pawn_reading_on_the_same_binding(self):
+        self.rows.extend([binding(917, 12, 300, 13, 1867528214), contents(918, 12, 300, 50)])
+        self.rpc(1000, 12, "MulticastReceivePlayerResurrectEvent", ResurrectedPlayer=8)
+        for t in (1001, 1004):
+            self.field(t, 50, "MulticastNotifySetLife.NewLife", 17.0, object_net_guid=91)
+            self.field(t, 50, "MulticastNotifySetLife.bNewAlive", True, object_net_guid=91)
+        self.rpc(
+            1003,
+            12,
+            "MulticastSectionLifeChange",
+            **{
+                "LifeChangeEvents[0].ChangedComponent": 91,
+                "LifeChangeEvents[0].LifeResult": 0.0,
+            },
+        )
+
+        def shield():
+            return [r for r in self.project()["states"] if r["p"] == 2 and r["t"] > 1000 and "armor" in r]
+
+        self.assertEqual(
+            shield(),
+            [
+                {"p": 2, "t": 1003, "armorType": "Heavy", "armor": 0},
+                {"p": 2, "t": 1004, "armor": 17},
+            ],
+        )
+        self.rows.append(binding(1002, 12, 301, 13, 1867528214))
+        self.assertEqual(shield(), [{"p": 2, "t": 1002, "armorType": None, "armor": None}])
+
+    def test_repeated_revival_requires_matching_item_references_for_each_new_measurement(self):
+        self.rows.extend([binding(917, 12, 300, 13, 1867528214), contents(918, 12, 300, 50)])
+        self.field(920, 50, "Owner", 12)
+        self.field(921, 50, "Instigator", 12)
+        for t, amount in [(1000, 28.0), (1050, 0.0), (1100, 9.0), (1150, 11.0)]:
+            self.rpc(t, 12, "MulticastReceivePlayerResurrectEvent", ResurrectedPlayer=8)
+            self.field(t + 1, 50, "MulticastNotifySetLife.NewLife", amount, object_net_guid=91)
+            self.field(t + 1, 50, "MulticastNotifySetLife.bNewAlive", True, object_net_guid=91)
+        self.field(1099, 50, "Owner", 0)
+        self.field(1148, 50, "Owner", 12)
+        self.field(1149, 50, "Instigator", 10)
+        changes = [s for s in self.project()["states"] if s["t"] >= 1000 and s.get("armor") is not None]
+        self.assertEqual(
+            changes,
+            [{"p": 2, "t": t, "armorType": "Heavy", "armor": value} for t, value in [(1001, 28), (1051, 0)]],
+        )
+
     def test_registry_binds_ammunition_and_same_tick_shield_life(self):
         registry = self.read("net_guids")
         for n, name, owner in [

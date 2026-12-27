@@ -870,6 +870,47 @@ test('buy snapshots require fresh item evidence after death and observed side ch
   assert.deepEqual([4005, 3005, 2005, 1005].map(t => player(m, t).armorType), [undefined, 'Heavy', undefined, 'Heavy'])
 })
 
+test('a revived pawn can reconfirm its live shield from a new balance without borrowing pre-death values', async () => {
+  const path = '/Equippables/Armor/PlasmaArmorItem'
+  const registry = table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }])
+  const events = table('events', [{ group: 'characterDeath', time1: 30, word0: 20, word1: 10 }])
+  const balance = (t, n) => rpc(t, 10, 'MulticastSectionLifeChange',
+    { 'LifeChangeEvents[0].ChangedComponent': 300, 'LifeChangeEvents[0].LifeResult': n })
+  const setLife = (t, n) => rpc(t, 30, 'MulticastNotifySetLife', { NewLife: n, bNewAlive: true }).map(r => ({ ...r, object_net_guid: 300 }))
+  for (const mode of ['same', 'reopen', 'rebind', 'transfer']) {
+    const actors = table('actors', [actor(30, path), ...mode === 'reopen' ? [close(30, 53), actor(30, path, 55)] : []])
+    const fields = table('fields', [bind(0, 10, 130), bind(0, 20, 230), put(1, 10, 130, 30),
+      ...balance(20, 22), field(21, 30, 'CurrentRegenPool', 34),
+      ...rpc(50, 10, 'MulticastReceivePlayerResurrectEvent', { ResurrectedPlayer: 1 }),
+      ...setLife(51, 17), field(52, 30, 'CurrentRegenPool', 28),
+      ...mode === 'rebind' ? [bind(53, 10, 131)] : mode === 'transfer' ? [put(53, 20, 230, 30)] : [],
+      ...balance(60, 0), ...setLife(61, 10), field(62, 30, 'CurrentRegenPool', 0)])
+    const m = new Replay(await loadFiles([actors, registry, fields, events, manifest(), table('movement', [move(10), move(20)])]))
+    const empty = [undefined, undefined, undefined], cleared = [null, null, undefined]
+    const state = mode === 'same' ? [['Plasma', 0, 28], ['Plasma', 10, 28], ['Plasma', 10, 0]] : [cleared, cleared, cleared]
+    const expected = new Map([[20, ['Plasma', 22, undefined]], [21, ['Plasma', 22, 34]], [50, empty], [51, empty], [52, empty],
+      [60, state[0]], [61, state[1]], [62, state[2]]])
+    for (const t of [...expected.keys(), 52, 21, 60]) {
+      const p = player(m, t)
+      assert.deepEqual([p.armorType, p.armor, p.regenPool], expected.get(t), mode + ' ' + t)
+    }
+  }
+})
+
+test('item-only measurements after repeated revivals need both live references', async () => {
+  const rows = [bind(1, 10, 130), put(2, 10, 130, 30), field(3, 30, 'Owner', 10), field(4, 30, 'Instigator', 10),
+    field(99, 30, 'Owner', 0), field(148, 30, 'Owner', 10), field(149, 30, 'Instigator', 20)]
+  for (const [t, NewLife] of [[20, 28], [50, 0], [100, 9], [150, 11]]) {
+    rows.push(...rpc(t, 10, 'MulticastReceivePlayerResurrectEvent', { ResurrectedPlayer: 1 }),
+      ...rpc(t + 1, 30, 'MulticastNotifySetLife', { NewLife, bNewAlive: true }).map(r => ({ ...r, object_net_guid: 300 })))
+  }
+  const doc = await loadFiles([manifest(), table('actors', [actor(30, '/Equippables/Armor/HeavyArmorItem')]),
+    table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }]),
+    table('movement', [move(10), move(20)]), table('fields', rows.sort((a, b) => a.time_ms - b.time_ms))])
+  const m = new Replay(doc)
+  assert.deepEqual([21, 50, 51, 101, 151, 21, 51].map(t => player(m, t).armor), [28, undefined, 0, undefined, undefined, 28, 0])
+})
+
 test('old gun updates need a matching new equip after revival or a change of body', async () => {
   const actors = table('actors', [actor(30, '/Equippables/Guns/Rifles/AK/Weapon'), actor(31, '/Equippables/Guns/Rifles/Carbine/Weapon')])
   const registry = table('net_guids', [[103, 'MagazineAmmo', 30], [104, 'ReserveAmmo', 30],

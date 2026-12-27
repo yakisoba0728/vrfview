@@ -34,7 +34,7 @@ def _resets(rounds, events, players, states):
     dead = defaultdict(set)
     for (i, t, p), kinds in sorted(actions.items()):
         if "revive" in kinds:
-            yield t, p
+            yield t, p, "revive"
         # A tied death and return leave the prior life state unchanged.
         if len(kinds) == 1:
             if "kill" in kinds:
@@ -49,7 +49,7 @@ def _resets(rounds, events, players, states):
                 grants[i].setdefault(row["p"], (row["t"], row["credits"]))
     if starts and starts[0]:
         for p in players:
-            yield starts[0], p
+            yield starts[0], p, "reset"
     for i, (prev, current) in enumerate(pairwise(rounds)):
         opening = [grant for grant in grants[i + 1].values() if grant[1] > 0]
         economy = (
@@ -71,7 +71,7 @@ def _resets(rounds, events, players, states):
             )
         )
         for p in players if gap or economy else dead[i]:
-            yield current["start"], p
+            yield current["start"], p, "reset"
 
 
 class Inventory:
@@ -128,8 +128,8 @@ class Inventory:
         for body, player in pawns.items():
             bodies[player].append(body)
         cuts = [
-            (t, body, "reset", None, -1)
-            for t, player in _resets(rounds, events, bodies, states)
+            (t, body, reason, None, -1)
+            for t, player, reason in _resets(rounds, events, bodies, states)
             for body in bodies[player]
         ]
         for item, lives in getattr(classes, "lives", {}).items():
@@ -143,13 +143,14 @@ class Inventory:
         writes = sorted(cuts + self.writes, key=lambda entry: entry[0])
         i = 0
 
-        def clear(t, body):
+        def clear(t, body, revive=False):
             self.hands[pawns[body]].append((t, body, 0))
             touched.pop(body, None)
             if "armorType" in bindings[body]:
-                shields.append(
-                    {"time_ms": t, "physical_row_ordinal": -1, "character_net_guid": body, "slot": None}
-                )
+                reset = {"time_ms": t, "physical_row_ordinal": -1, "character_net_guid": body, "slot": None}
+                if revive:
+                    reset["revival"] = True
+                shields.append(reset)
             for key in [k for k in contents if k[0] == body]:
                 del contents[key]
 
@@ -173,8 +174,8 @@ class Inventory:
                     continue
                 p = pawns[body]
                 slots = bindings[body]
-                if key == "reset":
-                    clear(t, body)
+                if key in ("reset", "revive"):
+                    clear(t, body, key == "revive")
                     continue
                 if key in ("held", "spawn"):
                     prior = active.get(p)

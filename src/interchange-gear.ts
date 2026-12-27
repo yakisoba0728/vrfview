@@ -8,7 +8,7 @@ import { indexLives } from './lives.js'
 
 type Slots = Partial<Record<typeof classes.slots[number][0], number>>
 type Ammo = Pick<State, 'magazineAmmo' | 'reserveAmmo' | 'reloading'>
-type Inventory = { slots: Slots, contents: Map<number, number>, touched?: number }
+type Inventory = { slots: Slots, contents: Map<number, number>, touched?: number, shield?: number, suspended?: boolean }
 const sidearms = new Set(classes.sidearms)
 
 function armor(path?: string) {
@@ -62,15 +62,24 @@ export class Gear {
     this.writes.push({ t, run })
   }
 
-  private clear(body: number) {
+  private detach(body: number, inv: Inventory) {
+    if (inv.shield && this.shields.get(inv.shield) === body) {
+      this.shields.delete(inv.shield)
+      this.balances.delete(inv.shield)
+    }
+    inv.shield = inv.suspended = undefined
+  }
+
+  private clear(body: number, revival?: number) {
     if (this.current.has(body)) this.current.set(body, 0)
     const inv = this.inventories.get(body)
     if (!inv) return
-    const item = inv.slots.armorType && inv.contents.get(inv.slots.armorType)
-    if (item && this.shields.get(item) === body) {
-      this.shields.delete(item)
+    const item = inv.shield
+    if (item && revival !== undefined && this.actors.life(item, revival)) {
+      inv.suspended = true
+      this.pools.delete(item)
       this.balances.delete(item)
-    }
+    } else this.detach(body, inv)
     inv.contents.clear()
     inv.touched = undefined
   }
@@ -106,9 +115,9 @@ export class Gear {
         this.balances.delete(id)
       } })
     }
-    for (const [p, points] of resets) for (const { t, respawn } of points) {
+    for (const [p, points] of resets) for (const { t, respawn, revival } of points) {
       if (respawn) writes.push({ t, run: () => {
-        for (const body of this.inventories.keys()) if (resolve(body) === p) this.clear(body)
+        for (const body of this.inventories.keys()) if (resolve(body) === p) this.clear(body, revival ? t : undefined)
         const active = this.bodies.get(p)
         if (active && !this.inventories.has(active)) this.clear(active)
       } })
@@ -147,7 +156,6 @@ export class Gear {
 
   private assign(t: number, body: number, key: number | keyof Slots, value?: number) {
     const inv = this.inventory(body), { slots, contents } = inv
-    const before = slots.armorType ? contents.get(slots.armorType) : undefined
     const bound = Object.hasOwn(slots, 'armorType')
     if (typeof key === 'number') {
       if (value === undefined) contents.delete(key)
@@ -157,21 +165,21 @@ export class Gear {
       }
       if (slots.armorType !== key) return
     } else {
+      if (Object.hasOwn(slots, key) && slots[key] === value) return
       slots[key] = value
       if (key !== 'armorType') return
     }
     const item = slots.armorType ? contents.get(slots.armorType) : undefined
-    if (bound && before === item) return
-    if (before && this.shields.get(before) === body) {
-      this.shields.delete(before)
-      this.balances.delete(before)
-    }
+    if (bound && !inv.suspended && inv.shield === item) return
+    if (inv.shield !== item) this.detach(body, inv)
+    inv.suspended = false
+    inv.shield = item
     if (item) {
       const prior = this.shields.get(item)
       if (prior && prior !== body) {
         const old = this.inventory(prior)
         old.contents.delete(old.slots.armorType!)
-        this.balances.delete(item)
+        this.detach(prior, old)
         this.updates.push({ pawn: prior, changes: { t, armorType: null, armor: null } })
       }
       this.shields.set(item, body)
@@ -189,7 +197,7 @@ export class Gear {
     if (!finite(v) || v < 0) { this.diagnostics.invalidShield++; return }
     this.pools.set(item, v)
     const pawn = this.shields.get(item)
-    if (pawn) this.updates.push({ pawn, changes: { t, regenPool: v } })
+    if (pawn && !this.inventory(pawn).suspended) this.updates.push({ pawn, changes: { t, regenPool: v } })
   }
 
   balance(t: number, item: number, component: number, payload: Row) {
@@ -199,7 +207,19 @@ export class Gear {
     if (life === null && prior?.t === t && prior.life === 0) return
     this.balances.set(item, { t, life })
     const pawn = this.shields.get(item)
-    if (pawn) this.updates.push({ pawn, changes: { t, armor: life } })
+    if (pawn) this.measured(t, item, pawn, life, false)
+  }
+
+  private measured(t: number, item: number, pawn: number, life: number | null, pawnReading: boolean) {
+    const inv = this.inventories.get(pawn)
+    const changes: Update['changes'] = { t, armor: life }
+    if (inv?.suspended) {
+      if (life === null || !this.actors.attached(item, t, pawn, pawnReading)) return
+      inv.suspended = false
+      changes.armorType = armor(this.actors.path(item, t))
+      if (changes.armorType === 'Plasma' && this.pools.has(item)) changes.regenPool = this.pools.get(item)
+    }
+    this.updates.push({ pawn, changes })
   }
 
   life(t: number, body: number, payload: Row) {
@@ -211,14 +231,16 @@ export class Gear {
       if (!component) continue
       const { path, outer } = component
       if (path !== 'AttachedDamageSection' && outer && outer !== body) continue
-      let key: 'armor' | 'overheal' | 'hp'
+      let key: 'overheal' | 'hp'
       if (path === 'HealthDamageSection') key = 'hp'
       else if (path === 'OverhealDamageSection' || path === 'DamageSection_Vampire_Q_BloodArmor') key = 'overheal'
-      else if (path === 'AttachedDamageSection' && armor(this.actors.itemPath(outer, t))) {
+      else if (path === 'AttachedDamageSection' && outer && armor(this.actors.itemPath(outer, t))) {
         const inv = this.inventories.get(body)
-        if (inv && Object.hasOwn(inv.slots, 'armorType') && (!inv.slots.armorType || inv.contents.get(inv.slots.armorType) !== outer)) continue
-        if (outer) this.balances.set(outer, { t, life: v })
-        key = 'armor'
+        if (inv && Object.hasOwn(inv.slots, 'armorType') && inv.shield !== outer) continue
+        if (inv?.suspended && this.sections.get(outer) !== id) continue
+        this.balances.set(outer, { t, life: v })
+        this.measured(t, outer, body, v, true)
+        continue
       } else continue
       this.updates.push({ pawn: body, changes: { t, [key]: v } })
     }

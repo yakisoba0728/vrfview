@@ -87,6 +87,14 @@ export class ActorHistory {
     return lives?.length === 1 && t < lives[0].t ? lives[0].path : this.path(id, t)
   }
 
+  attached(id: number, t: number, body: number, pawnReading: boolean) {
+    const life = this.life(id, t)
+    return !!life && [life.Owner, life.Instigator].every(rows => {
+      const ref = binding(rows, t)
+      return ref === body || pawnReading && ref === undefined
+    })
+  }
+
   *closures() {
     for (const [id, lives] of this.lives) for (const { path, end } of lives) {
       if (end !== undefined) yield { id, path, end }

@@ -347,7 +347,9 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
             projection.changes.append({"t": row["time_ms"], "p": p, **fields})
     readings = projection.shields.entries if projection.shields else views["armor"]
     projection.changes.extend(
-        armor_changes(readings, projection.pawns, source.diag, shields, projection.balances)
+        armor_changes(
+            readings, projection.pawns, source.diag, shields, projection.balances, projection.effects
+        )
     )
     projection.changes.sort(key=lambda e: e["t"])
     bundle = {

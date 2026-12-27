@@ -101,14 +101,14 @@ export function indexLives({ players, rounds, events, states }: Pick<Bundle, 'pl
     const economy = !!prior && resetAt(prior, r, byRound[i - 1], credits)
     const gap = !prior || prior.end !== r.start || uncertainAt[i - 1] < Infinity ||
       prior.sourceNumber !== undefined && r.sourceNumber !== undefined && r.sourceNumber !== prior.sourceNumber + 1
-    return { t: r.start, economy, respawn: economy || gap }
+    return { t: r.start, economy, respawn: economy || gap, revival: false }
   })
   const resets = new Map(players.map(({ id }) => {
     const points = boundaries.map((boundary, i) => {
       const death = lastAt(stats.get(id)!, boundary.t - 1)?.death
       return boundary.respawn || !death || death.t < rounds[i - 1].start ? boundary : { ...boundary, respawn: true }
     })
-    points.push(...returns.get(id)!.map(({ t }) => ({ t, respawn: true, economy: false })))
+    points.push(...returns.get(id)!.map(({ t }) => ({ t, respawn: true, economy: false, revival: true })))
     return [id, points.sort((a, b) => a.t - b.t)]
   }))
   return { byRound, changes, credited, deaths, returns, losses, stats, resets, simultaneous, uncertainAt }
