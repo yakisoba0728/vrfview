@@ -190,7 +190,16 @@ export class Renderer {
     const opaque: Draw[] = [], transparent: Draw[] = []
     if (architecture) {
       architecture.use(this.map, view, this.matrix, cut)
-      for (const s of architecture.opaque) architecture.draw(this.map, s)
+      // Collision floors and wall bases can be coplanar but triangulated differently.
+      // Break depth ties in material order, bounded even on maps with thousands of batches.
+      const surfaces = architecture.opaque
+      gl.enable(gl.POLYGON_OFFSET_FILL)
+      for (let i = 0; i < surfaces.length; i++) {
+        const layer = i * 3 / Math.max(3, surfaces.length - 1)
+        gl.polygonOffset(layer * 0.025, layer * 1.5)
+        architecture.draw(this.map, surfaces[i])
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL)
       for (const object of architecture.transparent) transparent.push({ object, depth: dot(object.at, view.forward) })
     } else if (floor) this.floor(floor)
 

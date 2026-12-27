@@ -15,17 +15,19 @@ let client
 try {
   const f = new Fixture()
   f.json.materials = [{ doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [0.5, 0.8, 0.6, 1] } },
-    { alphaMode: 'BLEND', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [0.5, 0.2, 0.1, 0.5] } }]
+    { alphaMode: 'BLEND', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [0.5, 0.2, 0.1, 0.5] } },
+    { doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [0.05, 0.2, 0.3, 1] } }]
   f.add([-50, 0, -75, -50, 0, 75, 50, 0, 75, 50, 0, -75], new Uint16Array([0, 1, 2, 2, 3, 0]),
     [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]).material = 0
   f.add([0, 0, -5, 0, 3, 0, 0, 0, 5]).material = 1
+  f.add([-30, 0, -30, 0, 0, 30, 30, 0, -30]).material = 2
   const bytes = Buffer.from(f.encode())
   const fileName = 'generated.glb', glb = join(work, fileName), manifest = join(work, 'maps-manifest.json')
   const bad = join(work, 'truncated.glb')
   writeFileSync(glb, bytes)
   writeFileSync(bad, bytes.subarray(0, 19))
   writeFileSync(manifest, JSON.stringify({ maps: [{ mapCode: 'Foundry', displayName: 'Foundry', file: fileName,
-    bytes: bytes.length, triangles: 3, sha256: createHash('sha256').update(bytes).digest('hex') }] }))
+    bytes: bytes.length, triangles: 4, sha256: createHash('sha256').update(bytes).digest('hex') }] }))
 
   const { send, on, evaluate: js } = client = await chromium(join(work, 'profile'), { webgl: true })
   const { check, tick, pointerClick, click, file, resize, seek, key } = controls(client)
@@ -77,6 +79,9 @@ try {
   await check('performance.getEntriesByType("resource").some(e => e.name.endsWith("/maps-3d/maps-manifest.json"))')
   await file('#file3d', [manifest, glb])
   await check('byId("model3d").textContent === "generated.glb"')
+  await tick()
+  assert.ok(await js('gl.getParameter(gl.POLYGON_OFFSET_UNITS) > 0'))
+  assert.equal(await js('gl.isEnabled(gl.POLYGON_OFFSET_FILL)'), false, 'Only opaque map draws may apply depth bias')
   await file('#file3d', [bad])
   await check('byId("status3d").textContent.includes("GLB")')
   assert.equal(await js('byId("model3d").textContent'), fileName)

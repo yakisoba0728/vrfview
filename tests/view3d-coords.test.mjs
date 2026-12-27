@@ -144,6 +144,17 @@ test('free flight preserves the starting view, normalizes diagonal speed and cla
   assert.notDeepEqual(camera.view(0).forward, next.forward)
 })
 
+test('free flight retains close detail near the ground and raises the near plane above the map', () => {
+  const camera = new Camera3D(box)
+  camera.resize(800, 600)
+  camera.switch('free', viewFor([0, 1, 0], [0, 0, -1], 800, 600))
+  close(project(camera.view(0), [0, 1, -0.05]), [400, 300])
+  for (let i = 0; i < 30; i++) camera.move(new Set(['shift', 'e']), 0.1)
+  const high = camera.view(1)
+  assert.equal(project(high, [0, high.eye[1], -0.25]), undefined)
+  close(project(high, [0, high.eye[1], -2]), [400, 300])
+})
+
 test('POV uses the exact interpolated eye and facing through a wrap and falls back on death, down or missing pose', () => {
   const pose = interpolate([0, 100, 200, 300, 359, 355, 100, 300, 300, 400, 1, 5], 50)
   const [entry] = parseManifest({ maps: [custom] })

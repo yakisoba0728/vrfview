@@ -207,7 +207,9 @@ export class Camera3D {
   view(now: number, player?: PlayerFrame): View {
     if (this.mode === 'free' && this.flight) {
       const { eye, yaw, pitch } = this.flight
-      return viewFor(eye, look(yaw, pitch), this.width, this.height, vertical, halfFov, 0.035, Math.max(3000, this.span * 6))
+      // Keep close surfaces visible at street level and preserve depth precision at altitude.
+      const near = clamp((eye[1] - this.bounds.max[1]) / 40, 0.035, 1)
+      return viewFor(eye, look(yaw, pitch), this.width, this.height, vertical, halfFov, near, Math.max(3000, this.span * 6))
     }
     if (this.mode === 'pov') {
       if (canFollow(player)) {
