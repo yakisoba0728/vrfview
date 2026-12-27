@@ -1,6 +1,6 @@
 # vrfview replay bundle v1
 
-One UTF-8 JSON object, optionally gzip-compressed. Recommended extensions are `.vrfview.json` and `.vrfview.json.gz`. The browser sniffs gzip bytes `1f 8b`. The validator in [src/model.ts](../src/model.ts) rejects unsupported versions before indexing the match. Additive metadata may be ignored. Changes to units, sample stride, event semantics or required fields need a new version.
+One UTF-8 JSON object, optionally gzip-compressed. Recommended extensions are `.vrfview.json` and `.vrfview.json.gz`. The browser sniffs gzip bytes `1f 8b`. The validator in [src/model.ts](../src/model.ts) rejects unsupported versions before indexing the match. New observations use optional members of existing v1 records. Older v1 bundles can omit them. Changes to units, sample stride, event semantics or required fields need a new version.
 
 ## Minimal working example
 
@@ -52,21 +52,34 @@ World coordinates, radii and angles can have fractional components. Their absolu
 
 ### Rounds and state
 
-Round objects have `{number, sourceNumber?, start, live?, post?, end, attack?, winner?, result?, loadouts?}`. `sourceNumber` preserves an upstream ordinal including zero. `start` is inclusive, `end` is exclusive except for the last seek position, and `start ≤ live ≤ post ≤ end` when all phases exist. An observed `live` timestamp marks the end of buying. `post` marks the start of post-round. The viewer derives post-plant from the plant event. A terminal defuse or explosion also ends the fuse countdown even when a post-round timestamp is missing. Missing phase evidence gives a recording clock.
+Round objects have `{number, sourceNumber?, start, live?, post?, end, attack?, winner?, result?, loadouts?, tactics?}`. `sourceNumber` preserves an upstream ordinal including zero. `start` includes an observed round reset when available. The interval includes `start` and excludes `end` except at the final seek position. The phase order is `start ≤ live ≤ post ≤ end`. An observed `live` marks the end of buying. `post` marks the start of post-round. A plant starts post-plant, and defuse or explosion ends the fuse countdown even without a post-round timestamp. Missing phase evidence gives a recording clock.
 
 `attack` and `winner` are stable Red or Blue team identities. Attack and defense are computed **per round**, which supports side swaps and overtime. Common results include `elimination`, `defuse`, `detonation`, `bomb_detonated` and `time_expired`. The score includes earlier known outcomes and the current round once post-round begins. No winner is inferred from deaths alone.
 
 An optional round member `loadouts` is a list of unique `{p, primary, sidearm, armorType}` snapshots at the recorded `live` boundary. Each inventory slot is required in a snapshot. A null slot means an observed zero item reference. A missing player means incomplete evidence. In particular, the absence of a primary or shield write cannot establish an empty slot. The bridge checks typed inventory bindings, slot contents and actor classes before exporting public equipment names. It omits ambiguous bodies and incomplete inventories. Older v1 files without snapshots may record only the equipped item. The [displayed values and buy classification](../README.md#reading-the-numbers) are computed locally from public prices and are never written as replay facts.
 
-A state change requires `{t, p}`. Its optional fields are `hp`, `armor`, `armorType`, `credits`, `weapon`, `ult`, `ultReady` and `assists`. Values are absolute observations. The latest observation for each member remains in force until another change. `weapon: null` clears a known equipped weapon. `armorType` is `Heavy`, `Light`, `Plasma` or `null`. `armor: null` clears the previous balance. New armor ownership does not establish how much life remains. `ultReady` is an optional boolean observation. Points alone do not establish a patch-specific ultimate cost. Numeric zero is distinct from missing data. Death and revival are events, and K/D comes from attributed kills. No assumed opening health, loadout or assist credit is injected.
+An optional `tactics` object identifies a matched engagement report. Its optional `firstHit` and `firstKill` are contacts with `{t, p, target}`. Its optional `clutches` array holds `{t, p, against, end?, won?}` windows. `against` is the positive number of opponents at the start. An empty array means the report found no windows. Missing or unresolved evidence can leave members absent. Readers should avoid filling gaps in a verified report with heuristic results.
+
+Each change requires `{t, p}` and carries absolute observations. Apply equal-time writes in order. Zero is observed, omission preserves the previous value within its lifetime, and an explicit `null` clears a nullable field.
+
+| Optional state members | Meaning and reset rules |
+| --- | --- |
+| `hp`, `overheal` | Separate life balances. Clear both at round start or revival, before new writes. No default opening health. |
+| `temporary` | `instant` for a return such as Phoenix, `down` for knockdown, or `null` on recovery. These do not count as kills. The viewer briefly marks an instant return. A later positive HP reading can clear a knockdown. |
+| `armorType`, `armor`, `regenPool` | `Heavy`, `Light`, `Plasma` (Regen Shield) or `null`, plus independent numeric or null shield and reserve balances. A new type write invalidates both old balances before simultaneous values apply. |
+| `weapon`, `equippedSlot` | A held item label or `null`, or an equipped ability slot (3, 4, 5 or 9). Changing the held item clears the previous item, ammunition and reload state. |
+| `magazineAmmo`, `reserveAmmo`, `reloading` | Non-negative integer counts and a boolean for the current item. Each can be `null`. |
+| `credits`, `ult`, `ultReady`, `assists` | Recorded credits, ultimate points, explicit boolean readiness and cumulative assists. A points change invalidates previous readiness. Points alone do not establish a patch-specific cost. |
+
+Death and revival are events. Revival or starting the next round after death also clears gear and shield data. A survivor can retain equipment. A new temporary state discards stale HP and overheal while preserving same-tick readings. See [the seek index](../src/vitals.ts) for the reset order.
 
 ### Tracks
 
-A track is `{p, samples}`. `p` references a player. Every six consecutive numbers in the flat, non-empty `samples` array are **`[t, x, y, z, yaw, pitch]`**. Times strictly increase within each track. At yaw 0° the player faces positive world X. Positive yaw turns toward positive world Y.
+A track is `{p, samples, cuts?}`. `p` references a player. Every six consecutive numbers in the flat, non-empty `samples` array are **`[t, x, y, z, yaw, pitch]`**. Times strictly increase within each track. At yaw 0° the player faces positive world X. Positive yaw turns toward positive world Y. Optional `cuts` are strictly increasing sample timestamps after the first sample. A cut begins a new continuous span, for example when the observed pawn changes.
 
-The packer joins all known pawn lifetimes, rejects ambiguous ownership and removes known parked coordinates using both X and Z. It preserves observed floating-point values, keeps the last correction at a duplicate timestamp, then retains a representative observation per time bin plus final and gap-boundary samples. `sampleHz: 0` keeps distinct source times. No time grid is synthesized.
+The packer joins known pawn lifetimes, rejects ambiguous ownership and removes parked coordinates using X and Z. It can include typed reset poses. It keeps the last correction at each timestamp, then retains actual samples per time bin and around boundaries such as gaps, returns, cuts and teleports. `sampleHz: 0` keeps distinct source times.
 
-The viewer constructs `Float64Array` buffers, locates samples by binary search and interpolates along the shortest angular arc. It holds across gaps over 1,250 ms or jumps of at least 1,600 cm. Before a track starts there is no pose. After it ends the last observed pose is available for identified players within that round. A death location or engagement can use a same-round movement sample up to 1,250 ms old. An explicit kill position can supply the victim location when a fresh sample is absent. Browser imports can set `provenance.roster` to `actors` when ownership data is absent. These anonymous tracks disappear after their final sample. The default roster mode is `players`. Rendered position, cone, trail and projected sightline are visual aids.
+The viewer indexes `Float64Array` buffers by binary search and interpolates along the shortest angular arc. It holds the earlier pose across gaps over 1,250 ms, jumps of at least 1,600 cm or jumps of at least 500 cm within 50 ms. Interpolation stops at cuts, revivals and round boundaries. There is no pose before a span's first observation. After the final sample, identified players can retain their pose within that round. A death or engagement can use a pose up to 1,250 ms old. A kill position can supply a missing victim location. Heat and terrain exclude post-death motion until revival or round reset. Browser imports can set `provenance.roster` to `actors` for anonymous paths that disappear after the last sample. The default is `players`.
 
 ## Events
 
@@ -74,25 +87,37 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 
 | `kind` | Additional members and interpretation |
 | --- | --- |
-| `kill` | `p?`, `target?`, `at?`, `weapon?`, `head?` and `wallbang?`. A missing or self killer earns no kill. |
-| `revive` | `p?` is the revived player. A new round also clears the death marker. |
-| `damage` | `p?`, `target?`, `at?`, `amount?`, `lethal?`, `head?`, `wallbang?` and `weapon?`. Damage is never subtracted to invent a health balance. |
+| `kill` | `p?`, `target?`, `at?`, `weapon?`, `head?`, `wallbang?`, `assists?`, `postPlant?` and `tradeMs?` (1–5000). A missing or self killer earns no kill. A self-attributed Spike death ends the life without adding a scoreboard death. |
+| `revive` | `p?` is the revived player and `caster?` identifies the rescuer. A new round also clears the death marker. |
+| `damage` | `p?` dealt `amount?` to `target?`, who lost `taken?`. A separate `credit?` can identify the credited killer. Also `at?`, `lethal?`, `head?`, `wallbang?`, `weapon?` and `estimate?`. Never derive health by subtraction. |
 | `shot` | `p?`, `at?`, `vector?`, `weapon?`, `ammo?` and `burst?`. A tracer uses observed direction when supplied. |
-| `smoke`, `ground`, `trap` | `at?`, `motion?`, `radius?` and `end?`. A dashed, screen-sized symbol means the radius is unknown. |
-| `wall` | `at?`, `points?`, `times?` and `end?`. A polyline grows as vertices arrive. An actor without vertices appears as a point. |
+| `smoke`, `ground`, `trap` | `at?`, `motion?`, `radius?`, `referenceRadius?`, `fadeAt?` and `end?`. Paired wire anchors can supply `points`. A ground radius is an outer extent. |
+| `wall` | `at?`, `points?`, `times?`, `segments?`, `wallPath?`, `estimate?` and `end?`. A polyline grows as vertices arrive. An actor without geometry can appear as a point. |
 | `patch`, `cells` | `points?` holds the observed hull or projected cell centers. `active?` and `estimate?` qualify the evidence. Geometry does not establish a damage result. |
 | `blind` | `target` or, if absent, `p` is the affected player. `end?` bounds the halo. |
-| `ability`, `ultimate` | `p?`, `slot?` and `at?`. Ability history uses the round's buy-end epoch. The bridge counts rising `bUltimateActive` transitions and records corroborating server marker counts separately. |
+| `ability`, `ultimate` | `p?`, `slot?`, `at?` and `end?`. Cast history uses the source phase and round clock. The bridge counts rising `bUltimateActive` transitions and records server marker counts separately. See below for `ability` placement and targeting. |
 | `carry`, `drop` | `p?`, `at?`, `motion?` and `end?`. Carrier and pickup intervals expire at their recorded end. |
 | `planting`, `defusing` | `p?`, `end?`, `outcome?`, `active?` and `seconds?`. A false `active` stops a defuse. Outcomes can be `planted`, `completed`, `cancelled`, `superseded`, `open_at_end` or `bomb_closed`. |
 | `plant` | `p?` is the planter. `site?`, `at?` and `seconds?` describe the observed site, location and starting fuse. |
-| `fuse`, `progress` | `seconds?` records remaining fuse or defuse progress. The UI interpolates between writes. The defuse arc is displayed against a seven-second reference. |
+| `fuse`, `progress` | `seconds?` records remaining fuse or measured defuse progress. The fuse counts down between writes. The defuse arc uses a seven-second reference with recorded checkpoints. |
 | `defuse`, `explode` | `p?` and `at?`. These terminate the objective state. |
 | `switch` | An observed team switch marker. The round's `attack` field controls side assignment. |
 
-An effect may include a roster index `p` for its caster or a public character codename `effectAgent` (2–24 ASCII letters) when only the agent is known. For a blind with a known caster, `p` is the caster and `target` is the flashed player. A lone `p` on a blind remains the flashed player. Inventory `slot` values 3, 4, 5 and 9 refer to Grenade (C), Ability1 (Q), Ability2 (E) and Ultimate (X). An ultimate's optional `end` is the falling edge of the observed active interval. A cast without an end is only a marker.
+Kill `assists` are an array of `{p, kind?}`. The recognized kinds are `Smoke`, `Blind`, `Reveal`, `Heal`, `Suppression`, `CombatBuff`, `Slow`, `Concussion`, `Resurrection`, `Detain`, `Decay` and `Vulnerable`. The list explains individual credits. The player's state carries the cumulative counter.
 
-`points` is an array of world points. `times`, when used, has exactly one timestamp per point. `motion` is a flat sequence of `[t, x, y, z]` observations in increasing time order. It updates the initial `at` location without interpolation. An area effect with no known end gets a short marker in the viewer. It does not acquire an inferred duration in the bundle.
+### Ability evidence
+
+An effect may include a roster index `p` for its caster or a public character codename `effectAgent` (2–24 ASCII letters) when only the agent is known. Team and side come from the roster and round. On a blind with a known caster, `p` is the caster and `target` is the flashed player. A lone `p` on a blind remains the flashed player. Inventory `slot` values 3, 4, 5 and 9 refer to Grenade (C), Ability1 (Q), Ability2 (E) and Ultimate (X). An ultimate's optional `end` is the falling edge of the observed active interval.
+
+- A plain `ability` is a cast marker. `summon: true` identifies a deployed actor and requires a recognized slot, `at` and `end`. Each actor has its own lifetime. Setup and cleanup can extend beyond the active gameplay effect.
+- `targeting` identifies a separate map observation with `p`, `at` and slot 5 or 9. A `single` or `multi` selection is a click. For multiple locations, `points` contains all selected XY pairs including the first. A `cursor` run has a positive duration and optional `motion` before `end`. Neither selection nor motion implies a cast.
+- `points` holds world XY pairs. Optional `times` gives one timestamp per point. `motion` is a flat sequence of `[t, x, y, z]` observations in strictly increasing time order from `t` onward. It updates `at` without interpolation.
+- `radius` is measured. A positive `referenceRadius` is an estimated range in centimetres, drawn dashed when a measurement is absent. A location alone has no known size. `fadeAt` marks the start of fading within the interval. Effects without `end` receive a brief marker in the viewer.
+- A wall's `segments` hold `{t, end?, points: [startXY, endXY]}` with individual break times. Estimated barrier spans use observed positions and facing. `wallPath` requires `estimate: true` and `points`. A `centerline` traces the source path between walls. A `planned` path has two endpoints. Neither defines a physical width.
+
+### Spike evidence
+
+`viaProxy: "Wingman"` on `carry`, `planting`, `plant`, `defusing` or `defuse` preserves the proxy separately from its optional owner `p`. `progress.section` is 1 at halfway and 2 on completion. `defusing.section: 1` records a resumed attempt. Cancellation clears attempt time while retaining a known checkpoint. A late fuse update provides remaining time only.
 
 The packer prefers the verified rounds table for plant sites. A direct projection uses the replicated `PlantedAtSite` and `BombPlantedRPC.PlantSite` enum values. A decoded, located plant with neither enum uses the wire default A. Invalid, truncated or conflicting evidence cannot trigger this default. The diagnostic counters distinguish omitted and conflicting sites.
 
@@ -111,7 +136,19 @@ Required fields are `source` (for example `vrfkit`, `valplay`, `jsonl` or `synth
 
 `counts` measures bundle observations. `tables` measures physical input rows. `diagnostics` separates discarded or unresolved observations, duplicate timestamps, parked coordinates, non-finite values and other quality checks. `manifest` retains an allow-list of numeric source metadata, safe version/build strings and quality counters. Original free text, local paths and account identifiers are excluded. A missing binary version stays `null` for exports that omit it.
 
-The direct packer reads `manifest.json`, `movement.parquet` and available `actors`, `fields`, `events` and `net_guids` tables. With `--tools` the packer additionally invokes trusted `extract_*.py` programs for `rounds`, `spike_carrier`, `spike_interactions`, `active_effects` with tracks, `armor`, `damage_events`, `firing`, `blinds`, `ground_volumes` and `cellular_patches`. The last two reports and armor need checkpoints. Status is recorded per view. Missing or rejected views leave available direct observations intact. The bridge never merges checkpoint snapshots into the main movement timeline.
+### Source coverage
+
+The direct packer reads `manifest.json`, `movement.parquet` and available `actors`, `fields`, `events` and `net_guids` tables. With `--tools` the bridge runs [trusted vrfkit extractors](../python/vrfview_bridge/views.py) from the supplied directory. These are the names after `extract_` and before `.py`.
+
+| Reports | Contribution |
+| --- | --- |
+| `rounds`, `engagements`, `lives` | Phase timing, outcomes, first contacts, trade and assist credit, clutch windows and life changes |
+| `ability_resources`, `map_targeting`, `active_effects`, `blinds` | Phase-relative casts, map selections and cursor runs, effect tracks and blind intervals |
+| `spike_carrier`, `spike_interactions` | Carrier, pickup, plant and defuse observations |
+| `damage_events`, `firing` | Damage dealt and taken, shot directions and firearm state |
+| `armor`, `patch_geometry`, `ground_volumes`, `cellular_patches` | Checkpoint-dependent shield ownership, measured outer radii, terrain fragments and cells |
+
+The bridge reuses the ground report bundled with patch geometry and enables unresolved targeting recovery when checkpoint fields are present. Checkpoint snapshots stay out of the main movement timeline. Each extractor reports `ok`, `missing`, `requires checkpoints`, `rejected` or `invalid`. Missing or rejected reports leave available direct observations intact. [Browser interchange imports](../README.md#browser-imports) never invoke these tools.
 
 ## Calibration
 

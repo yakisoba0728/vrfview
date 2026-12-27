@@ -53,29 +53,37 @@ vrfview-pack --vrf "$WORK/input.vrf" --vrfkit "$VRFKIT/target/release/vrfkit" \
   --tools "$VRFKIT/tools" --out "$WORK/analysis.vrfview.json.gz"
 ```
 
-- **Redaction is on by default.** Labels become `Player 1` through `Player N` in player-state order. The packer omits replay filenames, local paths, match IDs, raw player IDs, wire payloads and free text from the source manifest. `--no-redact` exposes available account subjects as labels. Keep those bundles private. Movement and match details can still identify a match even in a redacted bundle.
-- **Movement defaults to 12 Hz bins.** The packer selects actual timestamps and preserves XYZ, yaw and pitch. `--hz 0` keeps all distinct finite timestamps after the ownership and parking filters.
-- **Extra tools are optional.** `--tools` or `VRFKIT_TOOLS` executes trusted upstream extractors in isolated temporary directories. Use `vrfkit export "$WORK/input.vrf" --out "$WORK/export" --checkpoints` to supply checkpoint-dependent reports. See **More → Replay details** for coverage, rejected views and original counters. The packer never downloads or installs tools.
-- **Output is strict JSON.** Choose `.json` or `.json.gz`. The default is `replay.vrfview.json.gz`. Output is replaced atomically only after encoding completes. Gzip headers contain neither a filename nor a timestamp.
+| Option | Behaviour |
+| --- | --- |
+| `--export DIR` or `--vrf FILE` | Choose one. The replay route runs `vrfkit export` with checkpoints. `--vrfkit PATH` selects the executable, defaulting to `vrfkit` on PATH. |
+| `--tools DIR` | Run [trusted upstream extractors](docs/BUNDLE_SCHEMA.md#source-coverage) in temporary directories. Defaults to `VRFKIT_TOOLS` when set. The packer never downloads tools. |
+| `--hz N` | Integer from 0 to 1000. The default 12 Hz bins preserve observed timestamps, XYZ, yaw, pitch and discontinuities. Zero keeps every distinct valid time after filtering. |
+| `--redact` / `--no-redact` | Anonymous `Player 1` through `Player N` labels in player-state order by default. Disabling redaction exposes available account subjects. |
+| `-o`, `--out`, `--output` | Write strict JSON to `.json` or `.json.gz`, defaulting to `replay.vrfview.json.gz`. The packer replaces the destination atomically and reserves `manifest.json` for input. |
+
+For the most complete review, use checkpoints and `--tools`. This adds engagement and assist evidence, map targeting, blinds, ground geometry and other recorded details. **More → Replay details** shows layer coverage, extractor status and source counters. To prepare a new export separately, run `vrfkit export "$WORK/input.vrf" --out "$WORK/export" --checkpoints`.
+
+**Keep replay material private.** With redaction on, the packer excludes replay filenames, local paths, match and account identifiers, wire payloads and manifest free text. Gzip headers omit filenames and timestamps. Movement and match details can still identify a match.
 
 ## Browser imports
 
 | Select together | What the viewer can recover |
 | --- | --- |
 | `*.vrfview.json` or `*.vrfview.json.gz` | The [v1 contract](docs/BUNDLE_SCHEMA.md), validated in a worker before playback. Gzip is detected by its magic bytes. |
-| `manifest.json`, `events.ndjson` and `movement.ndjson` | Valplay projection with actor ownership, movement, server events, and supported property, shot and damage records. |
-| `movement.jsonl` plus optional `events.jsonl`, `actors.jsonl`, `fields.jsonl` and `manifest.json` | Best-effort projection from vrfkit's schema and row envelopes. Without body ownership, each moving actor gets a separate anonymous label. |
+| Valplay `manifest.json`, `events.ndjson` and `movement.ndjson` | Ownership, movement, server events and supported property and combat records. Include the matching `net_guids.jsonl` for equipment class lookups. Include both `net_guids.jsonl` and `fields.jsonl` for typed changes such as shield balances and repeated same-tick writes. |
+| `movement.jsonl` with optional `events.jsonl`, `actors.jsonl`, `fields.jsonl`, `net_guids.jsonl` and export `manifest.json` | Streamed vrfkit tables. Supply all five tables for the most coverage. Without player ownership, moving actors appear as independent anonymous paths. |
 
-The last two routes show **Partial replay** in the header. Open **More → Replay details** to inspect available layers, data quality and retained source metadata. Raw `.vrf` and `.parquet` files need the Python packer.
+The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Use companion files from the same export. The viewer checks adapter row counts and verifies player or equipment bindings before substituting typed fields for grouped valplay records. Keep the valplay manifest when mixing formats. Raw `.vrf` and `.parquet` files need the Python packer.
 
 Generate the two interchange formats with the upstream tools when needed.
 
 ```sh
 python "$VRFKIT/tools/to_valplay_bundle.py" "$WORK/export" -o "$WORK/valplay"
-python "$VRFKIT/tools/export_jsonl.py" --export "$WORK/export" \
-  --table movement --out "$WORK/movement.jsonl"
-python "$VRFKIT/tools/export_jsonl.py" --export "$WORK/export" \
-  --table events --out "$WORK/events.jsonl"
+for table in net_guids actors events fields movement
+do
+  python "$VRFKIT/tools/export_jsonl.py" --export "$WORK/export" \
+    --table "$table" --out "$WORK/$table.jsonl"
+done
 ```
 
 ## Review a round
@@ -83,12 +91,16 @@ python "$VRFKIT/tools/export_jsonl.py" --export "$WORK/export" \
 - **Round strip** shows the winning side in coral for attack and teal for defense. The small upper and lower bars identify the Red and Blue teams across side swaps. Hover or focus a round for its score, duration, result, kills, available loadouts and clutch outcomes. The viewer marks overtime after two equal, tied halves and a side change. Use **Display → Hide future round winners** to review without seeing results ahead of time.
 - **Timeline** previews an exact timestamp and event. Clicking or tapping the marker seeks to that millisecond. Drag to scrub freely. Use **Live**, **First hit**, **Plant** and **Next kill** to navigate the current round. If only kills are recorded, the first action is labeled **First kill**. **3s before** replays the setup and stops at the selected moment.
 - **Events** opens on the current row. Scroll to inspect another moment and select **Now** to resume following. Filter by kills, Spike events, abilities, round or player. **Combat** includes recorded shots and damage. On phones, use the team summary below the map to reach a roster. The event panel uses that space in portrait and sits beside the map on short landscape screens.
-- **Clock** counts down buying, shows elapsed live time and uses the recorded fuse after planting. A plus sign marks elapsed time. The timeline always measures from round start. During defusing, the remaining fuse and time spent on the current attempt are separate. Without a fuse sample, the post-plant clock shows elapsed time. A late sample supplies remaining seconds only. The post-round clock counts down to the segment end.
-- **Player cards** show the agent, role, player, weapon, credits, health, armor, ultimate and kills/deaths/assists. Hover for names and explanations. A dash means unknown. A shield icon with a dash identifies a known armor type whose remaining balance was never reported. The ultimate lights up for a recorded active interval or an explicit ready state. Click a card or map token to follow and use **Stop following** to leave follow mode. The focus panel shows round kills and recorded enemy damage. A faded portrait marks a known death location until revival or the next round. Select it to review the kill.
+- **Clock** counts down buying, shows elapsed live time and uses the recorded fuse after planting. A plus sign marks elapsed time. A late fuse sample supplies remaining seconds only. The timeline measures from round start. The post-round clock counts down to the segment end.
+- **Spike** distinguishes carriers, drops, plant and defuse attempts, completion and detonation. Wingman can carry or interact on behalf of the player. A cancelled defuse can retain a recorded halfway checkpoint. The attempt timer and fuse are independent.
+- **Player cards** show identity, role, weapon or equipped ability, ammunition, credits, health, armor, ultimate and K/D/A as space and evidence permit. Hover for details including reloads, regeneration reserve and overheal. A dash means unknown. A shield icon can have an unknown balance. An active interval or explicit ready state lights the ultimate.
+- **Follow** a card or map token to inspect round kills, enemy damage and aim. Click **Stop following** to leave. A faded portrait marks a known death location until revival or the next round. Select it to review the kill. A temporary return or knockdown has its own status.
 - **Display** groups map, player and combat options. **Watch** keeps names, view cones and damage off except for the followed player. **Analyze** adds these details, equipment, health, trajectories and three-second trails. Individual switches allow a custom view. Toggle **Map callouts** to see localized area and site names where space permits. The cones show facing direction and ignore walls.
 - **Heatmap** toggles density. Its adjacent arrow opens filters for positions, kills or deaths, by player or side, for one round or the whole match. Position counts depend on the recording rate.
 - **Draw** opens the floating tools for moving the map, freehand lines, arrows, circles and measuring distance or angle. Undo and clear apply to the current round. Drawings stay in memory until the replay is replaced.
-- **Estimated maps** use movement occupancy and median elevation. Spawns use team positions. Recorded plants anchor sites, with P1, P2 and so on for unnamed clusters. The estimate cannot establish collision or visibility. Dashed effects have no recorded radius. Actor lifetimes can include setup or cleanup time.
+- **Map targeting** shows observed cursors and confirmed locations separately from deployed abilities. A target selection alone cannot confirm a cast. An actor lifetime can include setup and cleanup. Dashed paths or circles mark an estimate, a planned path or an unknown size. Recorded wall segments can break independently.
+- **Help → Agents in this replay** shows the current catalogue entry, role, abilities and available passives for a selected agent. Follow a player first to open their agent by default. This reference requires game artwork.
+- **Estimated maps** use movement occupancy and median elevation. Spawns use team positions. Recorded plants anchor sites, with P1, P2 and so on for unnamed clusters. The estimate cannot establish collision or visibility.
 
 | Shortcut | Action |
 | --- | --- |
@@ -113,9 +125,9 @@ Playback supports 0.25×, 0.5×, 1×, 2×, 4× and 8×. Playback continues acros
 
 The four buy labels are viewer classifications. A team with only sidearms is **Pistol** at a recorded half opening and **Eco** otherwise. A **Full** buy requires every player to have a primary and shield, with their average combined price at least that of the current Vandal plus Light Shields. Spare pistols do not raise that average. Other priced combinations with a primary are **Half**. A missing benchmark leaves the classification blank when it is needed.
 
-**First Blood** marks a unique opening enemy kill. **Trade** marks a teammate eliminating the killer within five seconds of the earlier death. Same-time kills cannot trade one another. Round counts begin at **2K** and an **ACE** requires all five distinct opponents. A clutch starts when a team falls to one survivor against at least one opponent with a known roster and recent positions. Its outcome uses the recorded round winner. A revival can invalidate the situation.
+**First Blood** marks an opening enemy kill. **Trade** marks a teammate eliminating the killer within five seconds of the earlier death. Same-time kills cannot trade one another. Round counts begin at **2K** and an **ACE** requires all five distinct opponents. Verified engagement data supplies opening contacts, trade timings and clutch windows when present. For older files the viewer uses roster and position evidence to recognize a sole survivor against known opponents. A revival can end the window.
 
-A selected kill links the participants and shows their three-dimensional separation when both positions are available. A single compatible lethal hit within 100 ms supplies the damage amount. The link illustrates the engagement. It cannot establish line of sight or the projectile's path.
+A selected kill links the participants and shows their three-dimensional separation when both positions are available. The link cannot establish line of sight. A unique compatible lethal contact from the kill tick through 50 ms later supplies hit damage in rounds with verified tactics. Other rounds use a ±100 ms window. **Events** distinguishes damage dealt, actual loss and credited assists where recorded. A self-attributed Spike death ends a life without incrementing the official death counter.
 
 ## Calibrate a map
 
@@ -136,14 +148,14 @@ Most game maps align automatically. Some Team Deathmatch maps have a minimap ima
 | Catalogue | On screen |
 | --- | --- |
 | Maps | Localized name, match preview, minimap and zoom-aware area names. The map and labels share the [same transform](docs/BUNDLE_SCHEMA.md#calibration). |
-| Playable agents | Small map portraits, a high-resolution portrait on selection, role icons, localized C/Q/E/X skill names and short descriptions. Recognized ability kills use the same image on the map, in the feed and in Events. |
-| Weapons | Kill feed silhouettes and names, current prices, shop categories, fire rate and magazine size where available. The item image is a fallback. |
-| Gear | Light, heavy and regeneration shield icons and current prices. The v1 value `Plasma` maps to Regen Shield. |
+| Playable agents | Map and selected portraits, role icons, ability and passive icons where available, localized descriptions and instructions. Recognized ability kills use the same image on the map, in the feed and in Events. |
+| Weapons | Kill feed silhouettes or item images, names, current prices, shop categories, fire rate, magazine size, reload time and penetration where available. |
+| Gear | Light, heavy and regeneration shield icons, descriptions and current prices. The v1 value `Plasma` maps to Regen Shield. |
 | Game modes | The standard bomb mode emblem identifies Spike events when a dedicated item is unavailable. |
 | [Mode equippables](https://valorant-api.com/v1/gamemodes/equippables) | A dedicated Spike would take precedence. The current catalogue contains only a tutorial Classic and a Golden Gun. |
 | [Currencies](https://valorant-api.com/v1/currencies) | Only an exact match for in-match Creds can supply this icon. The current catalogue offers account currencies such as Kingdom Credits, so balances use text. |
 
-Newly packed v1 bundles can identify the caster or agent behind a placed effect. A recorded slot takes priority over an unambiguous agent and effect match. Unidentified effects retain their observed area without a guessed icon. Earlier v1 bundles still play. Repack from an export to add missing caster links and observed ultimate durations.
+A recorded slot takes priority over an unambiguous agent and effect match. Unidentified effects retain their observed area without a guessed icon. Earlier v1 bundles still play. Repack to add any missing evidence available in the export.
 
 Requests omit credentials and referrers. The provider can see the client's IP and the public assets requested. Replay data, player labels and custom images stay local. Where Cache Storage is available, reduced catalogues are keyed by language and language-neutral PNGs share their public URLs. Both refresh after 24 hours. An offline browser can reuse older entries. Without artwork, the viewer uses text labels, estimated terrain and recorded geometry. Clear site storage to remove the cache and local settings.
 
@@ -153,14 +165,16 @@ The original viewer controls, code and fictional scenarios are [Apache-2.0](LICE
 
 | Area | Responsibility |
 | --- | --- |
-| `python/vrfview_bridge/` | Bounded Parquet reads, selected upstream reports, redaction and atomic packing |
-| `src/model.ts`, `src/file-controls.ts`, `src/reader.ts`, `src/importers.ts`, `src/interchange.ts`, `src/projection.ts` | Wire validation, cancellable loading, gzip and streamed interchange imports |
-| `src/playback.ts`, `src/motion.ts`, `src/spike.ts`, `src/time.ts` | Typed movement buffers, binary search and seekable round state |
+| `python/vrfview_pack.py`, `python/vrfview_bridge/` | CLI entry point, bounded Parquet reads, upstream reports, redacted projection and atomic packing |
+| `python/vrfview_bridge/classes.json` | Shared public game-class mappings used by the bridge and browser build |
+| `src/model.ts`, `src/file-controls.ts`, `src/reader.ts`, `src/import-worker.ts`, `src/importers.ts` | Wire validation, cancellable loading, gzip and streamed table reads |
+| `src/interchange*.ts`, `src/projection.ts` | Actor lifetimes, typed fields, inventory, walls, Spike and movement from JSONL and valplay |
+| `src/playback.ts`, `src/vitals.ts`, `src/motion.ts`, `src/spike.ts`, `src/time.ts` | Movement buffers, life changes, binary search and seekable round state |
 | `src/rounds.ts`, `src/economy.ts`, `src/tactics.ts` | Round results, observed equipment values, engagements and tactical tags |
 | `src/geometry.ts`, `src/terrain.ts`, `src/heat.ts` | World transforms, occupancy contours, elevation and density |
 | `src/board.ts`, `src/board-input.ts`, `src/markers.ts`, `src/effects.ts`, `src/drawing.ts` | Canvas, hit testing, overlays and per-round drawings |
 | `src/assets.ts`, `src/catalog.ts`, `src/names.ts`, `src/map-controls.ts` | Runtime imagery, catalogue matching, local storage and calibration |
-| `src/i18n.ts`, `src/controls.ts`, `src/details.ts` | Korean and English text, control groups, legend and replay information |
+| `src/i18n.ts`, `src/descriptions.ts`, `src/controls.ts`, `src/details.ts` | Korean and English text, tooltips, agent reference, legend and replay information |
 | `src/main.ts`, `src/hud.ts`, `src/roster.ts`, `src/transport.ts`, `src/timeline.ts`, `src/event-log.ts`, `web/` | Controls, accessible navigation and responsive match views |
 
 ```sh
@@ -173,15 +187,15 @@ ruff check python
 ruff format --check python
 ```
 
-CI uses generated fixtures and local mock imagery in the production build. It runs the browser, TypeScript and bridge checks with PyArrow 15 and 27. After dependency installation these checks run offline.
+CI uses generated fixtures and local mock imagery in the production build. It runs the browser, TypeScript and bridge checks with PyArrow 15 and 27. After dependency installation these checks run offline. For additional local imports, set `VRFVIEW_SMOKE_INPUTS` to a JSON array of file groups for `npm run test:browser`. Each group must contain paths to a single match with multiple rounds and at least ten players.
 
 ### Live imagery verification
 
-Run the separate network-enabled check with real Chromium and access to both Valorant-API hosts. Set `VRFVIEW_REPLAY` to a private, redacted five-on-five v1 match with a planted Spike, headshots, full positioning and recorded abilities. Omit it to run the Bind demo only. Set `VRFVIEW_REPLAY_ONLY=1` together with `VRFVIEW_REPLAY` to check only the supplied match. Set `VRFVIEW_SCREENSHOTS` to an external directory to save synthetic-only captures.
+Run the separate network-enabled check with Chromium and access to both Valorant-API hosts. The default is the Bind demo. Set `VRFVIEW_REPLAY` to add a private, redacted five-on-five v1 match with a plant, headshots, full positioning and recorded abilities. Add `VRFVIEW_REPLAY_ONLY=1` to skip the demo. For short or solo recordings, `VRFVIEW_REPLAY_SPARSE=1` checks the available moments without requiring a full match. Set `VRFVIEW_SCREENSHOTS` to an external directory for synthetic-only captures.
 
 ```sh
 CHROMIUM_PATH=chromium VRFVIEW_REPLAY="$WORK/analysis.vrfview.json.gz" \
   VRFVIEW_SCREENSHOTS="$WORK/screenshots" npm run test:browser:live
 ```
 
-Each replay and language starts in a fresh profile. The test checks live responses, compares decoded PNG pixels to the image sources painted on the board and displayed on cards, counts projected labels, and seeks to examples of each equipped weapon, shield tier and identifiable effect. It exercises exact marker clicks and touch seeks, pre-roll, following, death locations, filters, focus restoration, map orientation, tools and language changes. Both languages run at 1500×920, 1280×720, 1024×768, 390×844, 844×390 and 750×460, covering 1×, 1.5×, 2× and 3× display scales. The temporary server binds only to loopback. The script prints aggregate counts and removes its profiles on exit.
+Each replay and language starts in a fresh profile. The test checks live responses, compares decoded PNG pixels to the image sources painted on the board and displayed on cards, counts projected labels, and seeks to examples of each equipped weapon, shield tier and identifiable effect. It exercises exact marker clicks and touch seeks, pre-roll, following, death locations, filters, focus restoration, map orientation, tools and language changes. The full review runs in both languages at 1500×920, 1280×720, 1024×768, 390×844, 844×390 and 750×460, covering 1×, 1.5×, 2× and 3× display scales. The temporary server binds only to loopback. The script prints aggregate counts and removes its profiles on exit.
