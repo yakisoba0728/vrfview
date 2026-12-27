@@ -13,13 +13,14 @@ import { eventSlot, labelFor, skillWeapon } from '../dist/names.js'
 import { preciseTime, Replay, roundIndex } from '../dist/playback.js'
 import { controls, viewerServer } from './browser-tools.mjs'
 import { reviewChecks, verifyOverlays, verifySparse } from './review-checks.mjs'
+import { expectsHead, requiredDemo, sparseBundle } from './scenarios.mjs'
 import { chromium } from './chrome.mjs'
 import { badgeDetails, ghostPoint, indexArtwork, inspectPaint, layoutIssues, observePaint } from './paint-probe.mjs'
 
 const shots = process.env.VRFVIEW_SCREENSHOTS
 const packed = process.env.VRFVIEW_REPLAY ? readFileSync(process.env.VRFVIEW_REPLAY) : undefined
 const scenarios = packed && process.env.VRFVIEW_REPLAY_ONLY === '1' ? [] :
-  [{ name: 'demo', replay: new Replay(demo('Bind')) }]
+  [{ name: 'demo', replay: new Replay(demo('Bind')) }, { name: 'sparse', replay: new Replay(validate(sparseBundle)) }]
 if (packed) {
   const bytes = packed[0] === 31 && packed[1] === 139 ? gunzipSync(packed) : packed
   scenarios.push({ name: 'replay', replay: new Replay(validate(JSON.parse(bytes.toString()))) })
@@ -35,7 +36,7 @@ function samples(replay, synthetic) {
   assert.equal(standing(roster), 10, 'A five-on-five replay with complete positions is required')
   const feature = synthetic ? replay.frame(rounds[DEMO_ROUND].start + DEMO_TIME) :
     events.filter(e => e.kind === 'kill' || e.kind === 'plant').map(e => replay.frame(e.t + 350))
-      .filter(f => f.feed.some(e => e.weapon && e.head))
+      .filter(f => f.feed.some(e => e.weapon && expectsHead(e)))
       .sort((a, b) => {
         const rank = f => Number(f.phase === 'POST-PLANT') * 10 + f.feed.length + f.effects.length / 10
         return rank(b) - rank(a)
@@ -139,7 +140,9 @@ async function verifyEconomy(js, replay, lang, seek) {
 }
 
 async function verify({ name, replay }, lang, base, client) {
-  const synthetic = name === 'demo', sparse = !synthetic && process.env.VRFVIEW_REPLAY_SPARSE === '1'
+  const synthetic = name === 'demo', fixture = name === 'sparse'
+  const sparse = fixture || !synthetic && process.env.VRFVIEW_REPLAY_SPARSE === '1'
+  if (synthetic) requiredDemo(replay.data)
   const playerCount = replay.data.players.length
   const { send, evaluate: js } = client
   const { check, tick, clickAt, pointerClick: click, resize, key, select, mouse, rect } = controls(client)
@@ -147,7 +150,8 @@ async function verify({ name, replay }, lang, base, client) {
   const stage = async (label, delay = 60000) => {
     await check('["ready","fallback","partial"].includes(document.getElementById("asset-state")?.dataset.state)', delay)
     await tick()
-    assert.equal(await js('document.getElementById("asset-state").dataset.state'), 'ready', label)
+    const status = await js('document.getElementById("asset-state").dataset.state')
+    assert.equal(status, fixture ? 'partial' : 'ready', label)
     assert.deepEqual(errors, [])
   }
   const seek = async frame => {
@@ -164,7 +168,7 @@ async function verify({ name, replay }, lang, base, client) {
   const inspect = async () => {
     const result = await js(invoke(inspectPaint))
     for (const k of ['broken', 'unverified', 'untranslated', 'overlaps']) assert.equal(result[k], 0, k + ' images or labels')
-    assert.ok(result.map >= 512, 'Minimap must be painted at game resolution')
+    if (!fixture) assert.ok(result.map >= 512, 'Minimap must be painted at game resolution')
     checked += result.visible
     return result
   }
@@ -181,7 +185,7 @@ async function verify({ name, replay }, lang, base, client) {
   for (const domain of ['Page', 'Runtime', 'Log', 'Network']) await send(domain + '.enable')
   await send('Page.addScriptToEvaluateOnNewDocument', { source: invoke(observePaint) })
   await resize(1500, 920)
-  const query = '?assets=on&lang=' + lang + (synthetic ? '' : '&bundle=sample.vrfview.json.gz')
+  const query = '?assets=on&lang=' + lang + (synthetic ? '' : fixture ? '&bundle=sparse.vrfview.json' : '&bundle=sample.vrfview.json.gz')
   await send('Page.navigate', { url: base + '/' + query })
   await check('!document.body?.classList.contains("pending") && document.querySelectorAll(".player").length===' + playerCount, 120000)
   assert.equal(await js('document.getElementById("save-demo").hidden'), !synthetic)
@@ -190,24 +194,26 @@ async function verify({ name, replay }, lang, base, client) {
   assert.equal(await js('document.getElementById("open").textContent'), format(lang, 'open'))
   assert.ok(await js('["inspector","tools","heat-legend","following"].every(id=>document.getElementById(id).hidden)'))
   assert.deepEqual([...catalogs].sort(), ['agents', 'currencies', 'equippables', 'gamemodes', 'gear', 'maps', 'weapons'])
-  for (const k of ['maps', 'miniature', 'role', 'gear', 'ability', 'ultimate', 'killStreamIcon']) {
+  if (!sparse) for (const k of ['maps', 'miniature', 'role', 'gear', 'ability', 'ultimate', 'killStreamIcon']) {
     assert.ok(pngs[k] > 0, 'Missing download ' + k)
   }
   assert.ok(pngs.gamemodes || pngs.gamemodeequippables, 'Missing Spike marker')
-  const agents = new Set(replay.data.players.map(p => labelFor('agents', p.agent ?? '')))
-  assert.ok(pngs.gear >= 3 && pngs.miniature >= agents.size && pngs.ultimate >= agents.size)
+  const agents = new Set(replay.data.players.filter(p => p.agent).map(p => labelFor('agents', p.agent)))
+  assert.ok(pngs.gear >= 3 && (pngs.miniature ?? 0) >= agents.size && (pngs.ultimate ?? 0) >= agents.size)
   await check(`(async()=> (await (await caches.open("${cacheName}")).keys()).length >= ${catalogs.size + Object.values(pngs).reduce((a, b) => a + b, 0)})()`)
   await js(invoke(indexArtwork, cacheName, locales[lang]))
   const cold = await js('({bytes:paintQA.minimapBytes,item:paintQA.item,creds:paintQA.credits,account:paintQA.accountArt})')
-  assert.ok(cold.bytes > 0 && !cold.account, 'Unexpected portrait or currency media')
+  assert.ok((!agents.size || cold.bytes > 0) && !cold.account, 'Unexpected portrait or currency media')
   assert.equal(pngs.agents ?? 0, 0, 'Large portrait before player selection')
   assert.equal(!!pngs.gamemodeequippables, cold.item, 'Unexpected Spike item fallback')
   assert.equal(!!pngs.currencies, cold.creds, 'Unexpected credits image')
   if (synthetic) assert.ok(cold.bytes <= 80000, 'Initial demo portraits exceeded 80 kB')
   const initial = await inspect()
-  assert.ok(initial.projected > 0, 'Projected callouts must appear before playback advances')
+  if (!sparse || await js('!!paintQA.catalog && !!paintQA.map')) {
+    assert.ok(initial.projected > 0, 'Projected callouts must appear before playback advances')
+  }
   if (sparse) {
-    const interaction = await verifySparse({ client, replay, seek, pos, inspect, layout })
+    const interaction = await verifySparse({ client, replay, seek, pos, inspect, layout, fixture })
     assert.deepEqual(errors, [])
     return { name, lang, cold, interaction, sparse: true, catalogs: catalogs.size, pngs,
       mapWidth: initial.map, projected: initial.projected, checkedImages: checked, broken: 0, errors: 0, checks: 'ok' }
@@ -378,7 +384,7 @@ async function verify({ name, replay }, lang, base, client) {
   const economy = await verifyEconomy(js, replay, lang, seek)
   const interaction = await reviewChecks({ client, replay, lang, synthetic, inspect, capture })
   const ghost = replay.killList.find(e => {
-    if (!e.head || !e.target || !e.weapon || !replay.engagement(e).to) return false
+    if (!expectsHead(e) || !e.target || !e.weapon || !replay.engagement(e).to) return false
     const round = replay.data.rounds[roundIndex(replay.data.rounds, e.t)]
     return e.t + 2300 < round.end && replay.frame(e.t + 2300).players.find(p => p.id === e.target)?.death === e
   })
@@ -457,7 +463,7 @@ async function verify({ name, replay }, lang, base, client) {
 }
 
 const work = mkdtempSync(join(tmpdir(), 'vrfview-live-'))
-const { base, server } = await viewerServer(packed)
+const { base, server } = await viewerServer(packed, sparseBundle)
 try {
   for (const scenario of scenarios) for (const lang of ['ko', 'en']) {
     const client = await chromium(join(work, scenario.name + '-' + lang))

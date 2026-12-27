@@ -6,6 +6,7 @@ import { lastSeekTime, preciseTime, roundIndex, timeText } from '../dist/playbac
 import { markerX, timelineTarget } from '../dist/timeline.js'
 import { controls } from './browser-tools.mjs'
 import { layoutIssues } from './paint-probe.mjs'
+import { expectsHead, requiredDemo, sparseFrames } from './scenarios.mjs'
 
 const events = '[data-panel="events"]', layers = '[data-panel="layers"]'
 const sizes = [[1500, 920, 1], [1280, 720, 1.5], [1024, 768, 2], [390, 844, 3], [844, 390, 2], [750, 460, 1]]
@@ -15,13 +16,14 @@ const focused = selector => 'document.activeElement.matches(' + JSON.stringify(s
 
 function samples(replay, synthetic) {
   const { rounds, events } = replay.data
+  const expected = synthetic ? requiredDemo(replay.data) : undefined
   const i = synthetic ? DEMO_ROUND : rounds.findIndex((r, i) =>
     i + 1 < rounds.length && r.live !== undefined && replay.plants[i] && replay.firstHits[i] && replay.kills[i].length >= 3)
   assert.ok(i >= 0, 'Expected a round with a buy phase, hits, kills and a plant')
   const round = rounds[i], first = replay.kills[i][0], plant = replay.plants[i]
   const markers = replay.events[i].filter(e => e === replay.firstHits[i] ||
     ['kill', 'plant', 'defuse', 'explode', 'ultimate'].includes(e.kind))
-  const attempt = events.find(e => e.kind === 'defusing' && e.end - e.t > 350 && e.active !== false &&
+  const attempt = expected?.attempt ?? events.find(e => e.kind === 'defusing' && e.end - e.t > 350 && e.active !== false &&
     replay.frame(e.t + 250).phase === 'POST-PLANT' && replay.frame(e.t + 250).spike?.seconds !== undefined)
   const abilities = new Map()
   for (const e of replay.killList) {
@@ -30,7 +32,7 @@ function samples(replay, synthetic) {
     const { meters, damage } = replay.engagement(e)
     if (meters !== undefined && damage !== undefined) abilities.set(skill[2], e)
   }
-  return { round, first, plant, hit: replay.firstHits[i], markers, i, attempt, abilities: [...abilities.values()] }
+  return { round, first, plant, hit: replay.firstHits[i], markers, i, attempt, expected, abilities: [...abilities.values()] }
 }
 
 function layoutState() {
@@ -301,9 +303,9 @@ async function verifyClock({ seek, attempt, replay, round, js, lang, synthetic, 
   }
 }
 
-async function verifyTargeting({ replay, js, lang, seek, inspect, click, key, select, capture }) {
+async function verifyTargeting({ replay, js, lang, seek, inspect, click, key, select, capture, expected }) {
   const choices = replay.data.events.filter(e => e.targeting === 'multi')
-  const target = choices.find(e => e.points?.length > 1) ?? choices[0]
+  const target = expected?.target ?? choices.find(e => e.points?.length > 1) ?? choices[0]
   if (!target) return false
   await seek(target.t)
   await click(layers)
@@ -334,13 +336,13 @@ async function verifyTargeting({ replay, js, lang, seek, inspect, click, key, se
   return true
 }
 
-async function verifyObservations({ replay, js, lang, seek, inspect }) {
+async function verifyObservations({ replay, js, lang, seek, inspect, expected }) {
   const { states, events } = replay.data
-  const reload = states.find(s => s.reloading && replay.frame(s.t).players.some(p =>
+  const reload = expected?.reload ?? states.find(s => s.reloading && replay.frame(s.t).players.some(p =>
     p.id === s.p && p.deadAt === undefined && p.reloading && p.magazineAmmo != null))
-  const half = events.find(e => e.section === 1 && replay.frame(e.t).phase === 'POST-PLANT' &&
+  const half = expected?.half ?? events.find(e => e.section === 1 && replay.frame(e.t).phase === 'POST-PLANT' &&
     replay.frame(e.t).spike?.section === 1)
-  const proxy = events.find(e => e.kind === 'carry' && e.viaProxy && replay.frame(e.t).spike?.carrierProxy)
+  const proxy = expected?.proxy ?? events.find(e => e.kind === 'carry' && e.viaProxy && replay.frame(e.t).spike?.carrierProxy)
   if (half) {
     await seek(half.t)
     assert.equal(await js('document.querySelector("#objective strong small")?.textContent'), format(lang, 'halfDefused'))
@@ -360,6 +362,7 @@ async function verifyObservations({ replay, js, lang, seek, inspect }) {
       await seek(t)
       const player = replay.frame(t).players.find(p => p.id === reload.p)
       const { magazineAmmo, reserveAmmo, reloading, deadAt } = player
+      if (expected) assert.deepEqual([magazineAmmo, reserveAmmo, !!reloading, deadAt], [11, 45, t === 26500, undefined])
       const ammo = deadAt !== undefined || magazineAmmo == null && reserveAmmo == null ? '' :
         (magazineAmmo ?? '–') + (reserveAmmo == null ? '' : '/' + reserveAmmo)
       const label = selector => js('document.querySelector(' + JSON.stringify(card + ' ' + selector) + ')?.textContent ?? ""')
@@ -373,7 +376,7 @@ async function verifyObservations({ replay, js, lang, seek, inspect }) {
 
 async function verifySpotlight(ctx) {
   const { js, seek, click, first, abilities, capture, replay, lang, inspect } = ctx
-  for (const e of new Set([first, ...abilities])) {
+  for (const e of new Set([first, ...abilities, ...(ctx.expected?.hits ?? [])])) {
     const entry = '[data-kill="' + replay.killIndex.get(e) + '"]'
     await seek(e.t + 1)
     await click('.feed-item' + entry)
@@ -383,7 +386,12 @@ async function verifySpotlight(ctx) {
     assert.ok(detail.includes(preciseTime(e.t - replay.data.rounds[roundIndex(replay.data.rounds, e.t)].start)))
     if (engagement.meters !== undefined) assert.ok(detail.includes(engagement.meters.toFixed(1) + ' m'))
     if (engagement.damage !== undefined) assert.ok(detail.includes(format(lang, 'damageAmount', Math.round(engagement.damage))))
-    if (e.head) assert.ok(detail.includes(format(lang, 'headshot')))
+    const badge = await js('document.querySelector(".feed-item.chosen .kill-weapon b")?.title ?? ""')
+    assert.equal(badge, expectsHead(e) ? format(lang, 'headshot') : '')
+    for (const [key, expected] of [['headshot', expectsHead(e)], ['normalHit', e.hitRegion === 'normal'],
+      ['legshot', e.hitRegion === 'legs'], ['zoomedHit', e.zoomed === true]]) {
+      assert.equal(detail.includes(format(lang, key)), expected, key)
+    }
     const src = await js('document.querySelector("#spotlight img")?.src')
     if (abilities.includes(e)) {
       assert.ok(await js(`(() => {
@@ -507,31 +515,43 @@ async function verifyLayouts(ctx) {
   return logHeights
 }
 
-export async function verifySparse({ client, replay, seek, pos, inspect, layout }) {
+export async function verifySparse({ client, replay, seek, pos, inspect, layout, fixture }) {
   const js = client.evaluate
   const { resize, pointerClick: click } = controls(client)
   const { players, rounds } = replay.data
   let seeks = 0, mapped = 0
   for (const [i, round] of rounds.entries()) {
     await seek(replay.frame(round.start))
-    const jumps = [['first-hit', replay.firstAction(i)], ['plant', replay.plants[i]], ['next-kill', replay.nextInRound(round.start)]]
+    const jumps = fixture ? [['first-hit', !i], ['plant', false], ['next-kill', !i]] :
+      [['first-hit', replay.firstAction(i)], ['plant', replay.plants[i]], ['next-kill', replay.nextInRound(round.start)]]
     for (const [key, event] of jumps) {
       assert.equal(await js(`document.getElementById("${key}").disabled`), !event, key)
     }
     const end = lastSeekTime(rounds, i)
     const times = new Set([round.start, Math.floor((round.start + end) / 2), end])
+    if (fixture) for (const t of sparseFrames.keys()) if (t >= round.start && t <= end) times.add(t)
     if (round.live !== undefined && round.live <= end) times.add(round.live)
     for (const e of replay.events[i]) if (['kill', 'plant', 'defuse', 'explode', 'ultimate'].includes(e.kind)) times.add(e.t)
     for (const t of times) {
       await seek(replay.frame(t))
       assert.equal(await pos(), t)
       const sample = await inspect()
-      assert.equal(sample.roster.portrait, players.length)
+      if (fixture) {
+        assert.ok(sparseFrames.has(t), 'Unspecified sparse frame')
+        const marks = await js(`[...document.querySelectorAll('.player[data-player]')].map(row => {
+          const img = row.querySelector('.portrait-image')
+          return [Number(row.dataset.player), !!img, !!img && paintQA.images.some(x => x.src === img.src)]
+        }).sort((a, b) => a[0] - b[0])`)
+        assert.deepEqual(marks, [[1, true, sparseFrames.get(t).includes(1)], [2, false, false], [3, true, false]])
+        assert.equal(sample.map, 0)
+        assert.equal(sample.canvas.portrait ?? 0, sparseFrames.get(t).length)
+      } else assert.equal(sample.roster.portrait ?? 0, players.filter(p => p.agent).length)
       mapped = Math.max(mapped, sample.canvas.portrait ?? 0)
       seeks++
     }
   }
-  assert.ok(mapped, 'No player portraits painted on this replay')
+  if (fixture) assert.equal(mapped, 1)
+  else if (players.some(p => p.agent && replay.tracks.has(p.id))) assert.ok(mapped, 'No recorded agent drawn')
   await click('#heat')
   for (const [width, height, scale] of screenSizes(false)) {
     await resize(width, height, scale)
@@ -562,6 +582,7 @@ export async function reviewChecks({ client, replay, lang, synthetic, inspect = 
   await verifyClock(ctx)
   const observations = await verifyObservations(ctx)
   observations.targeting = await verifyTargeting(ctx)
+  if (synthetic) assert.deepEqual(observations, { reload: true, half: true, proxy: true, targeting: true })
   await verifyRounds(ctx)
   await verifySpotlight(ctx)
   const logHeights = await verifyLayouts(ctx)

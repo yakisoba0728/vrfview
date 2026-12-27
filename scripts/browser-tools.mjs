@@ -5,10 +5,13 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { until } from './chrome.mjs'
 
-export async function viewerServer(packed) {
+export async function viewerServer(packed, sparse) {
   const server = createServer((req, res) => {
     const path = req.url.split('?')[0].replace(/^\/vrfview\//, '/')
-    if (packed && path === '/sample.vrfview.json.gz') {
+    if (sparse && path === '/sparse.vrfview.json') {
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify(sparse))
+    } else if (packed && path === '/sample.vrfview.json.gz') {
       res.setHeader('Content-Type', 'application/gzip')
       res.end(packed)
     } else {

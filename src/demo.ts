@@ -5,7 +5,7 @@ import { validate } from './model.js'
 import type { ArmorType, Loadout, Player, Point, ReplayEvent, Round, State, Team, Track, Vec } from './model.js'
 
 const identities = [
-  ['Mica', 'Jett', 'Duelist'], ['Atlas', 'Sova', 'Initiator'], ['Rook', 'Clove', 'Controller'],
+  ['Mica', 'Jett', 'Duelist'], ['Atlas', 'Gekko', 'Initiator'], ['Rook', 'Clove', 'Controller'],
   ['Vale', 'Viper', 'Controller'], ['Pixel', 'Killjoy', 'Sentinel'],
   ['Onyx', 'Reyna', 'Duelist'], ['Echo', 'Omen', 'Controller'], ['Delta', 'Cypher', 'Sentinel'],
   ['Lumen', 'Skye', 'Initiator'], ['Finch', 'Sage', 'Sentinel'],
@@ -13,6 +13,7 @@ const identities = [
 const weapons = ['Vandal', 'Phantom', 'Vandal', 'Operator', 'Spectre', 'Phantom', 'Vandal', 'Guardian', 'Phantom', 'Vandal']
 const sites: Point[] = [[29, 38], [78, 43], [131, 40]]
 const sides: Team[] = ['Red', 'Blue']
+const openingHits: Record<number, ReplayEvent['hitRegion']> = { 34200: 'head', 59300: 'normal', 68600: 'legs' }
 const world = ([x, y]: Point): Vec => [Math.round((50 - y) * 100), Math.round((x - 80) * 100),
   x > 100 && y < 44 ? 260 : x < 55 && y < 28 ? 180 : y > 80 ? -100 : 0]
 export const DEMO_ROUND = 10
@@ -136,8 +137,11 @@ export function demo(map: DemoMap = 'Foundry') {
       add(32500, 'carry', { p: a + 2 })
     }
     if (plant) {
-      add(46000, 'planting', { p: a + 2, end: start + 50000, outcome: 'planted' })
-      add(50000, 'plant', { p: a + 2, at: target, site: 'ABC'[site], seconds: 45 })
+      const viaProxy = r === 0 ? 'Wingman' : undefined
+      if (viaProxy) add(44100, 'carry', { p: a + 2, viaProxy, at: position(a + 2, 44100),
+        motion: [start + 46000, ...target], end: start + 50000 })
+      add(46000, 'planting', { p: a + 2, viaProxy, end: start + 50000, outcome: 'planted' })
+      add(50000, 'plant', { p: a + 2, viaProxy, at: target, site: 'ABC'[site], seconds: 45 })
       for (let t = 55000; t < post; t += 5000) add(t, 'fuse', { seconds: (95000 - t) / 1000 })
     }
     const losses = new Map<number, { at: number, until?: number }>()
@@ -154,10 +158,14 @@ export function demo(map: DemoMap = 'Foundry') {
         if (ammo !== undefined) states.push({ p: seat(shooter), t: start + ms, magazineAmmo: ammo })
       }
       const amount = blades ? 150 : fatal ? 156 : 36
-      add(t, 'damage', { p: shooter, target: victim, amount, at: hit, weapon, lethal: fatal })
+      const hitRegion = r === 0 ? openingHits[t] : undefined
+      const legacy = fatal && !hitRegion && (r > 0 || t !== 77700)
+      const hitInfo = { hitRegion, head: legacy ? shooter === a + 2 || victim % 2 === 1 : undefined,
+        zoomed: weapon === 'Operator' || undefined }
+      add(t, 'damage', { p: shooter, target: victim, amount, at: hit, weapon, lethal: fatal, ...hitInfo })
       if (fatal) {
         losses.set(victim, { at: t })
-        add(t, 'kill', { p: shooter, target: victim, at: hit, weapon, head: shooter === a + 2 || victim % 2 === 1 })
+        add(t, 'kill', { p: shooter, target: victim, at: hit, weapon, ...hitInfo })
         const helper = shooter === a + 2 ? a + 3 : shooter === d + 3 ? d + 2 : undefined
         if (helper) states.push({ p: seat(helper), t: start + t, assists: ++assists[seat(helper)] })
       }
@@ -203,7 +211,9 @@ export function demo(map: DemoMap = 'Foundry') {
         add(t - 1300, 'ability', { p, targeting: 'cursor', at: [at[0] - 460, at[1], at[2]], slot: 5,
           motion: [start + t - 1100, at[0] - 230, at[1], at[2], start + t - 900, ...at], end: start + t - 800 })
         add(t - 800, 'ability', { p, targeting: 'single', at, slot: 5 })
-        add(t - 550, 'ability', { p, targeting: 'multi', at, slot: 5 })
+        const other = point([52, 43], [662, 319], [171, 313])
+        add(t - 550, 'ability', { p, targeting: 'multi', at, points: [[at[0], at[1]], [other[0], other[1]]], slot: 5 })
+        add(t, 'smoke', { p, at: other, end: start + t + duration, radius: 540, slot: 5 })
       }
       add(t, 'smoke', { p: caster(player), at, end: start + t + duration, radius: 540, slot: 5 })
     }
