@@ -71,6 +71,7 @@ function render(now: number) {
   }
   const frame = transport.tick(now)
   board.draw(frame, now)
+  pointer.refreshHover()
   maps.annotate()
   hud.update(frame)
   canvas.classList.toggle('zoomed', board.camera.zoom > 1)

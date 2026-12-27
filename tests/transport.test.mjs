@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EventLog } from '../dist/event-log.js'
+import { BoardInput } from '../dist/board-input.js'
 import { Inspector } from '../dist/controls.js'
 import { demo, DEMO_ROUND } from '../dist/demo.js'
 import { Replay } from '../dist/playback.js'
@@ -56,6 +57,23 @@ function setup(t, match = replay) {
   }, round.start)
   return { transport, get, board, inspector, summary }
 }
+
+test('stationary hover updates after paint and expires without affecting the touch menu', t => {
+  const { get } = setup(t)
+  const pointer = Object.create(BoardInput.prototype)
+  const hint = pointer.hint = get('board-tip')
+  pointer.choices = get('player-choices')
+  pointer.mouse = [20, 32]
+  pointer.maps = {}
+  pointer.board = { camera: { world: q => q, width: 300, height: 200 }, sketch: { tool: 'pan' }, tooltip: () => 'Plant' }
+  Object.assign(hint, { hidden: false, textContent: 'Trap', style: {}, offsetWidth: 20, offsetHeight: 10 })
+  pointer.refreshHover()
+  assert.equal(hint.textContent, 'Plant')
+  pointer.board.tooltip = () => ''
+  pointer.choices.hidden = false
+  pointer.refreshHover()
+  assert.ok(hint.hidden && !pointer.choices.hidden)
+})
 
 test('keyboard panels protect the board and return focus to the correct trigger', t => {
   const { get, inspector } = setup(t)
