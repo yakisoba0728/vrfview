@@ -41,6 +41,27 @@ def scene(*actors, views=None, registry=None):
 
 
 class EffectsTests(unittest.TestCase):
+    def test_paired_ground_replacement_retires_the_prior_hull_without_redrawing_it(self):
+        fire = scene(actor(11, "Patch_Phoenix_MolotovFire", "Phoenix"))
+        fire.observe(11, 100, "Instigator", 31)
+        fire.attribute({31: 1}, [{"agent": "Phoenix"}])
+        row = {
+            "actor_net_guid": 11,
+            "object_net_guid": 21,
+            "item_id": 1,
+            "time_ms": 150,
+            "population": "fields",
+            "hull": {"points_xy": [[0, 0], [10, 0], [0, 10]]},
+            "fields": {"bIsActive": False, "Status": 2},
+        }
+        removed = dict(row, time_ms=170, fields={"Status": 3})
+        successor = dict(row, time_ms=170, item_id=7, hull={"points_xy": [[0, 0], [30, 0], [0, 10]]})
+        views = {"ground_volumes": [row, removed, successor], "replaced_fragments": [removed]}
+        old, new = list(fire.footprints(views))
+        self.assertEqual((old["t"], old["end"], old["p"]), (150, 170, 1))
+        self.assertEqual((new["t"], new["end"], new["slot"]), (170, 600, 4))
+        self.assertEqual(new["points"][1], [30, 0])
+
     def test_ground_radius_needs_a_matched_component_and_opening(self):
         fire = actor(11, "Patch_Phoenix_MolotovFire", "Phoenix")
         row = {

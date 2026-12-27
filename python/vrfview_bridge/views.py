@@ -245,6 +245,9 @@ def _read(name, report, destination, tracks, status):
             status["status"] = "rejected"
             return {}
         result[name] = list(_patch_radii(destination / "components.ndjson"))
+        fragments = destination / "fragments.ndjson"
+        if fragments.is_file():
+            result["replaced_fragments"] = list(_replaced(fragments))
     elif name == "armor":
         result[name] = _armor(destination)
     elif name == "engagements":
@@ -269,6 +272,14 @@ def _read(name, report, destination, tracks, status):
             _check_view(view, row)
     status.update(status="ok", rows=len(result[name]))
     return result
+
+
+def _replaced(path):
+    with path.open(encoding="utf-8") as rows:
+        for line in rows:
+            row = json.loads(line)
+            if row["status"] == 3 and (row.get("pair") or {}).get("role") == "status_3":
+                yield {key: row[key] for key in ("time_ms", "actor_net_guid", "object_net_guid", "item_id")}
 
 
 def _patch_radii(path):

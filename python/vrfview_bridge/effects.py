@@ -219,6 +219,55 @@ class Effects(Actors):
             return {}
         return {k: matches[0][k] for k in ("p", "effectAgent", "slot") if k in matches[0]}
 
+    def footprints(self, views):
+        pending = {}
+        replaced = {
+            (r["actor_net_guid"], r["object_net_guid"], r["item_id"], r["time_ms"])
+            for r in views.get("replaced_fragments", ())
+        }
+        for row in views.get("ground_volumes", ()):
+            if row["population"] != "fields":
+                continue
+            key = row["actor_net_guid"], row["object_net_guid"], row["item_id"]
+            t = row["time_ms"]
+            _close(pending, key, t)
+            # A paired invalidation closes the old item. Its replacement has a different ID.
+            if (*key, t) in replaced:
+                continue
+            hull = (row["hull"] or {}).get("points_xy")
+            if _points(hull, 3):
+                pending[key] = item(
+                    t=t,
+                    kind="patch",
+                    points=hull,
+                    end=self.end(key[0], t),
+                    active=row["fields"].get("bIsActive"),
+                    **self.inherit(key[0], t),
+                )
+                yield pending[key]
+        pending.clear()
+        for row in views.get("cellular_patches", ()):
+            grid = row["event"]
+            if row.get("population") not in (None, "fields") or row["status"] != "decoded" or not grid:
+                continue
+            key = row["actor_net_guid"], row.get("object_net_guid")
+            t = row["time_ms"]
+            _close(pending, key, t)
+            if grid["patch_is_valid"]:
+                points = [
+                    node["world_xy"] for node in grid["nodes"] if node.get("world_xy") and node["status"] == 3
+                ]
+                if _points(points, 1):
+                    pending[key] = item(
+                        t=t,
+                        kind="cells",
+                        points=points,
+                        estimate=True,
+                        end=self.end(key[0], t),
+                        **self.inherit(key[0], t),
+                    )
+                    yield pending[key]
+
     def wall(self, guid, samples):
         by_life = defaultdict(list)
         for t, point in samples:
@@ -252,6 +301,19 @@ class Effects(Actors):
         event["points"] = [pt[:2] for _, pt in vertices]
         event["times"] = [time for time, _ in vertices]
         return event
+
+
+def _points(pts, minimum):
+    return (
+        isinstance(pts, list)
+        and len(pts) >= minimum
+        and all(isinstance(pt, list) and len(pt) == 2 and all(finite(v) for v in pt) for pt in pts)
+    )
+
+
+def _close(pending, key, t):
+    if previous := pending.pop(key, None):
+        previous["end"] = min(previous.get("end", t), t)
 
 
 def _active(event, t):

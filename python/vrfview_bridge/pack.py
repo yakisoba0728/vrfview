@@ -35,12 +35,6 @@ from .views import collect
 SCALARS = {"Money": "credits", "NumUltimatePoints": "ult", "AggregateAssists": "assists"}
 
 
-def _valid_point(pts):
-    return isinstance(pts, list) and all(
-        isinstance(pt, list) and len(pt) == 2 and all(finite(v) for v in pt) for pt in pts
-    )
-
-
 class Projection:
     def __init__(self, source, views, redact):
         self.source, self.views = source, views
@@ -309,51 +303,7 @@ class Projection:
             self.effects.wall(guid, points)
         self.effects.attribute(self.pawns, self.players)
         self.events.extend(self.effects.zones)
-        cells = {}
-        for row in self.views.get("ground_volumes", ()):
-            if row["population"] != "fields":
-                continue
-            key = (row["object_net_guid"], row["item_id"])
-            t = row["time_ms"]
-            previous = cells.get(key)
-            if previous:
-                previous["end"] = min(previous.get("end", t), t)
-            hull = (row["hull"] or {}).get("points_xy")
-            if hull and len(hull) >= 3 and _valid_point(hull):
-                event = item(
-                    t=t,
-                    kind="patch",
-                    points=hull,
-                    end=self.effects.end(row["actor_net_guid"], t),
-                    active=row["fields"].get("bIsActive"),
-                    **self.effects.inherit(row["actor_net_guid"], t),
-                )
-                cells[key] = event
-                self.events.append(event)
-        grids = {}
-        for row in self.views.get("cellular_patches", ()):
-            grid = row["event"]
-            if row.get("population") not in (None, "fields") or row["status"] != "decoded" or not grid:
-                continue
-            key = row["actor_net_guid"], row.get("object_net_guid")
-            previous = grids.pop(key, None)
-            if previous:
-                previous["end"] = min(previous.get("end", row["time_ms"]), row["time_ms"])
-            if not grid["patch_is_valid"]:
-                continue
-            pts = [node["world_xy"] for node in grid["nodes"] if node.get("world_xy") and node["status"] == 3]
-            if pts and _valid_point(pts):
-                self.events.append(
-                    item(
-                        t=row["time_ms"],
-                        kind="cells",
-                        points=pts,
-                        estimate=True,
-                        **self.effects.inherit(row["actor_net_guid"], row["time_ms"]),
-                        end=self.effects.end(row["actor_net_guid"], row["time_ms"]),
-                    )
-                )
-                grids[key] = self.events[-1]
+        self.events.extend(self.effects.footprints(self.views))
 
 
 def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
