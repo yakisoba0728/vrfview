@@ -78,6 +78,7 @@ export class Roster {
     card.node.style.setProperty('--agent', accent ?? 'var(--team)')
     card.node.classList.toggle('last-alive', !!player.clutch)
     const html = `<span class="badge">${portrait || esc((key ? agent : label).slice(0, 2))}
+        ${player.carrier ? '<span class="carrying" title="' + t('carried') + '">' + (info.spike() || 'S') + '</span>' : ''}
         ${hotkey >= 0 && hotkey < 10 ? '<b>' + (hotkey + 1) % 10 + '</b>' : ''}</span>
       <span class="player-top"><strong>${esc(label)}</strong>
         <span class="agent">${image(art.roleIcons.get(key), 'role', role ?? '')}${esc(agent)}</span>
@@ -87,7 +88,6 @@ export class Roster {
       <span class="player-line">
         ${life ? image(ultimate?.image, 'ability', ultimate?.name ?? '', ultHint) : image(held.image, held.type, held.name ?? '', gunHint)}<span class="gun-name${loading || life ? ' loading' : ''}" title="${esc(life || gunHint)}">${esc(life || (loading ? t('reloading') : held.name ?? '–'))}</span>
         ${ammo ? '<span class="ammo" title="' + esc(gunHint) + '">' + esc(ammo) + '</span>' : ''}
-        ${player.carrier ? info.spike() || '<b class="carrying" title="' + t('carried') + '">S</b>' : ''}
         <span class="credits" title="${t('credits')}">${image(art.credits, 'credit', art.creditsName ?? t('credits')) || '₡'} ${credits === undefined ? '–' : number(credits)}</span>
       </span>
       <span class="vitals">

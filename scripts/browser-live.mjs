@@ -238,7 +238,7 @@ async function verify({ name, replay }, lang, base, client) {
   const highlight = await inspect()
   assert.ok(highlight.feed.weapon > 0 && highlight.icons.spike, 'Missing feed weapons or Spike')
   assert.ok(await js('document.querySelector(".kill-weapon b")?.textContent==="HS"'))
-  for (const [w, h] of [[1280, 720], [1024, 768], [390, 844], [1500, 920]]) {
+  for (const [w, h] of [[1381, 800], [1280, 720], [1024, 768], [390, 844], [1500, 920]]) {
     await resize(w, h)
     await layout()
     if (w === 1280) await capture('-laptop')
