@@ -18,6 +18,9 @@ from .observations import (
     summon_slot,
 )
 from .source import CLASSES, WALL_RPCS, finite
+from .spec_catalog import class_key, matches_event
+
+MEASURED_PATCHES = frozenset(CLASSES["measuredPatchClasses"])
 
 FAMILY = {"smoke": "smoke", "trap": "trap", "slow": "ground", "damage_zone": "ground", "wall": "wall"}
 BARRIER = "GameObject_Thorne_E_Wall_Fortifying"
@@ -39,18 +42,30 @@ class Effects(Actors):
         self.pawn_tracks = {}
         self.radii = defaultdict(set)
         self.empty = set()
+        self.ambiguous = set()
         for row in views.get("patch_geometry", ()):
             guid, path = row["actor_net_guid"], row["class_path"]
-            if source.registry.get(row["object_net_guid"]) == ("PatchVolume", guid):
+            if class_name(path) in MEASURED_PATCHES and source.registry.get(row["object_net_guid"]) == (
+                "PatchVolume",
+                guid,
+            ):
                 self.radii[guid, row["time_ms"], path].add(row["radius"])
-                if row.get("empty"):
+                if row.get("empty") is True:
                     self.empty.add((guid, row["time_ms"], path))
-        seen = set()
+            elif class_name(path) in MEASURED_PATCHES:
+                self.ambiguous.add((guid, row["time_ms"]))
+        seen = {}
         for row in views.get("active_effects", ()):
             if row["actor_kind"] not in ("zone", "patch", "game_object", "pawn"):
                 continue
             guid, t = row["actor_net_guid"], row["open_ms"]
             path = row.get("class_path")
+            # A broad extractor row must not hide a checked component on
+            # the actual opening actor, including a patch with no position.
+            opening = self.path(guid, t)
+            if path and path != opening and (guid, t, opening) in self.radii:
+                self.ambiguous.add((guid, t))
+                continue
             if not path:
                 matches = [life for life in self.lives.get(guid, ()) if life.start == t]
                 if len(matches) == 1:
@@ -66,9 +81,12 @@ class Effects(Actors):
                 info = {"kind": FAMILY[row["effect_type"]]}
             if not info and class_name(path).startswith("Zone_") and class_name(path).endswith("_Smoke"):
                 info = {"kind": "smoke"}
-            if info and (guid, t) not in seen:
+            if (guid, t) in seen:
+                if seen[guid, t] != path:
+                    self.ambiguous.add((guid, t))
+            elif info:
                 self._zone(guid, row, info, t, row["close_ms"])
-                seen.add((guid, t))
+                seen[guid, t] = path
         for guid, lives in self.lives.items():
             for life in lives:
                 path = life.row.get("class_path")
@@ -139,7 +157,10 @@ class Effects(Actors):
         radius_key = (guid, start, row.get("class_path"))
         if not pose and not (radius_key in self.empty and self.radii[radius_key] == {0}):
             self.diag["noEffectPosition"] += 1
-            return
+            # A checked extent can survive as a log entry without a center.
+            sizes = self.radii.get(radius_key)
+            if not sizes or len(sizes) != 1 or 0 in sizes:
+                return
         event = item(t=start, end=end, **info, **pose)
         self.zones.append(event)
         self.placed[guid].append((event, row.get("class_path")))
@@ -182,6 +203,7 @@ class Effects(Actors):
                 event["slot"] = 9
             elif leaf.startswith("GameObject_Deadeye_E_Trap"):
                 event["slot"] = 3
+        return players[player - 1]["agent"] if player else None
 
     def attribute(self, pawns, players):
         for guid, points in self.walls.items():
@@ -189,14 +211,24 @@ class Effects(Actors):
         wires = defaultdict(list)
         for guid, entries in self.placed.items():
             for event, path in entries:
-                self.hint(guid, event, pawns, players, path)
+                caster = self.hint(guid, event, pawns, players, path)
+                start = event["t"]
+                key = class_key(path)
+                if (
+                    key
+                    and (guid, start) not in self.ambiguous
+                    and self.path(guid, start) == path
+                    and matches_event(key, event, caster)
+                ):
+                    event["specKey"] = key
                 radius_key = (guid, event.get("openedAt", event["t"]), path)
                 sizes = self.radii.get(radius_key)
-                if sizes and (
-                    class_name(path) in RUNTIME_RADII
-                    or (event.get("referenceRadius") and class_name(path).startswith("Patch_"))
-                ):
+                if sizes and (class_name(path) in RUNTIME_RADII or class_name(path) in MEASURED_PATCHES):
                     event.pop("referenceRadius", None)
+                    # A verified empty, incomplete zero or disagreement cannot
+                    # authorize a comparison. Keep measured geometry separate.
+                    if len(sizes) != 1 or 0 in sizes:
+                        event.pop("specKey", None)
                     if sizes == {0} and radius_key in self.empty and event["kind"] == "ground":
                         event["emptyPatch"] = True
                     elif len(sizes) == 1 and (size := next(iter(sizes))) > 0:
@@ -210,6 +242,9 @@ class Effects(Actors):
                         event["fadeAt"] = t
                         break
         self._geometry(wires)
+        for event in self.zones:
+            if event.get("specKey") == "barrier" and not event.get("segments"):
+                event.pop("specKey")
 
     def _wire_key(self, guid, t, leaf):
         owner = self.binding(guid, "Owner", t)
@@ -228,6 +263,8 @@ class Effects(Actors):
                 for event, path in self.placed.get(owner, ()):
                     if class_name(path) != BARRIER or not finite(angle) or not _active(event, life.start):
                         continue
+                    if class_key(life.row.get("class_path")) != "piece":
+                        event.pop("specKey", None)
                     # The segment spans 260 cm perpendicular to its measured facing.
                     dx, dy = 130 * sin(radians(angle)), -130 * cos(radians(angle))
                     endpoints = [[at[0] - dx, at[1] - dy], [at[0] + dx, at[1] + dy]]
@@ -349,10 +386,11 @@ class Effects(Actors):
                         active["end"] = time
                         active = None
                 continue
-            if (placement(path) or {}).get("kind") != "wall":
+            info = placement(path)
+            if not info or info["kind"] != "wall":
                 continue
             event = next((e for e, _ in self.placed[guid] if e["kind"] == "wall" and _active(e, t)), None)
-            self._wall(guid, t, end, vertices, existing=event)
+            self._wall(guid, t, end, vertices, existing=event, slot=info.get("slot"))
 
     def _wall(self, guid, t, end, vertices, existing=None, slot=None):
         event = existing
@@ -361,7 +399,7 @@ class Effects(Actors):
                 t=t, kind="wall", at=vertices[0][1] if vertices[0][0] <= t else None, end=end, slot=slot
             )
             self.zones.append(event)
-            self.placed[guid].append((event, None))
+            self.placed[guid].append((event, self.path(guid, t)))
         event["points"] = [pt[:2] for _, pt in vertices]
         event["times"] = [time for time, _ in vertices]
         for leaves, _, *mode in WALL_RPCS.values():

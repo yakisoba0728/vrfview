@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pyarrow as pa
 
+from .native_cli import pack_native
 from .pack import pack
 from .source import ExportError
 
@@ -99,8 +100,15 @@ def parser() -> PublicParser:
     )
     source = cli.add_mutually_exclusive_group(required=True)
     source.add_argument("--export", type=Path, help="Completed vrfkit export directory")
-    source.add_argument("--vrf", type=Path, help="Replay to export in a temporary directory")
-    cli.add_argument("--vrfkit", default="vrfkit", help="Executable for --vrf (default: vrfkit on PATH)")
+    source.add_argument("--vrf", type=Path, help="Replay input (default: temporary checkpoint export)")
+    cli.add_argument(
+        "--vrfkit", "--vrfkit-bin", default="vrfkit", help="Executable for --vrf (default: vrfkit on PATH)"
+    )
+    cli.add_argument(
+        "--native",
+        choices=["cli"],
+        help="Use redacted main-stream vrfkit vrfview output for --vrf (no checkpoint export or tools)",
+    )
     cli.add_argument(
         "--tools",
         type=Path,
@@ -133,9 +141,21 @@ def main(argv=None) -> int:
         cli.reject("choose a .json or .json.gz output other than manifest.json")
     if not 0 <= args.hz <= 1000:
         cli.reject("--hz must be between 0 and 1000")
+    if args.native and (args.export or args.tools or not args.redact):
+        cli.reject(
+            "--native cli requires --vrf and redaction without --tools or VRFKIT_TOOLS. "
+            "Omit --native for --export, enrichment or private labels"
+        )
     try:
         if _conflicts(args.out, args.export, args.vrf):
             cli.reject("choose an output outside the export directory and distinct from every input")
+        if args.native:
+            players, rounds, movement, kills, size = pack_native(args.vrf, args.out, args.vrfkit, args.hz)
+            print(
+                f"vrfview v1 | native | {players} players | {rounds} rounds | "
+                f"{movement} samples | {kills} kills | {size} bytes"
+            )
+            return 0
         if args.tools and not args.tools.is_dir():
             cli.reject("--tools must be a trusted vrfkit tools directory")
         pa.set_cpu_count(2)

@@ -98,8 +98,10 @@ class EffectsTests(unittest.TestCase):
         self.assertEqual(measured["radius"], 420)
         self.assertNotIn("referenceRadius", measured)
         for changed in (dict(row, class_path="other"), dict(row, time_ms=101), dict(row, object_net_guid=1)):
-            self.assertEqual(event(changed)["referenceRadius"], 440)
-        self.assertEqual(event(row, parent=1)["referenceRadius"], 440)
+            self.assertNotIn("referenceRadius", event(changed))
+            self.assertNotIn("radius", event(changed))
+        self.assertNotIn("referenceRadius", event(row, parent=1))
+        self.assertNotIn("radius", event(row, parent=1))
         for invalid in (event(dict(row, radius=0)), event(row, dict(row, radius=520))):
             self.assertNotIn("radius", invalid)
             self.assertNotIn("referenceRadius", invalid)
@@ -133,6 +135,8 @@ class EffectsTests(unittest.TestCase):
             component(xyz),
             component([0] * 3, final={"value": 0}, history={"cell_writes": 0}),
             component([0] * 3, final={"value": 0}, history={"cell_writes": 1}),
+            component([0] * 3, history={"cell_writes": 0}),
+            component([0] * 3, final={"value": False}, history={"cell_writes": 0}),
             component(xyz, 120),
             component([440, 100, 100]),
             component([-2] * 3),
@@ -156,7 +160,7 @@ class EffectsTests(unittest.TestCase):
             views = collect(tools, tools, provenance)
             self.assertEqual(
                 [(r["radius"], r["empty"]) for r in views["patch_geometry"]],
-                [(440, False), (0, True), (0, False)],
+                [(440, False), (0, True), (0, False), (0, False), (0, False)],
             )
             self.assertEqual(views["ground_volumes"], [])
             self.assertEqual(provenance["extractors"]["ground_volumes"]["status"], "ok")
@@ -227,7 +231,7 @@ class EffectsTests(unittest.TestCase):
         self.assertEqual(
             [(e["kind"], e["slot"]) for e in effects.zones], [("smoke", 4), ("trap", 4), ("ground", 3)]
         )
-        self.assertEqual(effects.zones[0]["referenceRadius"], 345)
+        self.assertNotIn("referenceRadius", effects.zones[0])
         self.assertNotIn("radius", effects.zones[0])
         legacy = dict(row, class_path=None, close_ms=None)
         self.assertEqual(scene(cage, views={"active_effects": [legacy]}).zones, effects.zones[:1])
