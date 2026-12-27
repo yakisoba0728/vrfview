@@ -28,7 +28,7 @@ class Effects(Actors):
     def __init__(self, source, views):
         super().__init__(source, views.get("actor_tracks", ()))
         self.placed = defaultdict(list)
-        self.unlocated = []
+        self.pending = []
         self.zones = []
         self.toggles = defaultdict(list)
         self.fades = defaultdict(list)
@@ -72,8 +72,12 @@ class Effects(Actors):
             for life in lives:
                 path = life.row.get("class_path")
                 leaf = class_name(path)
-                if summon_slot(path) or leaf == "Pawn_Killjoy_Q_StealthAlarmbot":
+                slot = summon_slot(path)
+                if slot or leaf == "Pawn_Killjoy_Q_StealthAlarmbot":
                     self.pawn_tracks[guid] = []
+                if slot:
+                    info = {"kind": "ability", "slot": slot, "summon": True}
+                    self.pending.append((guid, life.row, info, life.start, life.end))
                 if (
                     leaf == SECTION
                     or leaf.removesuffix("_SecondWire") in TRIPWIRES
@@ -94,42 +98,25 @@ class Effects(Actors):
                     self._zone(guid, life.row, info, life.start, life.end)
 
     def attach_movement(self):
-        for guid, data in self.motion.items():
-            if guid not in self.times and guid not in self.pawn_tracks:
-                self.times[guid] = sorted(data)
-                for event, _ in self.placed.get(guid, ()):
-                    event.update(self.moving(guid, event["t"], event.get("end"), event.get("at")))
         for guid, frames in self.pawn_tracks.items():
-            data = self.motion[guid]
-            data.update({int(t): [x, y, z] for t, x, y, z in frames})
-            if not data:
+            self.motion[guid].update({int(t): [x, y, z] for t, x, y, z in frames})
+        for guid, data in self.motion.items():
+            if not data or guid in self.times and guid not in self.pawn_tracks:
                 continue
-            times = self.times[guid] = sorted(data)
-            for life in self.lives[guid]:
-                path = life.row.get("class_path")
-                slot = summon_slot(path)
-                if not slot:
-                    for event, _ in self.placed.get(guid, ()):
-                        if life.contains(event["t"]):
-                            event.update(self.moving(guid, event["t"], event.get("end"), event.get("at")))
-                    continue
-                first = bisect_left(times, life.start)
-                if first == len(times) or not life.contains(times[first]):
-                    continue
-                # A missing close does not extend a summon past its final observation.
-                end = life.end if life.end is not None else times[-1] + 1
-                self._zone(
-                    guid, life.row, {"kind": "ability", "slot": slot, "summon": True}, times[first], end
-                )
+            self.times[guid] = sorted(data)
+            for event, _ in self.placed.get(guid, ()):
+                event.update(self.moving(guid, event["t"], event.get("end"), event.get("at")))
         self.pawn_tracks.clear()
-        for guid, row, info, start, end in self.unlocated:
+        for guid, row, info, start, end in self.pending:
             times = self.times.get(guid, ())
             first = bisect_left(times, start)
-            if first < len(times) and times[first] < end:
-                self._zone(guid, row, dict(info, openedAt=start), times[first], end)
-            else:
-                self.diag["noEffectPosition"] += 1
-        self.unlocated.clear()
+            if first == len(times) or end is not None and times[first] >= end:
+                if "openedAt" in info:
+                    self.diag["noEffectPosition"] += 1
+                continue
+            # An open summon ends at its final observed position.
+            self._zone(guid, row, info, times[first], end if end is not None else times[-1] + 1)
+        self.pending.clear()
 
     def _zone(self, guid, row, info, start, end):
         if info.get("summon") and end is None:
@@ -146,7 +133,7 @@ class Effects(Actors):
             # The empty slow patch opens at world zero with zero scale and no fragments.
             pose = {}
         if info.get("summon") and "at" not in pose and "openedAt" not in info:
-            self.unlocated.append((guid, row, info, start, end))
+            self.pending.append((guid, row, dict(info, openedAt=start), start, end))
             return
         radius_key = (guid, start, row.get("class_path"))
         if not pose and not (radius_key in self.empty and self.radii[radius_key] == {0}):

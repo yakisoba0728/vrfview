@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -16,23 +17,49 @@ from .observations import fragment_key
 from .source import counters, finite, timestamp
 from .targeting import readings
 
+
+class Report(NamedTuple):
+    member: str = ""
+    required: str = ""
+    optional: str = ""
+    clock: str | None = "time_ms"
+    checkpoints: bool = False
+    versions: tuple[int, ...] = ()
+
+
 REPORTS = {
-    "rounds": None,
-    "engagements": "rounds",
-    "ability_resources": "casts",
-    "map_targeting": None,
-    "lives": "calls",
-    "spike_carrier": None,
-    "spike_interactions": None,
-    "active_effects": None,
-    "armor": "ownership",
-    "damage_events": None,
-    "firing": "shots",
-    "blinds": "entries",
-    "patch_geometry": "components",
-    "ground_volumes": "items",
-    "cellular_patches": "grids",
+    "rounds": Report(
+        required="round_number winning_team result attacker_team buy_end_ms post_round_ms plant_ms "
+        "plant_site planter_guid defuser_guid plant_x plant_y plant_z",
+        optional="reset_ms start_ms score_award has_played_result",
+        clock=None,
+    ),
+    "engagements": Report("rounds", clock=None),
+    "ability_resources": Report("casts"),
+    "map_targeting": Report(versions=(1, 2)),
+    "lives": Report("calls"),
+    "spike_carrier": Report(
+        required="carrier_pawn_guid holder_kind owner_net_guid from_ms to_ms", clock="from_ms"
+    ),
+    "spike_interactions": Report(clock=None, versions=(1,)),
+    "active_effects": Report(
+        required="effect_type actor_kind actor_net_guid open_ms close_ms spawn_x spawn_y spawn_z",
+        optional="class_path",
+        clock="open_ms",
+    ),
+    "armor": Report("ownership", checkpoints=True),
+    "damage_events": Report(
+        required="time_ms victim_actor_net_guid damager_player_state weapon_name damage_dealt killed bone "
+        "wallbang impact_x impact_y impact_z",
+        optional="damage_taken damage_type_name weapon_class_path kill_credit_player_state regional_damage is_zoomed",
+    ),
+    "firing": Report("shots"),
+    "blinds": Report("entries"),
+    "patch_geometry": Report("components", checkpoints=True, versions=(1,)),
+    "ground_volumes": Report("items", checkpoints=True),
+    "cellular_patches": Report("grids", checkpoints=True),
 }
+TRACKS = Report(required="actor_net_guid time_ms source x y z")
 
 
 def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
@@ -51,6 +78,7 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
         ARROW_NUM_THREADS="2",
         PYTHONDONTWRITEBYTECODE="1",
     )
+    checkpoints = (root / "checkpoint_fields.parquet").is_file()
     for name, report in REPORTS.items():
         if name in views:
             continue
@@ -59,27 +87,21 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
         if not script.is_file():
             status["status"] = "missing"
             continue
-        if (
-            name in ("patch_geometry", "ground_volumes", "cellular_patches", "armor")
-            and not (root / "checkpoint_fields.parquet").is_file()
-        ):
+        if report.checkpoints and not checkpoints:
             status["status"] = "requires checkpoints"
             continue
         with tempfile.TemporaryDirectory(prefix="vrfview-view-") as work:
-            destination = Path(work) / ("view" if report else "view.parquet")
-            flags = (
-                ["--export-dir", root, "--out-dir", destination]
-                if report
-                else ["--export", root, "--out", destination]
-            )
+            if report.member:
+                destination = Path(work) / "view"
+                flags = ["--export-dir", root, "--out-dir", destination]
+            else:
+                destination = Path(work) / ("view.parquet" if report.required else "view.json")
+                flags = ["--export", root, "--out", destination]
             tracks = Path(work) / "tracks.parquet"
             if name == "active_effects":
                 flags.extend(("--tracks", tracks))
-            if name in ("spike_interactions", "map_targeting"):
-                destination = Path(work) / "view.json"
-                flags[-1] = destination
-                if name == "map_targeting" and (root / "checkpoint_fields.parquet").is_file():
-                    flags.append("--recover-unresolved")
+            if name == "map_targeting" and checkpoints:
+                flags.append("--recover-unresolved")
             try:
                 result = subprocess.run(
                     [sys.executable, "-B", script.resolve(), *flags],
@@ -93,11 +115,11 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
                 if result.returncode:
                     status["status"] = "rejected"
                     continue
-                views.update(_read(name, report, destination, tracks, status))
+                views.update(_read(name, destination, tracks, status))
                 # The geometry tool already ran the ground reader on this export.
                 if name == "patch_geometry" and (destination / "ground").is_dir():
                     status = provenance["extractors"]["ground_volumes"] = {}
-                    views.update(_read("ground_volumes", "items", destination / "ground", tracks, status))
+                    views.update(_read("ground_volumes", destination / "ground", tracks, status))
             except (
                 OSError,
                 ValueError,
@@ -115,68 +137,12 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
     return views
 
 
-COLUMNS = {
-    "rounds": (
-        "round_number",
-        "winning_team",
-        "result",
-        "attacker_team",
-        "buy_end_ms",
-        "post_round_ms",
-        "plant_ms",
-        "plant_site",
-        "planter_guid",
-        "defuser_guid",
-        "plant_x",
-        "plant_y",
-        "plant_z",
-    ),
-    "spike_carrier": ("carrier_pawn_guid", "holder_kind", "owner_net_guid", "from_ms", "to_ms"),
-    "damage_events": (
-        "time_ms",
-        "victim_actor_net_guid",
-        "damager_player_state",
-        "weapon_name",
-        "damage_dealt",
-        "killed",
-        "bone",
-        "wallbang",
-        "impact_x",
-        "impact_y",
-        "impact_z",
-    ),
-    "active_effects": (
-        "effect_type",
-        "actor_kind",
-        "actor_net_guid",
-        "open_ms",
-        "close_ms",
-        "spawn_x",
-        "spawn_y",
-        "spawn_z",
-    ),
-    "actor_tracks": ("actor_net_guid", "time_ms", "source", "x", "y", "z"),
-}
-
-
-def _parquet(name, path):
+def _parquet(report, path):
     with pq.ParquetFile(path, pre_buffer=False) as table:
-        columns = list(COLUMNS[name])
+        columns = report.required.split()
         if not set(columns) <= set(table.schema_arrow.names):
             raise ValueError("Missing view columns")
-        optional = {
-            "rounds": ("reset_ms", "start_ms", "score_award", "has_played_result"),
-            "active_effects": ("class_path",),
-            "damage_events": (
-                "damage_taken",
-                "damage_type_name",
-                "weapon_class_path",
-                "kill_credit_player_state",
-                "regional_damage",
-                "is_zoomed",
-            ),
-        }
-        columns.extend(c for c in optional.get(name, ()) if c in table.schema_arrow.names)
+        columns.extend(c for c in report.optional.split() if c in table.schema_arrow.names)
         return [
             row
             for batch in table.iter_batches(columns=columns, use_threads=False)
@@ -185,8 +151,8 @@ def _parquet(name, path):
 
 
 def _check_view(name, row):
-    clock = {"active_effects": "open_ms", "spike_carrier": "from_ms"}.get(name, "time_ms")
-    if name in ("rounds", "engagements", "spike_interactions"):
+    clock = REPORTS[name].clock if name in REPORTS else "time_ms"
+    if clock is None:
         return
     if not timestamp(row[clock]):
         raise ValueError("Invalid view time")
@@ -221,25 +187,24 @@ def _check_view(name, row):
             raise ValueError("Invalid patch report")
 
 
-def _read(name, report, destination, tracks, status):
-    receipt = destination / "receipt.json"
+def _read(name, destination, tracks, status):
+    report = REPORTS[name]
+    receipt = destination / "receipt.json" if report.member else destination
     data = {}
-    if receipt.exists():
+    if not report.required and receipt.is_file():
         data = json.loads(receipt.read_bytes())
         status["counts"] = counters(data.get("counts", {}))
-        status["rejections"] = counters(data.get("rejection_reasons", {}))
+        if report.member:
+            status["rejections"] = counters(data.get("rejection_reasons", {}))
+    if report.versions and (
+        not timestamp(data.get("schema_version")) or data["schema_version"] not in report.versions
+    ):
+        status["status"] = "unsupported"
+        return {}
     result = {}
-    if name in ("spike_interactions", "map_targeting"):
-        data = json.loads(destination.read_bytes())
-        if data.get("schema_version") not in ((1, 2) if name == "map_targeting" else (1,)):
-            status["status"] = "unsupported"
-            return {}
-        status["counts"] = counters(data.get("counts", {}))
+    if not report.required and not report.member:
         result[name] = _attempts(data) if name == "spike_interactions" else list(readings(data))
     elif name == "patch_geometry":
-        if data.get("schema_version") != 1:
-            status["status"] = "unsupported"
-            return {}
         if status["rejections"] or data.get("ground_rejection_reasons"):
             status["status"] = "rejected"
             return {}
@@ -255,16 +220,16 @@ def _read(name, report, destination, tracks, status):
             status["status"] = "rejected"
             return {}
         result[name] = list(read_engagements(destination))
-    elif report:
-        with (destination / f"{report}.ndjson").open(encoding="utf-8") as handle:
+    elif report.member:
+        with (destination / f"{report.member}.ndjson").open(encoding="utf-8") as handle:
             result[name] = [_project(name, json.loads(line)) for line in handle]
         if name == "firing" and (destination / "history.ndjson").is_file():
             result["firearms"] = list(firearm_states(destination / "history.ndjson"))
             status["equipmentRows"] = len(result["firearms"])
     else:
-        result[name] = _parquet(name, destination)
+        result[name] = _parquet(report, destination)
         if name == "active_effects" and tracks.is_file():
-            result["actor_tracks"] = _parquet("actor_tracks", tracks)
+            result["actor_tracks"] = _parquet(TRACKS, tracks)
             status["motionRows"] = len(result["actor_tracks"])
     for view, records in result.items():
         for row in records:

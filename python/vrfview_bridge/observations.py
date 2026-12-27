@@ -362,6 +362,19 @@ def shot_directions(vectors, count, diag):
     return item(projectileCount=count, vector=rays[0] if rays else None, extraVectors=rays[1:] or None)
 
 
+def firing_event(t, p, at, firing, diag):
+    return item(
+        t=t,
+        p=p,
+        kind="shot",
+        at=xyz(at, diag),
+        weapon=weapon(firing["weapon_class"]),
+        ammo=quantity(firing.get("ammo_remaining")),
+        burst=quantity(firing.get("burst_shot_number")),
+        **shot_directions(firing.get("attack_vectors") or [], firing.get("projectile_count"), diag),
+    )
+
+
 def shot(export, t, raw, tags, states):
     values = {}
     try:
@@ -377,14 +390,11 @@ def shot(export, t, raw, tags, states):
     if not p:
         return None
     instance = export.registry.get(values.get("FiringState.FiringState"), (None, None))[1]
-    vectors = [values.get(f"FiringState.AttackVector.{i}") for i in range(1, 16)]
-    return item(
-        t=t,
-        kind="shot",
-        p=p,
-        at=xyz(raw.get("248"), export.diag),
-        weapon=weapon(path_at(export.classes, instance, t, item=True)),
-        ammo=quantity(values.get("FiringState.AmmoRemaining")),
-        burst=quantity(values.get("FiringState.BurstShotNumber")),
-        **shot_directions(vectors, values.get("FiringState.NumProjectiles"), export.diag),
-    )
+    firing = {
+        "weapon_class": path_at(export.classes, instance, t, item=True),
+        "ammo_remaining": values.get("FiringState.AmmoRemaining"),
+        "burst_shot_number": values.get("FiringState.BurstShotNumber"),
+        "attack_vectors": [values.get(f"FiringState.AttackVector.{i}") for i in range(1, 16)],
+        "projectile_count": values.get("FiringState.NumProjectiles"),
+    }
+    return firing_event(t, p, raw.get("248"), firing, export.diag)

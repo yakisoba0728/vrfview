@@ -127,18 +127,20 @@ def armor_changes(entries, pawns, diag, shields=(), balances=()):
             diag["missingArmorSection"] += 1
             continue
         previous = owners.get(section)
+        if inventory.get(previous) != section:
+            previous = None
         if "pool" in row:
             pool = row["pool"]
             if finite(pool) and pool >= 0:
                 pools[section] = pool
-                if previous and inventory.get(previous) == section:
+                if previous:
                     yield {"p": previous, "t": t, "regenPool": pool}
             else:
                 diag["invalidShield"] += 1
             continue
         if "life" in row:
             life = row["life"] if finite(row["life"]) else None
-            if previous and inventory.get(previous) == section:
+            if previous:
                 if life is None and depleted.get(section) == (t, previous):
                     continue
                 depleted[section] = (t, previous) if life == 0 else None
@@ -151,9 +153,9 @@ def armor_changes(entries, pawns, diag, shields=(), balances=()):
                 pending.pop((t, section), None)
                 diag["unplacedArmorLife"] += 1
             continue
-        if player == previous and (not player or inventory.get(player) == section):
+        if player == previous:
             continue
-        if previous and inventory.get(previous) == section:
+        if previous:
             detach(previous)
             yield {"p": previous, "t": t, "armorType": None, "armor": None}
         if player:

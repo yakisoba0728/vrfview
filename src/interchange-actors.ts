@@ -211,12 +211,13 @@ export class ActorHistory {
         events.push(e)
       }
       const slot = summon(path), samples = this.motion.get(id) ?? this.samples.get(id)
+      const first = samples?.[sampleAfter(samples, t - 1)]
+      const observed = first !== undefined && first < (end ?? Infinity) ? first : undefined
       if (slot && samples) {
-        const first = samples[sampleAfter(samples, t - 1)]
-        if (first === undefined || first >= (end ?? Infinity)) continue
+        if (observed === undefined) continue
         const stop = end ?? samples[samples.length - STRIDE] + 1
-        add({ kind: 'ability', summon: true, slot, effectAgent: agentCode(path), t: first, end: stop,
-          ...this.position(id, first, stop) })
+        add({ kind: 'ability', summon: true, slot, effectAgent: agentCode(path), t: observed, end: stop,
+          ...this.position(id, observed, stop) })
       } else if (leaf === screen && vertices.length) {
         let current: ReplayEvent | undefined
         for (const change of life.switches) {
@@ -231,8 +232,7 @@ export class ActorHistory {
       } else {
         const shape = placed(path)
         if (!shape || shape.kind === 'ability' && end === undefined) continue
-        const first = samples?.[sampleAfter(samples, t - 1)]
-        const start = life.at ? t : vertices[0]?.t ?? (first !== undefined && first < (end ?? Infinity) ? first : t)
+        const start = life.at ? t : vertices[0]?.t ?? observed ?? t
         const position = this.position(id, start, end)
         position.at ??= vertices[0]?.at
         if (!position.at) { diag.noEffectPosition++; continue }

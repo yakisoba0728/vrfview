@@ -153,17 +153,20 @@ class Inventory:
             for key in [k for k in contents if k[0] == body]:
                 del contents[key]
 
+        def release(item, holder=None):
+            prior = assigned.pop(item, None)
+            if prior and prior != holder:
+                old = prior, bindings[prior].get("armorType")
+                if contents.get(old) == item:
+                    contents.pop(old)
+
         def consume(limit):
             nonlocal i
             while i < len(writes) and (limit is None or writes[i][0] <= limit):
                 t, body, key, value, ordinal = writes[i]
                 i += 1
                 if key == "close":
-                    prior = assigned.pop(body, None)
-                    if prior:
-                        old = prior, bindings[prior].get("armorType")
-                        if contents.get(old) == body:
-                            contents.pop(old)
+                    release(body)
                     shields.append({"time_ms": t, "physical_row_ordinal": -2, "closed": body})
                     continue
                 if body not in pawns:
@@ -201,11 +204,7 @@ class Inventory:
                     if slots.get("armorType") != key:
                         continue
                 if value:
-                    prior = assigned.get(value)
-                    if prior and prior != body:
-                        old = (prior, bindings[prior].get("armorType"))
-                        if contents.get(old) == value:
-                            contents.pop(old)
+                    release(value, body)
                     assigned[value] = body
                 shields.append(
                     {

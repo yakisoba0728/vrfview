@@ -15,14 +15,13 @@ from .observations import (
     coords,
     damage_label,
     event_groups,
+    firing_event,
     identity,
     item,
     quantity,
     reset_pose,
     shot,
-    shot_directions,
     tag_table,
-    weapon,
     xyz,
 )
 from .rounds import Cast, CastArrays, RoundLog
@@ -119,11 +118,9 @@ class Projection:
                 if event:
                     self.events.append(event)
             elif name == "MulticastReceivePlayerResurrectEvent" and "lives" not in self.views:
-                p = self.states.get(values.get("ResurrectedPlayer"))
-                if p:
-                    self.events.append(
-                        item(t=t, kind="revive", p=p, caster=self.states.get(values.get("ResurrectorPlayer")))
-                    )
+                self.revive(
+                    t, self.states.get(values.get("ResurrectedPlayer")), values.get("ResurrectorPlayer")
+                )
             elif name == "MulticastResetForRespawn":
                 if pose := reset_pose(self.source, t, values, self.pawns, self.effects, order.packet):
                     self.resets.append(pose)
@@ -156,6 +153,10 @@ class Projection:
                 self.players[p - 1]["team"] = next(iter(teams))
             else:
                 self.diag["conflictingTeam"] += 1
+
+    def revive(self, t, p, caster):
+        if p:
+            self.events.append(item(t=t, kind="revive", p=p, caster=self.states.get(caster)))
 
     def temporary(self, t, p, instant):
         if instant is True:
@@ -243,16 +244,12 @@ class Projection:
             )
         for row in self.views.get("lives", ()):
             p = self.states.get(row["state"])
-            if "instant" in row and p and p == self.pawns.get(row["body"]):
+            if not p or p != self.pawns.get(row["body"]):
+                continue
+            if "instant" in row:
                 self.temporary(row["time_ms"], p, row["instant"])
-            if (
-                row["function"] == "MulticastReceivePlayerResurrectEvent"
-                and p
-                and p == self.pawns.get(row["body"])
-            ):
-                self.events.append(
-                    item(t=row["time_ms"], kind="revive", p=p, caster=self.states.get(row["caster"]))
-                )
+            if row["function"] == "MulticastReceivePlayerResurrectEvent":
+                self.revive(row["time_ms"], p, row["caster"])
         self.spike.enrich(self.events)
         for row in self.views.get("damage_events", ()):
             self.damage(
@@ -273,19 +270,7 @@ class Projection:
             if not p:
                 self.diag["unresolvedShooter"] += 1
                 continue
-            vectors = f.get("attack_vectors") or []
-            self.events.append(
-                item(
-                    t=row["time_ms"],
-                    p=p,
-                    kind="shot",
-                    at=xyz(row["position"], self.diag),
-                    **shot_directions(vectors, f.get("projectile_count"), self.diag),
-                    weapon=weapon(f["weapon_class"]),
-                    ammo=quantity(f.get("ammo_remaining")),
-                    burst=quantity(f.get("burst_shot_number")),
-                )
-            )
+            self.events.append(firing_event(row["time_ms"], p, row["position"], f, self.diag))
         for row in self.views.get("blinds", ()):
             p = self.pawns.get(row["actor_net_guid"])
             if p and row["status"] == "decoded" and row["invalidated_at"] is None:
