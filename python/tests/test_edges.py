@@ -11,6 +11,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from test_pack import fixture
 from vrfview_bridge import pack
+from vrfview_bridge.inventory import Inventory
 from vrfview_bridge.observations import armor_changes, weapon
 from vrfview_bridge.source import Export, public
 
@@ -305,6 +306,50 @@ class ProjectionTests(unittest.TestCase):
             ],
         )
         self.assertEqual(diag["unplacedArmorLife"], 1)
+
+    def test_held_ability_uses_inventory_slot_even_when_class_letter_differs(self):
+        inventory = Inventory()
+        classes = {
+            10: "/Game/Characters/Hunter/Hunter_PC",
+            20: "/Game/Characters/Hunter/Ability_Q/Ability_Hunter_Q_RevealBolt_Signature",
+            21: "/Game/Equippables/Guns/Rifles/AK/AssaultRifle_AK",
+        }
+        inventory.observe(
+            {
+                "actor_net_guid": 10,
+                "time_ms": 5,
+                "handle": 7,
+                "group_path": "/Script/ShooterGame.AresInventory",
+                "field_name": "ItemSlots",
+                "compatible_checksum": 2408533797,
+            },
+            72,
+        )
+        write = {
+            "actor_net_guid": 10,
+            "time_ms": 20,
+            "handle": 0,
+            "object_net_guid": 72,
+            "group_path": "/Script/ShooterGame.ItemSlot",
+            "field_name": "Contents",
+            "compatible_checksum": 914122246,
+        }
+        inventory.equip(10, 10, 20)
+        inventory.observe(write, 20)
+        inventory.equip(25, 10, 20)
+        inventory.observe({**write, "time_ms": 30, "compatible_checksum": 0}, 20)
+        inventory.equip(35, 10, 20)
+        inventory.equip(40, 10, 21)
+        inventory.attach([], {10: 1}, classes)
+        self.assertEqual(
+            inventory.equipment,
+            [
+                {"t": 10, "p": 1, "weapon": None},
+                {"t": 25, "p": 1, "weapon": None, "equippedSlot": 5},
+                {"t": 35, "p": 1, "weapon": None},
+                {"t": 40, "p": 1, "weapon": "Vandal"},
+            ],
+        )
 
     def test_inventory_snapshots_require_unambiguous_live_slot_contents(self):
         actors = self.read("actors")

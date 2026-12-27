@@ -49,6 +49,7 @@ const labels = {
     ['Ghost', '고스트', 'Luger'], ['Shorty', '쇼티', 'Slim'], ['Frenzy', '프렌지', 'AutoPistol'],
     ['Bandit', '밴딧', 'Compact', 'Compact Pistol'], ['Classic', '클래식', 'BasePistol'],
     ['Melee', '근접 무기', 'Knife'], ['Spike', '스파이크', 'Bomb'],
+    ['Unarmed', '비무장'], ['Defuser', '해체 도구'], ['Fall damage', '낙하 피해'],
   ]),
   gear: index([
     ['Heavy Armor', '중형 방어구', 'Heavy', 'Heavy Shields'], ['Light Armor', '경형 방어구', 'Light', 'Light Shields'],
@@ -65,7 +66,7 @@ export function labelFor(group: Group, name: string, lang: 'ko' | 'en' = 'en') {
 export const slots = ['Grenade', 'Ability1', 'Ability2', 'Ultimate'] as const
 export type AbilitySlot = typeof slots[number]
 export const slotKeys: Record<AbilitySlot, string> = { Grenade: 'C', Ability1: 'Q', Ability2: 'E', Ultimate: 'X' }
-const byInventory: Record<number, AbilitySlot> = { 3: 'Grenade', 4: 'Ability1', 5: 'Ability2', 9: 'Ultimate' }
+export const byInventory: Record<number, AbilitySlot> = { 3: 'Grenade', 4: 'Ability1', 5: 'Ability2', 9: 'Ultimate' }
 
 // Only assign a placed effect to a skill when its kind and agent are sufficient.
 // In particular, Chamber's slow can come from two different abilities.

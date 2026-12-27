@@ -5,7 +5,7 @@ import type { Provenance, Status } from './model.js'
 import { escapeHTML as esc } from './ui.js'
 
 const layerKeys = new Set<MessageKey>([...KINDS, 'movement', 'teams', 'players', 'rounds', 'credits', 'weapon',
-  'armor', 'armorType', 'regenPool', 'hp', 'overheal', 'ult', 'assists', 'actorMotion', 'loadouts'])
+  'armor', 'armorType', 'regenPool', 'hp', 'overheal', 'ult', 'assists', 'actorMotion', 'loadouts', 'equippedSlot'])
 const availability: Record<Status, MessageKey> = {
   present: 'present', unavailable: 'unavailable', partial: 'limited', empty: 'empty',
 }

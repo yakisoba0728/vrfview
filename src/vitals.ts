@@ -17,11 +17,15 @@ class VitalHistory {
         const { t, respawn } = resets[index++]
         if (!prior) continue
         prior = { ...prior, t, hp: undefined, overheal: undefined }
-        if (respawn) prior = { ...prior, armor: undefined, armorType: undefined, regenPool: undefined, weapon: undefined }
+        if (respawn) prior = { ...prior, armor: undefined, armorType: undefined, regenPool: undefined,
+          weapon: undefined, equippedSlot: undefined }
         this.changes.push(prior)
         continue
       }
       if (prior && row.armorType !== undefined) prior = { ...prior, armor: undefined, regenPool: undefined }
+      if (prior && (row.weapon !== undefined || row.equippedSlot !== undefined)) {
+        prior = { ...prior, weapon: undefined, equippedSlot: undefined }
+      }
       if (prior && row.ult !== undefined && prior.ult !== row.ult) prior = { ...prior, ultReady: undefined }
       this.changes.push({ ...prior, ...row })
       cursor++

@@ -1,21 +1,36 @@
-"""Follow shield changes and capture complete buy-end inventories from typed slots."""
+"""Follow held items and shields and capture complete buy-end inventories from typed slots."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 
-from .observations import armor_type, weapon
+from .observations import agent, armor_type, weapon
 from .source import timestamp
 
 # AresInventory.ItemSlots is a static array starting at handle 2. Validate
 # each property checksum independently, including ItemSlot.Contents.
-SLOTS = {2: ("primary", 3092365079), 3: ("sidearm", 15587442), 13: ("armorType", 1867528214)}
+SLOTS = {
+    2: ("primary", 3092365079),
+    3: ("sidearm", 15587442),
+    5: ("C", 2867073273),
+    6: ("Q", 926099520),
+    7: ("E", 2408533797),
+    11: ("X", 3311005853),
+    13: ("armorType", 1867528214),
+}
+ABILITIES = {"C": 3, "Q": 4, "E": 5, "X": 9}
+ITEMS = ("primary", "sidearm", "armorType")
 SIDEARMS = {"Classic", "Frenzy", "Shorty", "Ghost", "Compact Pistol", "Sheriff"}
 
 
 class Inventory:
     def __init__(self):
         self.writes = []
+        self.equipment = []
+
+    def equip(self, t, body, value):
+        if timestamp(value):
+            self.writes.append((t, body, "held", value))
 
     def observe(self, row, value):
         group, handle = row.get("group_path"), row.get("handle")
@@ -54,6 +69,10 @@ class Inventory:
                 if body not in pawns:
                     continue
                 slots = bindings[body]
+                if key == "held":
+                    equipped = _held(body, value, slots, contents, classes)
+                    self.equipment.append({"p": pawns[body], "t": t, **equipped})
+                    continue
                 if isinstance(key, str):
                     slots[key] = value
                     if key != "armorType":
@@ -80,6 +99,8 @@ class Inventory:
             if live is None:
                 continue
             consume(live)
+            if not touched:
+                continue
             candidates = defaultdict(list)
             for body, slots in bindings.items():
                 if touched.get(body, -1) < segment["start"]:
@@ -94,11 +115,34 @@ class Inventory:
         return shields
 
 
+def _held(body, actor, slots, contents, classes):
+    path = classes.get(actor, "")
+    name = weapon(path)
+    leaf = path.rsplit("/", 1)[-1].split(".")[0]
+    if leaf == "Equippable_Unarmed":
+        name = "Unarmed"
+    elif leaf == "Bomb_Defuser":
+        name = "Defuser"
+    change = {"weapon": name}
+    if not actor or not agent(path) or agent(path) != agent(classes.get(body)):
+        return change
+    # The class letters are not stable hotkeys. Require a unique live slot.
+    matches = [
+        code
+        for key, code in ABILITIES.items()
+        if slots.get(key) and contents.get((body, slots[key])) == actor
+    ]
+    if len(matches) == 1:
+        change["equippedSlot"] = matches[0]
+    return change
+
+
 def _loadout(body, slots, contents, classes):
-    if len(slots) != 3 or len(set(slots.values())) != 3:
+    if not all(slots.get(k) for k in ITEMS) or len({slots[k] for k in ITEMS}) != len(ITEMS):
         return None
     result = {}
-    for key, slot in slots.items():
+    for key in ITEMS:
+        slot = slots[key]
         actor = contents.get((body, slot))
         if not slot or actor is None:
             return None

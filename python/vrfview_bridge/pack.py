@@ -73,7 +73,7 @@ class Projection:
                     if t >= event["t"]:
                         event["end"] = t
             elif name in ("CurrentEquippable", "NewCurrentEquippable") and body and value is not None:
-                self.changes.append({"t": t, "p": body, "weapon": weapon(self.source.classes.get(value))})
+                self.inventory.equip(t, actor, value)
             elif name == "MulticastSetPhase":
                 self.rounds.phases[values.get("NewPhase")].append(t)
             elif name.startswith("RoundResults["):
@@ -357,6 +357,7 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     rounds = projection.rounds.segments(tracks, projection.last_t, projection.events)
     projection.rounds.timeline(rounds, projection.events)
     shields = projection.inventory.attach(rounds, projection.pawns, source.classes)
+    projection.changes.extend(projection.inventory.equipment)
     projection.changes.extend(armor_changes(views.get("armor", ()), projection.pawns, source.diag, shields))
     projection.changes.sort(key=lambda e: e["t"])
     bundle = {

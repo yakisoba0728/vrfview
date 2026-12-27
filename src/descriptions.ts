@@ -3,8 +3,8 @@ import { findGear, findWeapon } from './catalog.js'
 import type { Art, Skill } from './assets.js'
 import { number, outcomeName, playerLabel, roundResult, t } from './i18n.js'
 import { side } from './model.js'
-import type { Player, ReplayEvent, Round } from './model.js'
-import { slotKeys } from './names.js'
+import type { Player, ReplayEvent, Round, State } from './model.js'
+import { byInventory, slotKeys } from './names.js'
 import { objective, preciseTime, roundIndex } from './playback.js'
 import type { Replay } from './playback.js'
 import type { KillTags } from './tactics.js'
@@ -56,6 +56,19 @@ export class Descriptions {
     const { art } = this.view
     const shop = findGear(art.gearCatalog, armor)?.shopData
     return join(art.armor(armor), shop && t('currentShop', number(shop.cost)))
+  }
+
+  equipped({ agent, equippedSlot, weapon }: Pick<Player, 'agent'> & Partial<State>) {
+    const { art } = this.view
+    const slot = equippedSlot && byInventory[equippedSlot]
+    const skill = (agent && slot && art.abilities.get(agent)?.get(slot)) || (weapon && art.weaponSkills.get(weapon))
+    const name = skill && skill.name || (weapon ? art.weapon(weapon) : slot ? join(t('ability'), slotKeys[slot]) : undefined)
+    return {
+      name,
+      image: skill ? skill.image : weapon ? art.weapons.get(weapon) : undefined,
+      type: skill ? 'skill' : 'weapon',
+      hint: skill ? skillHint(skill) : weapon ? this.weaponHint(weapon) : name ?? t('noWeapon'),
+    }
   }
 
   skill(e: ReplayEvent) {

@@ -399,7 +399,18 @@ def coverage(bundle, export, views):
             if origin in views or origin in export.tables
             else "unavailable"
         )
-    for key in ("hp", "overheal", "armor", "armorType", "regenPool", "credits", "weapon", "ult", "assists"):
+    for key in (
+        "hp",
+        "overheal",
+        "armor",
+        "armorType",
+        "regenPool",
+        "credits",
+        "weapon",
+        "equippedSlot",
+        "ult",
+        "assists",
+    ):
         totals[key] = snapshots[key]
         layers[key] = "present" if snapshots[key] else "unavailable"
     if totals["armorType"]:

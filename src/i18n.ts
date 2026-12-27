@@ -108,6 +108,7 @@ export const messages = {
   credits: ['Credits', '크레드'], hp: ['Health', '체력'], armor: ['Armor', '방어구'], armorType: ['Armor type', '방어구 종류'],
   overheal: ['Overheal', '초과 회복'], regenPool: ['Regen reserve', '남은 재생량'],
   noShield: ['No shield equipped', '방어구 미장착'],
+  equippedSlot: ['Equipped ability', '장착한 스킬'],
   noArmorBalance: ['Remaining armor unknown', '남은 방어구 수치 미상'], noWeapon: ['Weapon unknown', '무기 정보 없음'],
   weapon: ['Weapon', '무기'], eliminated: ['Eliminated', '사망'], ult: ['Ultimate points', '궁극기 포인트'],
   ultActive: ['Active', '사용 중'], ultReady: ['Ready', '준비 완료'], assists: ['Assists', '어시스트'],

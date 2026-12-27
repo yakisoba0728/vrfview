@@ -53,7 +53,7 @@ function samples(replay, synthetic) {
   }
   // Seek to the first visible example of every equipped weapon and shield tier.
   const weapons = new Set(), armor = new Set(), equipment = []
-  const gun = w => w && !skillWeapon(w) && w !== 'Spike'
+  const gun = w => w && !skillWeapon(w) && !['Spike', 'Defuser', 'Unarmed'].includes(labelFor('weapons', w))
   for (const state of replay.data.states) {
     if ((!gun(state.weapon) || weapons.has(state.weapon)) && (!state.armorType || armor.has(state.armorType))) continue
     const frame = replay.frame(state.t)

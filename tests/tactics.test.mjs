@@ -173,6 +173,16 @@ test('life resets expire old HP and equipment before new writes and bound motion
   assert.equal(at(match, 199).overheal, 22)
 })
 
+test('a confirmed ability selection replaces the previous gun and expires on a clear', () => {
+  const states = [{ t: 100, p: 1, weapon: 'Vandal' }, { t: 200, p: 1, equippedSlot: 4 }, { t: 300, p: 1, weapon: null }]
+  const match = replay([], { states })
+  assert.equal(at(match, 300).equippedSlot, undefined)
+  assert.equal(at(match, 200).equippedSlot, 4)
+  assert.equal(at(match, 200).weapon, undefined)
+  assert.equal(at(match, 199).weapon, 'Vandal')
+  assert.throws(() => replay([], { states: [{ p: 1, t: 0, equippedSlot: 7 }] }), /equipped ability/)
+})
+
 test('post-round damage remains in the round inspector but cannot create a live trade or clutch', () => {
   const first = kill(10950, 1, 6), post = kill(11050, 7, 1)
   const match = replay([first, damage(11010, 1, 6, 23), post])

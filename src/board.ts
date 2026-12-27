@@ -299,7 +299,7 @@ export class Board {
       if (player.hp !== undefined) ring(ctx, q, r + 3.6, player.hp / 100, player.hp < 40 ? '#ffc04a' : '#eaffff', 1.4)
       if (player.armor != null) text(ctx, String(Math.ceil(player.armor)), x + r + 7, y + 9, 10, '#a3d2ff')
     }
-    const captions = [(layers.labels || selected && this.preset === 'watch') && name, layers.guns && player.weapon && art.weapon(player.weapon)]
+    const captions = [(layers.labels || selected && this.preset === 'watch') && name, layers.guns && this.info.equipped(player).name]
       .filter((v): v is string => !!v)
     if (captions.length) {
       ctx.font = '700 11.5px system-ui, "Noto Sans CJK KR", sans-serif'

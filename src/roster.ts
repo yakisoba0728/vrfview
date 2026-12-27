@@ -38,7 +38,7 @@ export class Roster {
 
   private playerCard(player: PlayerFrame) {
     const { art, follow, info } = this.board
-    const { id, hp, weapon, armor, armorType, ult, credits } = player
+    const { id, hp, armor, armorType, ult, credits } = player
     const label = info.name(id), dead = player.deadAt !== undefined, selected = follow === id
     const key = player.agent ?? ''
     const role = art.roles.get(key) ?? (player.role && labelFor('roles', player.role, language))
@@ -46,8 +46,7 @@ export class Roster {
     const portrait = image(art.cardPortrait(key, selected), 'portrait', agent)
     const accent = art.accents.get(key)
     const hotkey = this.hotkeys.indexOf(id)
-    const gun = weapon ? art.weapon(weapon) : t('noWeapon')
-    const gunTitle = weapon ? info.weaponHint(weapon) : gun
+    const held = info.equipped(player)
     const shield = armorType ? art.armor(armorType) : t('armor')
     const shieldHint = armorType === null && armor === 0 ? t('noShield') :
       join(armorType ? info.shieldHint(armorType) : shield, armor == null && t('noArmorBalance'), reserve(player))
@@ -55,7 +54,7 @@ export class Roster {
     const ultimate = art.abilities.get(key)?.get('Ultimate')
     const status = dead ? '' : player.ultimateActive ? t('ultActive') : player.ultReady ? t('ultReady') : ''
     const ultHint = join(ultimate && skillHint(ultimate), t('ult') + ' ' + (ult ?? '–'), status)
-    const hint = join(selected ? t('unfollow') : t('followHint', label), agent, role, gun, extraHealth(player), reserve(player),
+    const hint = join(selected ? t('unfollow') : t('followHint', label), agent, role, held.name, extraHealth(player), reserve(player),
       player.blind && t('blind'), player.carrier && t('carried'))
     // Keep the button itself alive while playback updates the values under a pointer or keyboard focus.
     let card = this.cards.get(id)
@@ -77,7 +76,7 @@ export class Roster {
       <span class="ult${status ? ' charged' : ''}${status && player.ultimateActive ? ' running' : ''}" aria-label="${esc(ultHint)}" title="${esc(ultHint)}">
         ${image(ultimate?.image, 'ult', ultimate?.name ?? '', ultHint) || 'X'}<b>${ult ?? '–'}</b></span>
       <span class="player-line">
-        ${weapon ? image(art.weapons.get(weapon), art.weaponSkills.has(weapon) ? 'skill' : 'weapon', gun, gunTitle) : ''}<span class="gun-name" title="${esc(gunTitle)}">${esc(weapon ? gun : '–')}</span>
+        ${image(held.image, held.type, held.name ?? '', held.hint)}<span class="gun-name" title="${esc(held.hint)}">${esc(held.name ?? '–')}</span>
         ${player.carrier ? info.spike() || '<b class="carrying" title="' + t('carried') + '">S</b>' : ''}
         <span class="credits" title="${t('credits')}">${image(art.credits, 'credit', art.creditsName ?? t('credits')) || '₡'} ${credits === undefined ? '–' : number(credits)}</span>
       </span>
@@ -97,7 +96,7 @@ export class Roster {
 
   update(frame: Frame) {
     const key = [this.board.follow, frame.index, ...frame.players.flatMap(p =>
-      [p.hp, p.overheal, p.armor, p.armorType, p.regenPool, p.credits, p.ult, p.ultReady, p.ultimateActive, p.weapon, p.kills, p.deaths,
+      [p.hp, p.overheal, p.armor, p.armorType, p.regenPool, p.credits, p.ult, p.ultReady, p.ultimateActive, p.weapon, p.equippedSlot, p.kills, p.deaths,
         p.assists, p.deadAt, p.carrier, p.blind, p.clutch, p.roundDamage, p.roundKills, !!p.pose]), this.board.selectedEvent && this.board.replay.killIndex.get(this.board.selectedEvent), ...frame.feed.map(e => this.board.replay.killIndex.get(e))].join(',')
     if (key === this.rosterKey) return
     this.rosterKey = key
@@ -170,7 +169,7 @@ export class Roster {
     pill.hidden = !p
     if (!p) { pill.replaceChildren(); return }
     const title = p.deadAt === undefined ? t('following', info.name(p.id)) : t('deathLocation', info.name(p.id))
-    const agent = p.agent && art.agent(p.agent), gun = p.weapon ? art.weapon(p.weapon) : '—'
+    const agent = p.agent && art.agent(p.agent), gun = info.equipped(p).name ?? '—'
     const hp = p.deadAt !== undefined ? t('eliminated') : t('hp') + ' ' + (p.hp === undefined ? '—' : Math.ceil(p.hp))
     const shield = t('armor') + ' ' + (p.armor == null || p.deadAt !== undefined ? '—' : Math.ceil(p.armor))
     const stats = join('K/D/A ' + this.kda(p),
