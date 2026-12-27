@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { barrierGeometry, barrierDistanceCm, clusterFloorBands, crossesBarrier, findMapCalibration, findSiteForPlant,
-  findSpawnBarrier, isInsidePlantVolume, loadMapCalibration, parseMapCalibration, plantFloor, spawnBarriers,
+  findSiteNearPlantFloor, findSpawnBarrier, isInsidePlantVolume, loadMapCalibration, parseMapCalibration, plantFloor, spawnBarriers,
 } from '../dist/calibration/map-calibration.js'
 import { calibrationByteLimit } from '../dist/calibration/read.js'
 
@@ -37,6 +37,25 @@ test('exact oriented half-spaces exclude union and rotated AABB gaps, including 
   for (const point of [[140, -140, 0], [250, 0, 0], [0, 0, -0.1], [0, 0, 51], [NaN, 0, 1]]) {
     assert.equal(findSiteForPlant(map, point), undefined)
   }
+})
+
+test('explicit floor contact reports the vertical gap without widening or lowering exact volumes', () => {
+  const map = parseMapCalibration(fixture()).maps[0]
+  for (const x of [0, 500]) {
+    const point = [x, 0, -4.25]
+    assert.equal(findSiteForPlant(map, point), undefined)
+    const contact = findSiteNearPlantFloor(map, point, 5)
+    assert.equal(contact.site.site, 'B')
+    assert.equal(contact.riseCm, 4.25)
+    assert.equal(findSiteNearPlantFloor(map, point, 4), undefined)
+    assert.equal(findSiteNearPlantFloor(map, [x, 0, 51], 5), undefined)
+    assert.equal(findSiteNearPlantFloor(map, [x, 0, 14], 0).riseCm, 0)
+    assert.deepEqual(point, [x, 0, -4.25])
+  }
+  for (const point of [[140, -140, -2], [250, 0, 0], [0, 0, -6], [NaN, 0, 0]]) {
+    assert.equal(findSiteNearPlantFloor(map, point, 5), undefined)
+  }
+  assert.equal(findSiteNearPlantFloor(map, [0, 0, 0], Infinity), undefined)
 })
 
 test('pack lookup honors map URL and exact codes before localized aliases, with no default map', () => {

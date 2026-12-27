@@ -55,3 +55,23 @@ export function findSiteForPlant(map: MapCalibration, uePosCm: Vec): PlantSite |
   // The authored actor name is reversed on Icebox. Preserve the calibrated site label.
   return map.sites.find(site => site.plantZones.some(zone => isInsidePlantVolume(uePosCm, zone)))
 }
+
+/** Some recorded Spike pivots sit slightly below the floor. Intersect only the upward vertical
+ *  segment, preserving both the footprint and the unmodified point for exact containment checks. */
+export function findSiteNearPlantFloor(map: MapCalibration, uePosCm: Vec, maxRiseCm: number) {
+  if (uePosCm.length !== 3 || !uePosCm.every(Number.isFinite) || !Number.isFinite(maxRiseCm) || maxRiseCm < 0) return
+  let closest: { site: PlantSite, riseCm: number } | undefined
+  for (const site of map.sites) for (const zone of site.plantZones) {
+    let lo = 0, hi = maxRiseCm
+    for (const { normal, origin } of prepared.get(zone) ?? planes(zone.cornersUeCm)) {
+      const d = dot(normal, sub(uePosCm, origin))
+      const slope = normal[2]
+      if (Math.abs(slope) < 1e-10) {
+        if (d > epsilonCm) { hi = -Infinity; break }
+      } else if (slope < 0) lo = Math.max(lo, -d / slope)
+      else hi = Math.min(hi, -d / slope)
+    }
+    if (lo <= hi + epsilonCm && (!closest || lo < closest.riseCm)) closest = { site, riseCm: lo }
+  }
+  return closest
+}

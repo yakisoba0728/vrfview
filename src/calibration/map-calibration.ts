@@ -9,7 +9,7 @@ import { within } from './spatial.js'
 import type { Bounds3 } from './spatial.js'
 
 export * from './barriers.js'
-export { findSiteForPlant, isInsidePlantVolume, plantFloor } from './plant.js'
+export { findSiteForPlant, findSiteNearPlantFloor, isInsidePlantVolume, plantFloor } from './plant.js'
 export type { PlantSite, PlantVolume } from './plant.js'
 
 export type LayerSample = [x: number, y: number, lowerCm: number, upperCm: number, midpointCm: number]
