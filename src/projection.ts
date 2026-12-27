@@ -25,6 +25,8 @@ const scalars = { Money: 'credits', NumUltimatePoints: 'ult', AggregateAssists: 
 const forms = new Set(['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'])
 const actorProperties = new Set(['Owner', 'Instigator', 'PlayerState', 'ReplicatedMovement', 'WallActivated', 'IsAlive_0', ...classes.dissipation])
 const spikeProperties = new Set(['Owner', ...classes.bombFields])
+const damageKey = (t: number, id: number, component: number, name: string, data: Row) =>
+  [t, id, component, name, data.DamageDealt, num(data.DamagerPlayerState) ?? 0, num(data.DamageCauser) ?? 0].join('/')
 
 export class Projection {
   private spawn = new Map<number, number>()
@@ -35,7 +37,7 @@ export class Projection {
   private teamConflicts = new Set<number>()
   private updates: Update[] = []
   private references: Ref[] = []
-  private pairedCauses = new Map<string, string | undefined>()
+  private pairedDamage = new Map<string, { count: number, cause?: string }>()
   private resets: Reset[] = []
   private temporary: { t: number, state: number, temporary: 'instant' | 'down' | null }[] = []
   private recoveries: { t: number, pawn: number }[] = []
@@ -225,8 +227,14 @@ export class Projection {
       if (!finite(payload.DamageDealt)) return
       const item = record(payload.EquippableUsed) ? num(payload.EquippableUsed.NetGuid) : num(payload.EquippableUsed)
       const causer = num(payload.DamageCauser), packet = num(order?.packet)
-      const key = [t, id, causer].join('/')
-      const cause = this.pairedCauses.has(key) ? this.pairedCauses.get(key) : this.actors.path(causer, t, packet)
+      let cause: string | undefined
+      if (this.fieldCompanion) {
+        const key = damageKey(t, id, component, name, payload)
+        const grouped = this.pairedDamage.get(key)
+        if (!grouped) throw new ViewerError('fieldCompanionError')
+        cause = grouped.cause
+        if (!--grouped.count) this.pairedDamage.delete(key)
+      } else cause = this.actors.path(causer, t, packet)
       const killed = payload.bDamageKilledTarget ?? payload.DamageKilledTarget
       this.references.push({ state: num(payload.DamagerPlayerState), target: id, credit: killed === true ? num(payload.KillCreditPlayerState) : undefined,
         source: { item, cause, type: num(payload.DamageType), packet },
@@ -302,10 +310,15 @@ export class Projection {
       const name = r.function_name, payload = record(r.payload) ? r.payload : {}
       if (this.fieldCompanion) {
         // Valplay orders RPCs and closures by packet, but omits the actor packet IDs.
-        if (name.startsWith('MulticastNotifyDamage_') && time(payload.DamageCauser) && payload.DamageCauser) {
-          const key = [t, id, payload.DamageCauser].join('/')
-          const path = this.actors.path(payload.DamageCauser, t, num(r.packet_id))
-          this.pairedCauses.set(key, this.pairedCauses.has(key) && this.pairedCauses.get(key) !== path ? undefined : path)
+        if (name.startsWith('MulticastNotifyDamage_') && finite(payload.DamageDealt)) {
+          const key = damageKey(t, id, num(r.object_net_guid) ?? 0, name, payload)
+          const cause = this.actors.path(num(payload.DamageCauser), t, num(r.packet_id))
+          const group = this.pairedDamage.get(key)
+          if (!group) this.pairedDamage.set(key, { count: 1, cause })
+          else {
+            group.count++
+            if (group.cause !== cause) group.cause = undefined
+          }
         }
         return
       }
@@ -361,6 +374,7 @@ export class Projection {
 
   finish(): Bundle {
     this.fields.flush()
+    if (this.pairedDamage.size) throw new ViewerError('fieldCompanionError')
     this.motion?.flush()
     const { tracks, players, resolve, anonymous } = this.players()
     const events = this.actors.effects(resolve, players, this.diagnostics)

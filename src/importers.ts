@@ -84,14 +84,15 @@ function companionSchema(table: string, row: Row) {
 
 // Verify the last handoff in each valplay group before replaying the full field history.
 class FieldCompanion {
-  private remaining = new Set<string>()
-  private matched = false
+  private handoffs = new Map<string, { expected: number, last?: unknown }>()
 
   replaces(row: Row) {
     if (row.type !== 'export_group_received') return false
     if (record(row.payload)) for (const key of ['PlayerState', 'NewCurrentEquippable']) {
       const value = row.payload[key]
-      if (timestamp(value) && value) this.remaining.add([row.time_ms, row.actor_net_guid, key, value].join('/'))
+      if (timestamp(value) && timestamp(row.time_ms) && timestamp(row.actor_net_guid)) {
+        this.handoffs.set([row.time_ms, row.actor_net_guid, key].join('/'), { expected: value })
+      }
     }
     return true
   }
@@ -99,20 +100,30 @@ class FieldCompanion {
   field(row: Row) {
     const { value_i64: integer, value_f64: decimal, value_bool: flag, value_str: text } = row
     if (!timestamp(row.time_ms) || !timestamp(row.packet_id) || !timestamp(row.channel_index) ||
-        !('actor_net_guid' in row && 'object_net_guid' in row && 'group_path' in row && 'field_name' in row &&
-          'bit_count' in row && 'handle' in row && 'compatible_checksum' in row && 'raw_bits' in row) ||
-        integer !== null && !Number.isInteger(integer) || decimal !== null && !Number.isFinite(decimal) ||
+        !timestamp(row.actor_net_guid) || row.object_net_guid !== null && !timestamp(row.object_net_guid) ||
+        !timestamp(row.bit_count) || !timestamp(row.handle) ||
+        row.compatible_checksum !== null && !timestamp(row.compatible_checksum) ||
+        row.group_path !== null && typeof row.group_path !== 'string' ||
+        row.field_name !== null && typeof row.field_name !== 'string' ||
+        row.raw_bits !== null && (typeof row.raw_bits !== 'string' || row.raw_bits.length % 2 || /[^a-f0-9]/i.test(row.raw_bits)) ||
+        integer !== null && !Number.isSafeInteger(integer) || decimal !== null && !Number.isFinite(decimal) ||
         flag !== null && typeof flag !== 'boolean' || text !== null && typeof text !== 'string' ||
         Number(integer !== null) + Number(decimal !== null) + Number(flag !== null) + Number(text !== null) > 1) {
       throw new ViewerError('fieldCompanionError')
     }
     const key = row.field_name
     if (key !== 'PlayerState' && key !== 'NewCurrentEquippable') return
-    if (this.remaining.delete([row.time_ms, row.actor_net_guid, key, row.value_i64].join('/'))) this.matched = true
+    const expected = this.handoffs.get([row.time_ms, row.actor_net_guid, key].join('/'))
+    if (expected) expected.last = integer
   }
 
   verify(manifest: Row, count: number) {
-    if (!record(manifest.adapter) || manifest.adapter.field_rows_read !== count || !this.matched || this.remaining.size) {
+    let matched = false
+    for (const { expected, last } of this.handoffs.values()) {
+      if (expected !== last) throw new ViewerError('fieldCompanionError')
+      if (expected) matched = true
+    }
+    if (!record(manifest.adapter) || manifest.adapter.field_rows_read !== count || !matched) {
       throw new ViewerError('fieldCompanionError')
     }
   }

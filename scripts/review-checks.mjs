@@ -355,6 +355,12 @@ async function verifyObservations({ replay, js, lang, seek, inspect, expected })
     assert.ok((await js('document.querySelector("#objective-note")?.textContent'))?.includes(format(lang, 'wingman')))
     assert.equal(await js('!!document.querySelector(".player .spike-image, .player .carrying")'), false)
     await inspect()
+    if (expected) {
+      await seek(44099)
+      assert.deepEqual(await js('[...document.querySelectorAll(".player .carrying")].map(n => n.closest(".player").dataset.player)'), ['2'])
+      assert.ok(!(await js('document.querySelector("#objective-note").textContent')).includes(format(lang, 'wingman')))
+      await inspect()
+    }
   }
   if (reload) {
     const card = '.player[data-player="' + reload.p + '"]'

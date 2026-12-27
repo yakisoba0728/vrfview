@@ -285,8 +285,9 @@ test('matching typed fields restore grouped life writes without duplicating valp
   const doc = await loadFiles([movement, fields, events, registry, source()])
   assert.deepEqual(doc.events.map(e => e.kind), ['ability', 'shot', 'damage'])
   assert.deepEqual([doc.events[0].t, doc.events[0].slot], [80, 5])
-  assert.equal(doc.events.at(-1).amount, 28.5)
-  assert.equal((await loadFiles([movement, events, source()])).events.at(-1).amount, 28.5)
+  for (const data of [doc, await loadFiles([movement, events, source()])]) {
+    assert.deepEqual(data.events.filter(e => e.kind === 'damage').map(e => [e.p, e.target, e.amount]), [[1, 2, 28.5]])
+  }
   assert.equal(JSON.stringify(doc).includes('local-actor'), false)
   assert.equal(player(new Replay(doc), 100, 2).hp, 72)
   const mismatch = table('fields', [field(10, 10, 'PlayerState', 2), ...rows.slice(1)].map(fullRow), false, fieldSchema)
@@ -304,6 +305,18 @@ test('matching typed fields restore grouped life writes without duplicating valp
     await assert.rejects(loadFiles([movement, events, source(), registry, table('fields', broken, false, fieldSchema)]),
       e => e.notice.key === 'fieldCompanionError')
   }
+  const pair = data => loadFiles([movement, events, source(data.length), registry, table('fields', data.map(fullRow), false, fieldSchema)])
+  const amount = rows.findIndex(r => r.field_name.endsWith('.DamageDealt'))
+  for (const change of [{ actor_net_guid: '20' }, { actor_net_guid: 10 }, { field_name: 9 }, { field_name: null },
+    { field_name: 'MulticastNotifyDamage_Point.DamageDealt' }, { object_net_guid: 4 }, { packet_id: 77 },
+    { value_f64: null }, { value_f64: 30 }, { group_path: 5 }, { handle: -1 }, { compatible_checksum: '13' },
+    { raw_bits: '01x2' }, { raw_bits: '0' }, { time_ms: 101 }]) {
+    await assert.rejects(pair(rows.with(amount, { ...rows[amount], ...change })), e => e.notice.key === 'fieldCompanionError')
+  }
+  await assert.rejects(pair([...rows, field(10, 10, 'PlayerState', 2)]), e => e.notice.key === 'fieldCompanionError')
+  const valid = await pair([field(10, 10, 'PlayerState', 2), ...rows,
+    { time_ms: 200, actor_net_guid: 20, field_name: null, raw_bits: '00' }])
+  assert.equal(valid.events.at(-1).amount, 28.5)
 })
 
 test('valplay accepts a matching registry and verifies ammo layouts and explicit weapon evidence', async () => {
@@ -758,14 +771,18 @@ test('packed, JSONL and paired Valplay preserve unknown shield life, measured ze
   const source = manifest({ adapter: { net_guid_rows_read: 1, field_rows_read: rows.length } })
   const jsonl = await loadFiles([source, registry, fields, table('actors', [actor(30, path)]),
     table('movement', [move(10), move(20)])])
-  const valplay = await loadFiles([source, registry, fields, ndjson('events', [
+  const grouped = [source, registry, ndjson('events', [
     spawn(30, path),
     property(0, 10, { PlayerState: 1 }),
-  ]), ndjson('movement', [move(10), move(20)])])
+  ]), ndjson('movement', [move(10), move(20)])]
+  const valplay = await loadFiles([...grouped, fields])
+  const status = ({ counts, layers }) => [counts.armor, layers.armor, counts.regenPool, layers.regenPool]
+  assert.deepEqual(status((await loadFiles(grouped)).provenance), [0, 'unavailable', 0, 'unavailable'])
   const packed = await loadFiles([new File([JSON.stringify(jsonl)], 'bundle.json')])
   for (const data of [packed, jsonl, valplay]) {
     const { counts, layers } = data.provenance
-    assert.deepEqual([counts.armor, counts.regenPool, counts.ultReady, layers.ultReady], [1, 1, 0, 'unavailable'])
+    assert.deepEqual(status(data.provenance), [1, 'partial', 1, 'partial'])
+    assert.deepEqual([counts.ultReady, layers.ultReady], [0, 'unavailable'])
     assert.deepEqual(new Set(Object.keys(layers)), new Set(Object.keys(counts)))
     assertSeeks(new Replay(data), [
       [5, 1, emptyShield], [2, 1, plasma(null)], [4, 1, plasma(0, 0)], [3, 1, plasma(0)],
