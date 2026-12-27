@@ -1,7 +1,7 @@
 import type { ReplayEvent, Vec } from './model.js'
 import { positionAt } from './motion.js'
 
-export type SpikeMoment = { t: number, custody?: ReplayEvent, planting?: ReplayEvent, bomb?: Spike }
+export type SpikeMoment = { t: number, custody?: ReplayEvent, planting?: ReplayEvent, plantUntil?: number, bomb?: Spike }
 type Proxy = ReplayEvent['viaProxy']
 export type Spike = {
   status: 'carried' | 'dropped' | 'planting' | 'planted' | 'defusing' | 'defused' | 'exploded'
@@ -52,7 +52,7 @@ export function spikeAt(last: SpikeMoment | undefined, t: number): Spike | undef
   const { custody, planting, bomb } = last
   if (bomb) return bomb.status === 'defusing' && t >= (bomb.attemptEnd ?? Infinity) ? cancel(bomb) : bomb
   const held = custody && t < (custody.end ?? Infinity) ? custody : undefined
-  if (planting && t < (planting.end ?? custody?.end ?? Infinity)) {
+  if (planting && t < (planting.end ?? last.plantUntil ?? Infinity)) {
     const holder = held && compatible(held, planting) ? held : undefined
     return { status: 'planting', attemptStart: planting.t, attemptEnd: planting.end,
       carrier: holder?.p, carrierProxy: holder?.viaProxy, planter: planting.p, planterProxy: planting.viaProxy,
@@ -85,10 +85,12 @@ export function indexSpike(events: ReplayEvent[], locate: (id: number, t: number
   const entries: SpikeMoment[] = []
   const rows = events.filter(e => Object.hasOwn(priority, e.kind)).sort((a, b) => a.t - b.t || priority[a.kind] - priority[b.kind])
   let custody: ReplayEvent | undefined, planting: ReplayEvent | undefined, bomb: Spike | undefined
+  let plantUntil: number | undefined
   for (const e of rows) {
     const { t, kind } = e
     if (bomb?.status === 'defused' || bomb?.status === 'exploded') break
     if (bomb?.status === 'defusing' && t >= (bomb.attemptEnd ?? Infinity)) bomb = cancel(bomb)
+    if (planting && t >= (planting.end ?? plantUntil ?? Infinity)) planting = undefined
     if (custody?.end !== undefined && custody.end < t) custody = undefined
     const point = (p?: number) => {
       if (custody?.viaProxy && (!p || p === custody.p)) return positionAt(custody, t)
@@ -98,8 +100,10 @@ export function indexSpike(events: ReplayEvent[], locate: (id: number, t: number
       if (bomb) continue
       if (planting && !compatible(e, planting)) planting = undefined
       custody = kind === 'drop' && !e.at ? { ...e, at: point(custody?.p) } : e
-    } else if (kind === 'planting' && !bomb) planting = e
-    else if (kind === 'plant') {
+    } else if (kind === 'planting' && !bomb) {
+      planting = e
+      plantUntil = undefined
+    } else if (kind === 'plant') {
       bomb = { status: 'planted', at: e.at ?? point(e.p), plantedAt: t, site: e.site, planter: e.p, planterProxy: e.viaProxy,
         seconds: e.seconds ?? undefined, duration: e.seconds ?? undefined, fuseAt: t }
     } else if (kind === 'defuse' || kind === 'explode') {
@@ -110,7 +114,9 @@ export function indexSpike(events: ReplayEvent[], locate: (id: number, t: number
         attemptStart: undefined, attemptEnd: undefined, progress: undefined, section: undefined, progressAt: undefined }
     } else if (bomb && (kind === 'defusing' || kind === 'progress' || kind === 'fuse')) bomb = plantedUpdate(bomb, e)
     else continue
-    entries.push({ t, custody, planting, bomb })
+    if (planting && planting.end === undefined && custody && compatible(custody, planting) &&
+        custody.end !== undefined && custody.end > t) plantUntil = Math.min(plantUntil ?? Infinity, custody.end)
+    entries.push({ t, custody, planting, plantUntil, bomb })
   }
   return entries
 }

@@ -575,6 +575,21 @@ test('plant attempts and custody expire independently in both seek directions', 
     assert.equal(replay([open]).frame(500).spike.attemptEnd, undefined)
     assert.equal(replay([open]).frame(15000).spike, undefined)
     assert.equal(replay([held, { kind: 'plant', t: 500 }, attempt]).frame(500).spike.status, 'planted')
+    for (const end of [500, 600]) {
+      const rows = [{ ...held, t: 100, end }, open, { ...held, t: 700, end: 800 }]
+      const game = replay(rows)
+      for (const t of [499, 500, 599, 600, 699, 700, 799, 800, 700, 600, 599, 500, 499]) {
+        const expected = t < 500 ? 'carried' : t >= 800 ? undefined :
+          end === 500 || t < 600 ? 'planting' : t >= 700 ? 'carried' : undefined
+        const s = game.frame(t).spike
+        assert.equal(s?.status, expected, 'custody end ' + end + ', seek ' + t)
+        assert.equal(s?.attemptEnd, undefined)
+        assert.deepEqual(s, replay(rows).frame(t).spike)
+      }
+    }
+    const overlap = replay([{ ...held, t: 100, end: 600 }, open, { ...held, t: 550, end: 800 }])
+    assert.equal(overlap.frame(600).spike.status, 'carried')
+    assert.equal(overlap.frame(599).spike.status, 'planting')
   }
 })
 
