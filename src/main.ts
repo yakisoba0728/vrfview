@@ -20,6 +20,8 @@ import { Transport } from './transport.js'
 import { roundEntry } from './time.js'
 import { Replay } from './playback.js'
 import type { Heat } from './playback.js'
+import type { Viewer3D } from './view3d/index.js'
+import type { MapSource } from './view3d/map-loader.js'
 
 const query = new URL(location.href).searchParams
 const requested = query.get('bundle')
@@ -31,6 +33,9 @@ let transport: Transport
 let animation = 0, toastTimeout = 0
 let imageryDirty = false
 let pointer: BoardInput
+let viewer: Viewer3D | undefined
+let map3d: MapSource | null | undefined
+let want3d = query.get('view') === '3d', viewRequest = 0
 const assetKey = 'vrfview:runtime-imagery'
 let assetsEnabled = query.get('assets') !== 'off'
 try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
@@ -59,6 +64,55 @@ function error(reason: unknown) {
 function refresh() {
   if (!animation) animation = requestAnimationFrame(render)
 }
+
+function viewState(show: boolean) {
+  document.body.classList.toggle('in-3d', show)
+  el('view3d').hidden = !show
+  canvas.hidden = show
+  active(button('view-2d'), !show)
+  active(button('view-3d'), show)
+  if (!show) { board.resize(); board.invalidate(); maps.resize() }
+  refresh()
+}
+
+function viewFailed(reason: unknown) {
+  void switchView(false)
+  const notice = errorNotice(reason)
+  message(notice.key === 'error' ? 'view3dFailed' : notice.key, false, ...notice.values)
+}
+
+async function switchView(show: boolean, files?: File[]) {
+  const request = ++viewRequest
+  want3d = show
+  const value = show ? '3d' : '2d'
+  if (query.get('view') !== value) {
+    query.set('view', value)
+    history.replaceState(null, '', '?' + query + location.hash)
+  }
+  if (!show) {
+    if (viewer) map3d = viewer.dispose()
+    viewer = undefined
+    viewState(false)
+    return
+  }
+  if (viewer) { if (files) viewer.open(files); return }
+  try {
+    const { Viewer3D } = await import('./view3d/index.js')
+    if (request !== viewRequest) return
+    pointer.cancel()
+    pointer.hide()
+    if (maps.calibrating) { maps.cancel(false); syncLayers() }
+    if (!el('tools').hidden) drawing(false)
+    inspector.show()
+    viewer = new Viewer3D(board, { refresh, message, fail: viewFailed })
+    viewState(true)
+    showStage()
+    const pack = query.get('maps3d')
+    // Local map packs stay on the viewer origin even when external imagery is off.
+    viewer.start(pack === 'off' ? null : pack ?? '', map3d, files)
+  } catch (reason) { if (request === viewRequest) viewFailed(reason) }
+}
+
 function render(now: number) {
   animation = 0
   if (imageryDirty) {
@@ -72,15 +126,19 @@ function render(now: number) {
   }
   const frame = transport.tick(now)
   const timeline = hud.timeline.measure()
-  board.draw(frame, now)
-  pointer.refreshHover()
-  maps.annotate()
+  if (viewer) {
+    try { viewer.draw(frame, now) } catch (reason) { viewFailed(reason) }
+  } else {
+    board.draw(frame, now)
+    pointer.refreshHover()
+    maps.annotate()
+    canvas.classList.toggle('zoomed', board.camera.zoom > 1)
+    const empty = !board.sketch.count(frame.index)
+    setDisabled('undo', empty)
+    setDisabled('clear', empty)
+  }
   hud.update(frame, timeline)
-  canvas.classList.toggle('zoomed', board.camera.zoom > 1)
-  const empty = !board.sketch.count(frame.index)
-  setDisabled('undo', empty)
-  setDisabled('clear', empty)
-  if (transport.running || board.animating) refresh()
+  if (transport.running || (viewer ? viewer.animating : board.animating)) refresh()
 }
 function setTool(tool: Tool) {
   pointer.cancel()
@@ -96,7 +154,9 @@ function showStage() {
 }
 function follow(id?: number) {
   pointer.hide()
-  board.focus(board.follow === id ? undefined : id)
+  const target = board.follow === id ? undefined : id
+  if (viewer) viewer.focus(target)
+  else board.focus(target)
   if (board.follow) showStage()
   refresh()
 }
@@ -141,6 +201,8 @@ function drawing(show: boolean) {
 function help() {
   resumeAfterHelp = transport.running ? transport : undefined
   pointer.hide()
+  viewer?.cancel()
+  el<HTMLDetailsElement>('help3d').open = !!viewer
   transport.play(false)
   guide(board.art, board.info.players.get(board.follow ?? 0)?.agent)
   dialog.showModal()
@@ -155,6 +217,7 @@ function switchLanguage() {
   hud.localize()
   maps.localize()
   transport.localize()
+  viewer?.localize()
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
   el('tip').hidden = true
   pointer.hide()
@@ -177,6 +240,9 @@ function loadAssets(defer = false) {
 
 function install(data: Bundle, synthetic = false, deferImagery = false) {
   const next = new Board(canvas, new Replay(data))
+  viewRequest++
+  map3d = undefined
+  if (viewer) { viewer.dispose(); viewer = undefined; viewState(false); next.resize() }
   transport?.dispose()
   maps?.dispose()
   pointer?.dispose()
@@ -185,7 +251,10 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : roundEntry(data.rounds[0])
   board.hideResults = input('hide-results').checked
   hud = new Hud(board)
-  transport = new Transport(board, hud, { refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open }, start)
+  transport = new Transport(board, hud, {
+    refresh, showStage, cancel: () => { pointer.cancel(); viewer?.cancel() },
+    blocked: () => maps?.calibrating || dialog.open,
+  }, start)
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
@@ -200,6 +269,7 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   loadAssets(deferImagery)
   const initialURL = document.body.classList.contains('pending')
   if (!deferImagery) document.body.classList.remove('pending')
+  if (!deferImagery && want3d) void switchView(true)
   if (!synthetic) {
     const partial = ['valplay', 'jsonl'].includes(data.provenance.source)
     if (partial) message('partialLoaded')
@@ -212,6 +282,7 @@ function showAfterLoadError() {
   if (document.body.classList.contains('pending')) {
     document.body.classList.remove('pending')
     loadAssets()
+    if (want3d) void switchView(true)
   }
 }
 
@@ -224,7 +295,8 @@ const reader = new ReplayReader({
 
 fileControls({
   replay: files => reader.read(files),
-  image: file => maps.open(file).then(syncLayers),
+  map3d: files => void switchView(true, files),
+  image: file => { if (want3d) void switchView(false); return maps.open(file).then(syncLayers) },
   calibration: file => maps.import(file),
   error,
 })
@@ -239,6 +311,8 @@ function showDemo(map: typeof demoMap) {
 button('demo').onclick = () => showDemo('Bind')
 button('foundry').onclick = () => showDemo('Foundry')
 button('language').onclick = switchLanguage
+button('view-2d').onclick = () => void switchView(false)
+button('view-3d').onclick = () => void switchView(true)
 button('save-demo').onclick = async () => {
   const save = button('save-demo')
   save.disabled = true
@@ -350,6 +424,7 @@ window.onkeydown = e => {
     if (!e.shiftKey && e.key.toLowerCase() === 'z' && !el('tools').hidden && !button('undo').disabled) { e.preventDefault(); button('undo').click() }
     return
   }
+  if (viewer?.keydown(e)) return
   if (e.key === ' ') {
     if (e.target instanceof Element && e.target.closest('button, a, summary')) return
     e.preventDefault()
@@ -368,7 +443,7 @@ window.onkeydown = e => {
   else if (key === ',' || key === '.') transport.marker(key === ',' ? -1 : 1)
   else if (key === '[' || key === ']') transport.step(key === '[' ? -1 : 1)
   else if (key === 'r') reset()
-  else if (key === 'h') toggleHeat()
+  else if (key === 'h' && !viewer) toggleHeat()
   else if (/^\d$/.test(key)) {
     const id = hud.roster.hotkeys[(Number(key) + 9) % 10]
     if (id) follow(id)

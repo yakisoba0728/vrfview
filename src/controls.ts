@@ -46,7 +46,7 @@ export function translateControls() {
     title.lastElementChild!.textContent = localized(hint)
   }
   el('keys').innerHTML = keys.map(([key, buttons]) =>
-    `<dt>${t(key)}</dt><dd>${buttons.map(s => '<kbd>' + s + '</kbd>').join(' ')}</dd>`).join('')
+    `<dt data-shortcut="${key}">${t(key)}</dt><dd>${buttons.map(s => '<kbd>' + s + '</kbd>').join(' ')}</dd>`).join('')
 }
 
 const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings' } as const
