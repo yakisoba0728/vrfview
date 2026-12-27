@@ -81,6 +81,39 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(events[-1]["at"], [20, 30, 40])
         self.assertEqual(doc["provenance"]["diagnostics"]["unplacedCast"], 1)
 
+    def test_cast_multiplicity_is_local_to_the_previous_component_array(self):
+        def update(t, component, capacity, patches=()):
+            for index, props in patches:
+                for key, value in props.items():
+                    self.field(
+                        t, 10, f"AbilityCastsThisRound[{index}].{key}", value, object_net_guid=component
+                    )
+            self.field(
+                t,
+                10,
+                "AbilityCastsThisRound",
+                0,
+                object_net_guid=component,
+                handle=2,
+                compatible_checksum=576266545,
+                bit_count=16,
+                raw_bits=bytes((capacity * 2, 0)),
+            )
+
+        cast = {"Player": "private-host", "Round": 0, "Slot": 5, "CastTime": 0.1, "RoundPhase": 4}
+        update(300, 31, 1, [(0, cast)])
+        update(305, 32, 1, [(0, cast)])
+        update(310, 31, 2, [(1, cast)])
+        update(315, 31, 1)
+        update(320, 31, 2, [(1, {"CastTime": 0.2})])
+        update(325, 31, 0)
+        update(330, 31, 1, [(0, cast)])
+        update(335, 31, 1, [(1, cast)])
+        update(340, 31, 1, [(0, {"CastTime": 0.22})])
+        doc = self.project()
+        self.assertEqual([e["t"] for e in doc["events"] if e["kind"] == "ability"], [250] * 4)
+        self.assertEqual(doc["provenance"]["diagnostics"]["invalidCastArrays"], 1)
+
     def test_reset_transform_requires_a_body_yaw_only_and_unit_scale(self):
         for t, rotation in [(14, "(0,0,0.5)"), (16, "(0.1,0,0.5)"), (18, "(0,0,2)")]:
             self.rpc(

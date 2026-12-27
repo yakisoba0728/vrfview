@@ -13,6 +13,19 @@ export type FieldOrder = { packet: unknown, channel: unknown, group: unknown }
 type Call = (t: number, actor: number, component: number, name: string, payload: Row, order?: FieldOrder) => void
 type Packet = FieldOrder & { t: number, actor: number, component: number, name: string, payload: Row }
 
+function castCapacity(row: Row) {
+  const raw = row.raw_bits, bits = row.bit_count
+  if (row.compatible_checksum != null && row.compatible_checksum !== 576266545) return -1
+  if (raw == null) return bits === 16 && row.value_i64 === 0 ? 0 : undefined
+  if (!timestamp(bits) || bits < 16 || typeof raw !== 'string' || raw.length !== 2 * Math.ceil(bits / 8) ||
+      !/^[0-9a-f]{4}/i.test(raw) || row.handle != null && row.handle !== 2 ||
+      row.group_path && !str(row.group_path)?.endsWith('.Comp_AbilityStatisticsReplicator_C')) return -1
+  const first = parseInt(raw.slice(0, 2), 16), second = parseInt(raw.slice(2, 4), 16)
+  if (first & 1 && (bits < 24 || second & 1 || !second)) return -1
+  const size = (first >> 1) + (first & 1 ? (second >> 1) << 7 : 0)
+  return size > 4096 || !size && (bits !== 16 || second) ? -1 : size
+}
+
 /** Preserve individual calls when a packet repeats a function or parameter. */
 export class Fields {
   private pending?: Packet
@@ -34,7 +47,8 @@ export class Fields {
     const component = num(row.object_net_guid) ?? 0
     if (k === 'AbilityCastsThisRound') {
       this.flush()
-      this.call(t, actor, component, k, { clear: row.bit_count === 16 })
+      this.call(t, actor, component, k, { capacity: castCapacity(row) },
+        { packet: row.packet_id, channel: row.channel_index, group: row.group_path })
       return
     }
     if (k === 'Contents' || k === 'ItemSlots' || k === 'CurrentState' || k === 'AuthResourceAmount') {

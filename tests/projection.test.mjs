@@ -1011,3 +1011,37 @@ test('clock projection requires a unique in-phase origin and rounds the absolute
   assert.deepEqual(await project(1000, clocks), [[199, 999, 1062, 4999, 8980, 9000], 1])
   assert.deepEqual(await project(1001, [[4, 0.0625]]), [[1064], 0])
 })
+
+test('successive cast arrays match by component, multiplicity and reset even when positions are reused', async () => {
+  const cast = { Player: 'local-test', Round: 0, Slot: 5, CastTime: 0.1, RoundPhase: 4 }
+  const typed = [...rpc(150, 88, 'MulticastSetPhase', { NewPhase: 4 })]
+  const update = (t, object_net_guid, size, items = []) => {
+    for (const [i, patch] of items) typed.push(...rpc(t, 10, 'AbilityCastsThisRound[' + i + ']', patch)
+      .map(r => ({ ...r, object_net_guid })))
+    typed.push(field(t, 10, 'AbilityCastsThisRound', 0, { packet_id: t, object_net_guid, handle: 2,
+      compatible_checksum: 576266545, bit_count: 16, raw_bits: Buffer.from([size * 2, 0]).toString('hex') }))
+  }
+  update(300, 31, 1, [[0, cast]])
+  update(305, 32, 1, [[0, cast]])
+  update(310, 31, 2, [[1, cast]])
+  update(315, 31, 1)
+  update(320, 31, 2, [[1, { CastTime: 0.2 }]])
+  update(325, 31, 0)
+  update(330, 31, 1, [[0, cast]])
+  update(335, 31, 1, [[1, cast]])
+  update(340, 31, 1, [[0, { CastTime: 0.22 }]])
+  const doc = await loadFiles([manifest(), table('movement', [move(10)]), table('fields', typed),
+    table('events', [{ time1: 0, group: 'roundStarted', word0: 0 }])])
+  assert.deepEqual(doc.events.map(e => e.t), [250, 250, 250, 250])
+  assert.equal(doc.provenance.diagnostics.invalidCastArrays, 1)
+  const group = (time_ms, object_net_guid, array) => ({ time_ms, actor_net_guid: 10, object_net_guid,
+    type: 'export_group_received', payload: { AbilityCastsThisRound: array } })
+  const grouped = await loadFiles([manifest(), ndjson('movement', [move(10)]), ndjson('events', [
+    { type: 'server_timeline_event', event_group: 'roundStarted', time_ms: 0, word0: 0 },
+    { type: 'rpc_received', function_name: 'MulticastSetPhase', time_ms: 150, payload: { NewPhase: 4 } },
+    group(300, 31, [{ Index: 0, ...cast }]), group(305, 32, [{ Index: 0, ...cast }]),
+    group(310, 31, [{ Index: 1, ...cast }]), group(320, 31, []), group(330, 31, [{ Index: 0, ...cast }]),
+  ])])
+  assert.deepEqual(grouped.events.map(e => e.t), [250, 250, 250, 250])
+  assert.equal(grouped.provenance.diagnostics.sparseCastArrays, 4)
+})

@@ -34,9 +34,12 @@ export class RoundObservations {
   private results = new Map<number, Row>()
   private resultFields = new Map<string, Row>()
   private subjects = new Map<string, number | undefined>()
-  private casts = new Map<string, Cast>()
+  private casts: Cast[] = []
   private arrays = new Map<string, Map<number, Row>>()
-  private pending?: { key: string, t: number, body: number }
+  private previous = new Map<string, Map<string, number>>()
+  private pending?: { key: string, t: number, body: number, packet?: unknown, last: number }
+
+  constructor(private diag: Record<string, number>) {}
 
   subject(state: number, subject: unknown) {
     if (!state || typeof subject !== 'string' || !subject || subject.length > 256) return
@@ -51,12 +54,16 @@ export class RoundObservations {
       row[member[2]] = value
       this.resultFields.set(member[1], row)
     }
-    if (!Array.isArray(value)) return
+    if (!Array.isArray(value)) {
+      if (key === 'AbilityCastsThisRound') { this.begin(t, body, component); this.commit(-1) }
+      return
+    }
     if (key === 'RoundResults') {
       for (const row of value) if (record(row) && timestamp(row.RoundNumber)) this.results.set(row.RoundNumber, row)
     }
     if (key === 'AbilityCastsThisRound') {
-      if (!value.length) return this.clear(body, component)
+      this.begin(t, body, component)
+      if (!value.length) return this.commit(0)
       for (const row of value) if (record(row)) {
         const normalized: Row = Object.create(null)
         for (const [k, v] of Object.entries(row)) normalized[k.split('_', 1)[0]] = v
@@ -66,41 +73,51 @@ export class RoundObservations {
     }
   }
 
-  patch(t: number, body: number, component: number, index: number, fields: Row) {
+  begin(t: number, body: number, component: number, packet?: unknown) {
     const key = body + '/' + component
-    if (this.pending && (this.pending.t !== t || this.pending.key !== key)) this.commit()
+    if (this.pending && (this.pending.t !== t || this.pending.key !== key || this.pending.packet !== packet)) this.commit()
+    this.pending ??= { key, t, body, packet, last: -1 }
     let entries = this.arrays.get(key)
     if (!entries) this.arrays.set(key, entries = new Map())
+    return entries
+  }
+
+  patch(t: number, body: number, component: number, index: number, fields: Row, packet?: unknown) {
+    const entries = this.begin(t, body, component, packet)
+    this.pending!.last = Math.max(this.pending!.last, index)
     const prior = entries.get(index) ?? {}
     for (const field of ['Player', 'Round', 'Slot', 'RoundPhase', 'CastTime', 'CastLocation']) {
       if (Object.hasOwn(fields, field)) prior[field] = fields[field]
     }
     entries.set(index, prior)
-    this.pending = { key, t, body }
   }
 
-  commit() {
+  commit(size?: number) {
     if (!this.pending) return
-    const { key, t: seen, body } = this.pending
+    const { key, t: seen, body, last } = this.pending
     this.pending = undefined
-    // Slots move as the replicated array grows. Preserve the number of equal casts in each complete update.
+    const entries = this.arrays.get(key)!
+    if (size === undefined) this.diag.sparseCastArrays++
+    else for (const i of entries.keys()) if (i >= size) entries.delete(i)
+    if (size !== undefined && entries.size !== size || last >= (size ?? 4096)) {
+      this.diag.invalidCastArrays++
+      entries.clear()
+    }
+    const prior = this.previous.get(key), added: Cast[] = []
     const counts = new Map<string, number>()
-    for (const payload of this.arrays.get(key)!.values()) {
+    for (const index of [...entries.keys()].sort((a, b) => b - a)) {
+      const payload = entries.get(index)!
       const state = this.subjects.get(str(payload.Player) ?? '')
       const { Slot: slot, Round: number, CastTime: clock } = payload
       if (!state || !timestamp(slot) || !timestamp(number) || !finite(clock) || clock < 0) continue
       const phase = num(payload.RoundPhase), at = vector(payload.CastLocation)
-      const identity = [body, state, number, slot, clock, at].join()
+      const identity = [state, number, slot, clock, at].join()
       const rank = counts.get(identity) ?? 0
       counts.set(identity, rank + 1)
-      const id = identity + '/' + rank
-      if (!this.casts.has(id)) this.casts.set(id, { state, body, number, slot, clock, phase, seen, at })
+      if (rank >= (prior?.get(identity) ?? 0)) added.push({ state, body, number, slot, clock, phase, seen, at })
     }
-  }
-
-  clear(body: number, component: number) {
-    this.commit()
-    this.arrays.delete(body + '/' + component)
+    this.casts.push(...added.reverse())
+    this.previous.set(key, counts)
   }
 
   build(duration: number, events: ReplayEvent[], resolve: Resolve, owner: (id: number, t: number) => number | undefined,
@@ -162,7 +179,7 @@ export class RoundObservations {
       if (number !== undefined) segments.set(number, { round, buy: phase(3) ?? native[i] })
       return round
     })
-    for (const cast of this.casts.values()) {
+    for (const cast of this.casts) {
       const epoch = segments.get(cast.number), p = resolve(undefined, cast.state)
       const t = epoch && castTime(cast, epoch.round, epoch.buy, epoch.round === rounds.at(-1), diag)
       if (p && t !== undefined && owner(cast.body, cast.seen) === p) events.push({ t, p, kind: 'ability', slot: cast.slot, at: cast.at })

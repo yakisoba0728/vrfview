@@ -180,6 +180,32 @@ class FieldOrder(NamedTuple):
     group: str | None = None
 
 
+def cast_capacity(row):
+    """The parent follows its sparse children and starts with a packed array length."""
+    raw, bits = row.get("raw_bits"), row.get("bit_count")
+    if row.get("compatible_checksum") not in (None, 576266545):
+        return -1
+    if raw is None:
+        return 0 if bits == 16 and row.get("value_i64") == 0 else None
+    if (
+        not timestamp(bits)
+        or bits < 16
+        or len(raw) != (bits + 7) // 8
+        or row.get("handle") not in (None, 2)
+        or row.get("group_path")
+        and not row["group_path"].endswith(".Comp_AbilityStatisticsReplicator_C")
+    ):
+        return -1
+    size = raw[0] >> 1
+    if raw[0] & 1:
+        if bits < 24 or raw[1] & 1 or raw[1] == 0:
+            return -1
+        size += (raw[1] >> 1) << 7
+    if size > 4096 or (not size and (bits != 16 or raw[1])):
+        return -1
+    return size
+
+
 def event_groups(export, inventory, views=()):
     """Group adjacent selected RPC parameters. A repeated parameter starts a new call."""
     key = None
@@ -264,7 +290,7 @@ def event_groups(export, inventory, views=()):
         elif name in WALL_RPCS:
             value = _wall_point(export, row, name, member, value)
         elif field == "AbilityCastsThisRound":
-            value = row.get("bit_count") == 16
+            value = cast_capacity(row)
         key = current
         ordinal = row.get("physical_row_ordinal")
         payload[member] = value

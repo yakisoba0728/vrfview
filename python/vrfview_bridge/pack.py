@@ -131,7 +131,7 @@ class Projection:
             elif name == "MulticastEndDownedTimer" and state:
                 timer_ends.add((t, state))
             elif name.startswith("AbilityCastsThisRound"):
-                casts.observe(t, actor, component, name, values)
+                casts.observe(t, actor, component, name, values, order.packet)
             elif self.shields and name in ("MulticastNotifySetLife", "CurrentRegenPool"):
                 self.shields.observe(t, actor, component, name, values, ordinal)
             elif name in WALL_RPCS:

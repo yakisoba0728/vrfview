@@ -262,6 +262,8 @@ export const messages = {
   duplicateBoundaries: ['Duplicate round starts', '중복된 라운드 시작 기록'],
   ambiguousRounds: ['Rounds with conflicting numbers', '라운드 번호가 충돌한 구간'],
   ambiguousCastClock: ['Casts with two possible times', '시점을 하나로 확정할 수 없는 스킬 사용'],
+  sparseCastArrays: ['Cast updates without array size', '목록 크기가 없는 스킬 사용 기록'],
+  invalidCastArrays: ['Inconsistent cast updates', '형식이 맞지 않는 스킬 사용 기록'],
   invalidInterval: ['Invalid effect times', '스킬 지속 시간 오류'], invalidVector: ['Invalid coordinates', '좌표 오류'],
   malformedEffects: ['Incomplete effects', '불완전한 스킬 기록'], noEffectPosition: ['Effects without locations', '위치가 없는 스킬'],
   preRoundEvent: ['Events before round start', '라운드 시작 전 이벤트'], unplacedAttempts: ['Unmatched interactions', '연결되지 않은 상호작용'],

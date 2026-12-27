@@ -91,51 +91,71 @@ class Cast(NamedTuple):
 
 
 class CastArrays:
-    """Retain sparse member writes and the highest observed multiplicity of each cast."""
+    """Match against the preceding array on this component, ranking equal casts from the end."""
 
     def __init__(self, subjects, diag):
         self.subjects, self.diag = subjects, diag
         self.arrays = defaultdict(dict)
         self.pending = None
-        self.seen = {}
+        self.previous = defaultdict(Counter)
+        self.history = []
+        self.writes = set()
 
-    def observe(self, t, actor, component, name, values):
+    def observe(self, t, actor, component, name, values, packet):
         key = actor, component
-        if self.pending and self.pending != (key, t):
+        if self.pending and self.pending != (key, t, packet):
             self.flush()
+        self.pending = key, t, packet
         if name == "AbilityCastsThisRound":
-            self.flush()
-            if values.get(""):
-                self.arrays.pop(key, None)
+            self.flush(values.get(""))
             return
-        row = self.arrays[key].setdefault(name, {})
+        index = int(name.split("[")[1][:-1])
+        self.writes.add(index)
+        row = self.arrays[key].setdefault(index, {})
         if "Player" in values:
             values["Player"] = self.subjects.get(values["Player"])
         if "CastLocation" in values:
             values["CastLocation"] = xyz(values["CastLocation"], self.diag)
         row.update(values)
-        self.pending = key, t
 
-    def flush(self):
+    def flush(self, size=None):
         if not self.pending:
             return
-        key, t = self.pending
+        key, t, _ = self.pending
         self.pending = None
+        entries = self.arrays[key]
+        if size is None:
+            self.diag["sparseCastArrays"] += 1
+        else:
+            for i in list(entries):
+                if i >= size:
+                    del entries[i]
+        if (
+            size is not None
+            and len(entries) != size
+            or max(self.writes, default=-1) >= (4096 if size is None else size)
+        ):
+            self.diag["invalidCastArrays"] += 1
+            entries.clear()
+        self.writes.clear()
         counts = Counter()
-        for row in self.arrays[key].values():
+        added = []
+        for i in sorted(entries, reverse=True):
+            row = entries[i]
             p, number, slot, clock = (row.get(k) for k in ("Player", "Round", "Slot", "CastTime"))
             if not p or not timestamp(number) or not timestamp(slot) or not finite(clock) or clock < 0:
                 continue
             at = row.get("CastLocation")
-            identity = key[0], p, number, slot, clock, tuple(at or ())
+            identity = p, number, slot, clock, tuple(at or ())
             counts[identity] += 1
-            self.seen.setdefault(
-                (*identity, counts[identity]), Cast(p, number, slot, clock, row.get("RoundPhase"), at, t)
-            )
+            if counts[identity] > self.previous[key][identity]:
+                added.append((key[0], Cast(p, number, slot, clock, row.get("RoundPhase"), at, t)))
+        self.history.extend(reversed(added))
+        self.previous[key] = counts
 
     def confirmed(self, effects, players, pawns):
         self.flush()
-        for (actor, *_), cast in self.seen.items():
+        for actor, cast in self.history:
             owner = pawns.get(actor)
             path = effects.path(actor, cast.seen)
             if (

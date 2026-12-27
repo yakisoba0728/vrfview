@@ -44,13 +44,14 @@ export class Projection {
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
     legacyDeathLayout: 0, ambiguousShotOrigin: 0, ambiguousRounds: 0, ambiguousCastClock: 0,
+    sparseCastArrays: 0, invalidCastArrays: 0,
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
     ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,
     malformedEffects: 0, noEffectPosition: 0, invalidPhaseOrder: 0, duplicateBoundaries: 0, unsegmented: 0, unplacedCast: 0, verifiedKillCredit: 0,
   }
   private actors = new ActorHistory()
-  private rounds = new RoundObservations()
+  private rounds = new RoundObservations(this.diagnostics)
   private gear = new Gear(this.actors, this.updates)
   private spike = new SpikeObservations(this.actors)
   private fields = new Fields(this.actors, this.gear, this.diagnostics, this.rpc.bind(this), this.prop.bind(this))
@@ -206,10 +207,10 @@ export class Projection {
     } else if (name === 'MulticastReceivePlayerResurrectEvent' && time(payload.ResurrectedPlayer)) {
       this.references.push({ state: payload.ResurrectedPlayer, caster: num(payload.ResurrectorPlayer), event: { t, kind: 'revive' } })
     } else if (name === 'AbilityCastsThisRound') {
-      if (payload.clear) this.rounds.clear(id, component)
-      else this.rounds.commit()
+      this.rounds.begin(t, id, component, order?.packet)
+      this.rounds.commit(num(payload.capacity))
     } else if (name.startsWith('AbilityCastsThisRound[')) {
-      this.rounds.patch(t, id, component, Number(name.split('[')[1].slice(0, -1)), payload)
+      this.rounds.patch(t, id, component, Number(name.split('[')[1].slice(0, -1)), payload, order?.packet)
     } else if (name === 'ReplayPlayContinuousEffectAtLocation') {
       if (this.fieldCompanion) return // Already represented by valorant_shot_received.
       const ref = shot(t, payload, this.tags, this.actors, this.diagnostics)
