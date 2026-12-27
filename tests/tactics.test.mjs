@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { assertSeeks, player as at } from './seeks.mjs'
 import assert from 'node:assert/strict'
 import { heatmap, Replay } from '../dist/playback.js'
 import { defuseFraction } from '../dist/spike.js'
@@ -25,7 +26,6 @@ function replay(events, extra) {
       layers: { damage: 'present', kill: 'present' }, counts: {}, diagnostics: {}, notes: [] }, ...extra,
   }))
 }
-const at = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 const tags = (m, e, i = 0) => m.analysis[i].kills.get(e) ?? {}
 
 test('overlapping utility and combat intervals preserve source order on mixed seeks', () => {
@@ -92,8 +92,7 @@ test('kill totals and heat use distinct credits while raw death markers stay nav
   assert.equal(m.lives.credited.size, 2)
   assert.equal(count('kills'), 2)
   assert.equal(count('deaths'), 5)
-  assert.equal(at(m, 1500).kills, 2)
-  assert.equal(at(m, 1500).roundKills, 2)
+  assertSeeks(m, [[1500, 1, { kills: 2, roundKills: 2 }]])
 })
 
 test('estimated combat never ends or resets a life and does not consume a measured death', () => {
@@ -102,9 +101,7 @@ test('estimated combat never ends or resets a life and does not consume a measur
   assert.deepEqual([400, 500, 401, 400].map(t => at(m, t, 6).deadAt), [undefined, 401, 401, undefined])
   assert.equal(m.frame(400).flashes[0].kind, 'shot')
   assert.equal(m.frame(400).feed.length, 0)
-  assert.equal(at(m, 500, 6).weapon, 'Vandal')
-  assert.equal(at(m, 500).kills, 1)
-  assert.equal(at(m, 500).roundKills, 1)
+  assertSeeks(m, [[500, 6, { weapon: 'Vandal' }], [500, 1, { kills: 1, roundKills: 1 }]])
 })
 
 test('a tied return affects only its victim and determines next-round equipment resets', () => {
@@ -112,13 +109,10 @@ test('a tied return affects only its victim and determines next-round equipment 
   const m = replay([kill(300, 1, 6), kill(500, 1, 6), revive(500, 7), kill(500, 2, 7), revive(500, 6)], {
     states, rounds: contiguous,
   })
-  assert.equal(at(m, 15000, 6).weapon, undefined)
-  assert.equal(at(m, 15000, 7).weapon, 'Ghost')
-  assert.equal(at(m, 500, 7).deadAt, undefined)
-  assert.equal(at(m, 500, 6).deadAt, 500)
-  assert.equal(at(m, 499, 6).deadAt, 300)
-  assert.equal(at(m, 500).roundKills, 2)
-  assert.equal(at(m, 500, 2).roundKills, 1)
+  assertSeeks(m, [
+    [15000, 6, { weapon: undefined }], [15000, 7, { weapon: 'Ghost' }], [500, 7, { deadAt: undefined }],
+    [500, 6, { deadAt: 500 }], [499, 6, { deadAt: 300 }], [500, 1, { roundKills: 2 }], [500, 2, { roundKills: 1 }],
+  ])
 })
 
 test('temporary life changes keep only health readings from the current life', () => {
@@ -130,22 +124,19 @@ test('temporary life changes keep only health readings from the current life', (
     { t: 1200, p: 1, hp: 100, overheal: 0 },
     { t: 1200, p: 1, temporary: 'instant' },
   ] })
-  assert.equal(at(m, 900).hp, undefined)
-  assert.equal(at(m, 500).overheal, undefined)
-  assert.equal(at(m, 1200).hp, 100)
-  assert.equal(at(m, 1200).overheal, 0)
-  assert.equal(at(m, 200).hp, 82)
+  assertSeeks(m, [
+    [900, 1, { hp: undefined }], [500, 1, { overheal: undefined }], [1200, 1, { hp: 100, overheal: 0 }],
+    [200, 1, { hp: 82 }],
+  ])
 })
 
 test('a self-attributed Spike explosion ends the life without increasing scoreboard deaths', () => {
   const m = replay([kill(10200, 1, 1, { weapon: 'Spike' }), kill(10200, 2, 2, { weapon: 'Raze' }),
     kill(16300, 6, 1, { weapon: 'Vandal' })])
-  assert.equal(at(m, 10200).deadAt, 10200)
-  assert.equal(at(m, 10200).deaths, 0)
-  assert.equal(at(m, 10200, 2).deaths, 1)
-  assert.equal(at(m, 16300).deaths, 1)
-  assert.equal(at(m, 10200).kills, 0)
-  assert.equal(at(m, 10200).deaths, 0)
+  assertSeeks(m, [
+    [10200, 1, { deadAt: 10200, deaths: 0 }], [10200, 2, { deaths: 1 }], [16300, 1, { deaths: 1 }],
+    [10200, 1, { kills: 0, deaths: 0 }],
+  ])
 })
 
 test('first blood and trades require attributed opponents in the same live round, strictly within (0, 5s]', () => {
@@ -174,17 +165,15 @@ test('multi-kills and ACE count different targets and respect revives and resets
   const events = [6, 7, 8, 9, 10].map((id, i) => kill(400 + i * 500, 1, id))
   const match = replay(events)
   assert.deepEqual(events.map(e => tags(match, e).multi), [undefined, 2, 3, 4, 'ace'])
-  assert.equal(at(match, 2400).roundKills, 5)
-  assert.equal(at(match, 899).roundKills, 1)
-  assert.equal(at(match, 15000).roundKills, 0)
+  assertSeeks(match, [[2400, 1, { roundKills: 5 }], [899, 1, { roundKills: 1 }], [15000, 1, { roundKills: 0 }]])
   const repeated = [events[0], revive(410, 6), kill(430, 1, 6), ...events.slice(1)]
   const extra = replay(repeated)
   assert.equal(tags(extra, repeated.at(-2)).multi, 5)
   assert.equal(tags(extra, repeated.at(-1)).multi, 'ace')
-  assert.equal(at(extra, 429, 6).death, undefined)
-  assert.equal(at(extra, 430, 6).death, repeated[2])
-  assert.equal(at(extra, 400, 6).death, repeated[0])
-  assert.equal(at(extra, 15000, 6).death, undefined)
+  assertSeeks(extra, [
+    [429, 6, { death: undefined }], [430, 6, { death: repeated[2] }], [400, 6, { death: repeated[0] }],
+    [15000, 6, { death: undefined }],
+  ])
 })
 
 test('clutches start on real last-survivor transitions, group simultaneous deaths and use the recorded result', () => {
@@ -193,13 +182,12 @@ test('clutches start on real last-survivor transitions, group simultaneous death
   const match = replay(events)
   assert.deepEqual(match.analysis[0].clutches.map(c => [c.p, c.t, c.against, c.won]),
     [[1, 3000, 4, true], [10, 4600, 1, false]])
-  assert.equal(at(match, 2999).clutch, undefined)
-  assert.equal(at(match, 3000).clutch, 4)
-  assert.equal(at(match, 4500).clutch, 4)
-  assert.equal(at(match, 15000).clutch, undefined)
+  assertSeeks(match, [
+    [2999, 1, { clutch: undefined }], [3000, 1, { clutch: 4 }], [4500, 1, { clutch: 4 }],
+    [15000, 1, { clutch: undefined }],
+  ])
   const reset = replay([...events, revive(5000, 2), kill(5800, 10, 2)])
-  assert.equal(at(reset, 5000).clutch, undefined)
-  assert.equal(at(reset, 5800).clutch, 1)
+  assertSeeks(reset, [[5000, 1, { clutch: undefined }], [5800, 1, { clutch: 1 }]])
   assert.equal(reset.analysis[0].clutches[0].won, undefined)
   const none = replay(events, { rounds: [{ ...rounds[0], winner: undefined }] })
   assert.ok(none.analysis[0].clutches.every(c => c.won === undefined))
@@ -224,10 +212,10 @@ test('engagement distances use fresh 3D centimetre positions and only unique sam
   const match = replay([damage(1000, 1, 6, 44, false), death, hit, damage(1500, 1, 2, 17, false)])
   assert.equal(match.engagement(death).meters, 65)
   assert.equal(match.engagement(death).damage, 126.5)
-  assert.equal(at(match, 1000).roundDamage, 44)
-  assert.equal(at(match, 1400).roundDamage, 44)
-  assert.equal(at(match, 2400).roundDamage, 170.5)
-  assert.equal(at(match, 15000).roundDamage, 0)
+  assertSeeks(match, [
+    [1000, 1, { roundDamage: 44 }], [1400, 1, { roundDamage: 44 }], [2400, 1, { roundDamage: 170.5 }],
+    [15000, 1, { roundDamage: 0 }],
+  ])
   for (const list of [[death, hit, { ...hit }], [death, damage(1414, 3, 6, 10)], [death, damage(1501, 1, 6, 111)],
     [death, { ...hit, lethal: false }], [death, { ...hit, weapon: 'Operator' }]]) {
     assert.equal(replay(list).engagement(death).damage, undefined)
@@ -267,10 +255,7 @@ test('backwards seeking restores sparse state and bounds Spike, utility, ultimat
   assert.equal(at(match, 15010).ultimateActive, false)
   assert.equal(match.frame(15010).spike, undefined)
   assert.equal(match.frame(15010).effects.length, 0)
-  assert.equal(at(match, 1100).weapon, 'Ghost')
-  assert.equal(at(match, 900).deadAt, 800)
-  assert.equal(at(match, 900).armor, null)
-  assert.equal(at(match, 900).weapon, null)
+  assertSeeks(match, [[1100, 1, { weapon: 'Ghost' }], [900, 1, { deadAt: 800, armor: null, weapon: null }]])
   const restored = at(match, 700)
   assert.equal(restored.hp, 63)
   assert.equal(restored.armorType, 'Light')
@@ -303,9 +288,7 @@ test('life resets expire old HP and equipment before new writes and bound motion
   const returned = at(match, 15000, 2)
   for (const value of ['deadAt', 'armorType', 'armor', 'hp', 'weapon']) assert.equal(returned[value], undefined)
   assert.equal(returned.credits, 700)
-  assert.equal(at(match, 15000, 3).armor, 23)
-  assert.equal(at(match, 15000, 3).hp, undefined)
-  assert.equal(at(match, 199).overheal, 22)
+  assertSeeks(match, [[15000, 3, { armor: 23, hp: undefined }], [199, 1, { overheal: 22 }]])
 })
 
 test('a live Plasma reserve expires on revive before new same-tick measurements', () => {
@@ -360,10 +343,10 @@ test('repeated switches only reset gear and economy with independent simultaneou
 test('a confirmed ability selection replaces the previous gun and expires on a clear', () => {
   const states = [{ t: 100, p: 1, weapon: 'Vandal' }, { t: 200, p: 1, equippedSlot: 4 }, { t: 300, p: 1, weapon: null }]
   const match = replay([], { states })
-  assert.equal(at(match, 300).equippedSlot, undefined)
-  assert.equal(at(match, 200).equippedSlot, 4)
-  assert.equal(at(match, 200).weapon, undefined)
-  assert.equal(at(match, 199).weapon, 'Vandal')
+  assertSeeks(match, [
+    [300, 1, { equippedSlot: undefined }], [200, 1, { equippedSlot: 4, weapon: undefined }],
+    [199, 1, { weapon: 'Vandal' }],
+  ])
   assert.throws(() => replay([], { states: [{ p: 1, t: 0, equippedSlot: 7 }] }), /equipped ability/)
 })
 
@@ -381,8 +364,7 @@ test('contacts distinguish loss from raw damage and a verified gap suppresses in
   assert.equal(match.engagement(loss).damage, 160)
   assert.equal(tags(match, loss).first, true)
   assert.equal(tags(match, trade).trade, undefined)
-  assert.equal(at(match, 2200, 9).clutch, 3)
-  assert.equal(at(match, 2500, 9).clutch, undefined)
+  assertSeeks(match, [[2200, 9, { clutch: 3 }], [2500, 9, { clutch: undefined }]])
   const reply = { ...trade, tradeMs: 710, assists: [{ p: 8, kind: 'Blind' }] }
   const tied = replay([loss, contact, reply], { rounds: [{ ...rounds[0], tactics: {} }] })
   assert.equal(tags(tied, reply).trade, 710)
@@ -403,8 +385,7 @@ test('post-round damage remains in the round inspector but cannot create a live 
   const first = kill(10950, 1, 6), post = kill(11050, 7, 1)
   const match = replay([first, damage(11010, 1, 6, 23), post])
   assert.equal(match.engagement(first).damage, 23)
-  assert.equal(at(match, 11020).roundDamage, 23)
-  assert.equal(at(match, 11100, 7).roundKills, 1)
+  assertSeeks(match, [[11020, 1, { roundDamage: 23 }], [11100, 7, { roundKills: 1 }]])
   assert.equal(tags(match, post).trade, undefined)
   assert.equal(match.analysis[0].clutches.length, 0)
 })
@@ -415,9 +396,7 @@ test('one lethal hit cannot belong to two deaths, and neither self nor friendly 
     kill(950, 7, 8), kill(960, 7, 8), kill(1200, 7)])
   assert.equal(match.engagement(first).damage, undefined)
   assert.equal(match.engagement(next).damage, undefined)
-  assert.equal(at(match, 1300, 1).kills, 2)
-  assert.equal(at(match, 1300, 7).kills, 0)
-  assert.equal(at(match, 1300, 8).deaths, 1)
+  assertSeeks(match, [[1300, 1, { kills: 2 }], [1300, 7, { kills: 0 }], [1300, 8, { deaths: 1 }]])
 })
 
 test('sampling never tweens across round boundaries and the clock counts the last recorded outcome', () => {
@@ -449,8 +428,7 @@ test('death markers fall back to recorded event coordinates, and only for that l
   const match = replay([event, revive(10000, 6)], { tracks: tracks.filter(t => t.p !== 6) })
   assert.equal(at(match, 9899, 6).pose, undefined)
   assert.deepEqual(at(match, 9900, 6).deathPosition, event.at)
-  assert.equal(at(match, 9910, 6).pose, undefined)
-  assert.equal(at(match, 10000, 6).deathPosition, undefined)
+  assertSeeks(match, [[9910, 6, { pose: undefined }], [10000, 6, { deathPosition: undefined }]])
 })
 
 test('magazine and reload observations stop at replacement, even for the same model', () => {
@@ -463,11 +441,10 @@ test('magazine and reload observations stop at replacement, even for the same mo
     { t: 950, p: 1, equippedSlot: 5 },
   ]
   const match = replay([], { states })
-  assert.equal(at(match, 845).magazineAmmo, undefined)
-  assert.equal(at(match, 610).reserveAmmo, 10)
-  assert.equal(at(match, 255).magazineAmmo, 0)
-  assert.equal(at(match, 300).reloading, true)
-  assert.equal(at(match, 955).magazineAmmo, undefined)
+  assertSeeks(match, [
+    [845, 1, { magazineAmmo: undefined }], [610, 1, { reserveAmmo: 10 }], [255, 1, { magazineAmmo: 0 }],
+    [300, 1, { reloading: true }], [955, 1, { magazineAmmo: undefined }],
+  ])
   for (const patch of [{ magazineAmmo: -1 }, { reserveAmmo: 0.5 }, { reloading: 1 }]) {
     assert.throws(() => replay([], { states: [{ t: 100, p: 1, ...patch }] }))
   }
@@ -644,8 +621,7 @@ test('unknown victims and returns suspend exact alive counts only until the next
     const match = replay([kill(1200, 1, 6), marker])
     assert.deepEqual([1599, 1600, 5000, 15000, 1600, 1200].map(t => match.frame(t).aliveKnown),
       [true, false, false, true, false, true])
-    assert.equal(at(match, 5000, 6).deadAt, 1200)
-    assert.equal(at(match, 5000, 1).kills, 1)
+    assertSeeks(match, [[5000, 6, { deadAt: 1200 }], [5000, 1, { kills: 1 }]])
   }
   const { provenance } = replay([]).data
   for (const layers of [{}, { kill: 'unavailable' }, { kill: 'present', players: 'partial' }]) {

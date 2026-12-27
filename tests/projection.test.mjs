@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { assertSeeks, player } from './seeks.mjs'
 import { readFileSync } from 'node:fs'
 import { loadFiles } from '../dist/importers.js'
 import { Replay } from '../dist/playback.js'
@@ -10,7 +11,6 @@ import {
 const screenPath = '/Characters/Pandemic/GameObject_Pandemic_E_SmokeScreenManager'
 const screenPoint = (t, value, extra = {}) => field(t, 30, 'MulticastAddSmokeScreenPoint.Translation', value,
   { packet_id: t, group_path: screenPath + '_ClassNetCache', compatible_checksum: 2794273677, bit_count: 192, ...extra })
-const player = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 
 test('physical gaps, channels, groups and repeated members separate sparse damage calls', async () => {
   const fn = 'MulticastNotifyDamage_Point', rows = []
@@ -729,6 +729,9 @@ const bind = (t, body, slot, handle = 13, compatible_checksum = 1867528214) =>
 const put = (t, body, slot, item, compatible_checksum = 914122246) => field(t, body, 'Contents', item,
   { handle: 0, group_path: '/Script/ShooterGame.ItemSlot', object_net_guid: slot, compatible_checksum })
 
+const emptyShield = { armorType: null, armor: null, regenPool: undefined }
+const plasma = (armor, regenPool) => ({ armorType: 'Plasma', armor, regenPool })
+
 test('packed, JSONL and paired Valplay preserve unknown shield life, measured zeros and coverage', async () => {
   const path = '/Equippables/Armor/PlasmaArmorItem'
   const rows = [field(0, 10, 'PlayerState', 1), bind(1, 10, 130), put(2, 10, 130, 30),
@@ -748,14 +751,10 @@ test('packed, JSONL and paired Valplay preserve unknown shield life, measured ze
     const { counts, layers } = data.provenance
     assert.deepEqual([counts.armor, counts.regenPool, counts.ultReady, layers.ultReady], [1, 1, 0, 'unavailable'])
     assert.deepEqual(new Set(Object.keys(layers)), new Set(Object.keys(counts)))
-    const game = new Replay(data)
-    const shield = (t, m = game) => {
-      const p = player(m, t)
-      return [p.armorType, p.armor, p.regenPool]
-    }
-    assert.deepEqual([5, 2, 4, 3, 4, 2].map(t => shield(t)), [[null, null, undefined], ['Plasma', null, undefined],
-      ['Plasma', 0, 0], ['Plasma', 0, undefined], ['Plasma', 0, 0], ['Plasma', null, undefined]])
-    assert.deepEqual(shield(4), shield(4, new Replay(data)))
+    assertSeeks(new Replay(data), [
+      [5, 1, emptyShield], [2, 1, plasma(null)], [4, 1, plasma(0, 0)], [3, 1, plasma(0)],
+      [4, 1, plasma(0, 0)], [2, 1, plasma(null)],
+    ], data.provenance.source)
   }
 })
 
@@ -768,19 +767,10 @@ test('shield ownership is reciprocal through repeat, reassignment, transfer and 
     bind(6, 10, 131), field(7, 30, 'CurrentRegenPool', 28), ...life(8, 13), put(8, 10, 131, 30),
     put(9, 20, 230, 30), ...life(10, 17), put(11, 10, 131, 30), ...life(12, 0)])
   const m = new Replay(await loadFiles([fields, actors, registry, table('movement', [move(10), move(20)]), manifest()]))
-  const shield = (t, id = 1) => {
-    const p = player(m, t, id)
-    return [p.armorType, p.armor, p.regenPool]
-  }
-  const none = [null, null, undefined]
-  assert.deepEqual(shield(12), ['Plasma', 0, 28])
-  assert.deepEqual(shield(10), none)
-  assert.deepEqual(shield(10, 2), ['Plasma', 17, 28])
-  assert.deepEqual(shield(11, 2), none)
-  assert.deepEqual(shield(8), ['Plasma', 13, 28])
-  assert.deepEqual(shield(7), none)
-  assert.deepEqual(shield(5), ['Plasma', 22, 34])
-  assert.deepEqual(shield(9, 2), ['Plasma', null, 28])
+  assertSeeks(m, [
+    [12, 1, plasma(0, 28)], [10, 1, emptyShield], [10, 2, plasma(17, 28)], [11, 2, emptyShield],
+    [8, 1, plasma(13, 28)], [7, 1, emptyShield], [5, 1, plasma(22, 34)], [9, 2, plasma(null, 28)],
+  ])
 })
 
 test('a clear, rejected binding or empty contents blocks a former shield section', async () => {
