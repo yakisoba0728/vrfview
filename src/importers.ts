@@ -61,6 +61,35 @@ async function readLines(file: File, receive: (row: Row, index: number) => void,
 
 const order = ['net_guids', 'actors', 'events', 'fields', 'movement']
 
+// A grouped valplay property keeps just the last value for each name. Match those
+// handoffs to typed rows before accepting a companion table with all the writes.
+class FieldCompanion {
+  private remaining = new Set<string>()
+  private matched = false
+
+  replaces(row: Row) {
+    if (row.type === 'rpc_received') return true
+    if (row.type !== 'export_group_received') return false
+    if (record(row.payload)) for (const key of ['PlayerState', 'NewCurrentEquippable']) {
+      const value = row.payload[key]
+      if (timestamp(value) && value) this.remaining.add([row.time_ms, row.actor_net_guid, key, value].join('/'))
+    }
+    return true
+  }
+
+  field(row: Row) {
+    const key = row.field_name
+    if (key !== 'PlayerState' && key !== 'NewCurrentEquippable') return
+    if (this.remaining.delete([row.time_ms, row.actor_net_guid, key, row.value_i64].join('/'))) this.matched = true
+  }
+
+  verify(manifest: Row, count: number) {
+    if (!record(manifest.adapter) || manifest.adapter.field_rows_read !== count || !this.matched || this.remaining.size) {
+      throw new ViewerError('fieldCompanionError')
+    }
+  }
+}
+
 function header(row: Row) {
   const table = str(row.table)?.replace(/\.parquet$/, '')
   if (row.format !== 'vrfkit.parquet-jsonl' || row.type !== 'schema' || row.version !== 1 ||
@@ -88,12 +117,14 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
     } else {
       if (!name(file).endsWith('.jsonl')) throw new ViewerError('filesError')
       await readLines(file, row => { table = header(row) }, progress, 1)
-      if (valplay && table !== 'net_guids') throw new ViewerError('filesError')
+      if (valplay && table !== 'net_guids' && table !== 'fields') throw new ViewerError('filesError')
     }
     if (tables.has(table)) throw new ViewerError('filesError')
     tables.set(table, file)
   }
-  const projection = new Projection(metadata, valplay ? 'valplay' : 'jsonl')
+  const companion = valplay && tables.has('fields') ? new FieldCompanion() : undefined
+  if (companion && (!tables.has('net_guids') || !tables.has('events'))) throw new ViewerError('fieldCompanionError')
+  const projection = new Projection(metadata, valplay ? 'valplay' : 'jsonl', !!companion)
   let total = 0
   for (const table of order) {
     const file = tables.get(table)
@@ -101,17 +132,22 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
     const jsonl = name(file).endsWith('.jsonl')
     let expected: unknown
     const count = await readLines(file, (r, i) => {
-      if (!jsonl) return projection.receive(r, table)
+      if (!jsonl) {
+        if (table !== 'events' || !companion?.replaces(r)) projection.receive(r, table)
+        return
+      }
       if (!i) {
         if (header(r) !== table) throw new ViewerError('schemaError')
         expected = r.rows
         return
       }
       if (r.type !== 'row' || !record(r.values)) throw new ViewerError('rowError')
+      if (companion && table === 'fields') companion.field(r.values)
       projection.receive(r.values, table)
     }, n => progress(total + n - Number(jsonl)))
     const observations = count - Number(jsonl)
     if (expected !== undefined && expected !== observations) throw new ViewerError('countError')
+    if (table === 'fields') companion?.verify(metadata, observations)
     if (valplay && table === 'net_guids' &&
         (!record(metadata.adapter) || metadata.adapter.net_guid_rows_read !== observations)) throw new ViewerError('registryError')
     projection.tables[table] = observations

@@ -155,6 +155,37 @@ test('valplay tracks shifting cast entries, equal casts, a controlled form and a
   await assert.rejects(loadFiles([events, movement, movement]), error => error.notice.key === 'filesError')
 })
 
+test('matching typed fields restore grouped life writes without duplicating valplay events', async () => {
+  const registry = table('net_guids', [{ net_guid: 101, path: 'HealthDamageSection', outer_net_guid: 20 }])
+  const events = ndjson('events', [
+    { type: 'server_timeline_event', event_group: 'roundStarted', word0: 0, time_ms: 0 },
+    { type: 'export_group_received', actor_net_guid: 10, time_ms: 10, payload: { PlayerState: 1 } },
+    { type: 'rpc_received', time_ms: 100, actor_net_guid: 20, function_name: 'MulticastNotifyDamage_Base',
+      payload: { DamageDealt: 28, DamagerPlayerState: 1 } },
+    { type: 'valorant_shot_received', time_ms: 95, shot: { firing_player_state: 1, ammo_remaining: 22 } },
+  ])
+  const rows = [
+    field(10, 10, 'PlayerState', 1),
+    field(10, 1, 'Subject', 'local-actor', { compatible_checksum: 739601100 }),
+    ...rpc(30, 60, 'MulticastSetPhase', { NewPhase: 4 }),
+    ...rpc(80, 10, 'AbilityCastsThisRound[0]', { Player: 'local-actor', Round: 0, Slot: 5, CastTime: 0.05, RoundPhase: 4 }),
+    ...rpc(100, 20, 'MulticastNotifyDamage_Base', { DamageDealt: 28, DamagerPlayerState: 1,
+      'LifeChangeEvents[0].ChangedComponent': 101, 'LifeChangeEvents[0].LifeResult': 72 }),
+  ]
+  const source = (count = rows.length) => manifest({ adapter: { net_guid_rows_read: 1, field_rows_read: count },
+    players: [{ actor_net_guid: 1, character_net_guid: 10 }, { actor_net_guid: 2, character_net_guid: 20 }] })
+  const movement = ndjson('movement', [move(10), move(20), move(20, 150)])
+  const fields = table('fields', rows, true)
+  const doc = await loadFiles([movement, fields, events, registry, source()])
+  assert.deepEqual(doc.events.map(e => e.kind), ['ability', 'shot', 'damage'])
+  assert.equal(JSON.stringify(doc).includes('local-actor'), false)
+  assert.equal(player(new Replay(doc), 100, 2).hp, 72)
+  const mismatch = table('fields', [field(10, 10, 'PlayerState', 2), ...rows.slice(1)])
+  for (const group of [[source(), fields], [source(9), fields, registry], [source(), mismatch, registry]]) {
+    await assert.rejects(loadFiles([movement, events, ...group]), e => e.notice.key === 'fieldCompanionError')
+  }
+})
+
 test('valplay accepts a matching registry and verifies ammo layouts and explicit weapon evidence', async () => {
   const spawn = (actor_net_guid, replication_class_path) =>
     ({ type: 'actor_spawned', time_ms: 0, actor_net_guid, replication_class_path })

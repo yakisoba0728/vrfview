@@ -56,7 +56,7 @@ export class Projection {
   readonly tables: Record<string, number> = {}
   readonly notes = ['Partial projection. Use the Python packer for complete supported layers.']
 
-  constructor(private manifest: Row, private mode: 'valplay' | 'jsonl') {
+  constructor(private manifest: Row, private mode: 'valplay' | 'jsonl', private fieldCompanion = false) {
     this.tags = firingTags(manifest)
     this.ammoLayouts = ammoLayouts(manifest)
     if (Array.isArray(manifest.players)) for (const player of manifest.players) {
@@ -161,6 +161,7 @@ export class Projection {
     } else if (name.startsWith('AbilityCastsThisRound[')) {
       this.rounds.patch(t, id, component, Number(name.split('[')[1].slice(0, -1)), payload)
     } else if (name === 'ReplayPlayContinuousEffectAtLocation') {
+      if (this.fieldCompanion) return // Already represented by valorant_shot_received.
       const ref = shot(t, payload, this.tags, this.actors, this.diagnostics)
       if (ref) this.references.push(ref)
     } else if (name.startsWith('MulticastNotifyDamage_')) {
