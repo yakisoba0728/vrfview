@@ -6,6 +6,7 @@ import {
   phaseName, phases, playerLabel, results, roundResult, setLanguage, t, ViewerError,
 } from '../dist/i18n.js'
 import { defaultLayers } from '../dist/board.js'
+import { details } from '../dist/details.js'
 import { Camera, imageBounds } from '../dist/geometry.js'
 import { glyphs } from '../dist/glyphs.js'
 import { Labels } from '../dist/labels.js'
@@ -72,6 +73,23 @@ test('messages sent by workers and generated replay labels are localized at rend
   assert.equal(roundResult({ result: 'defuse' }), 'Defuse')
   assert.equal(playerLabel('Player 3', true), 'Player 3')
   assert.equal(escapeHTML('x <i> & "a"'), 'x &lt;i&gt; &amp; &quot;a&quot;')
+})
+
+test('replay details translate extractor labels, outcomes and diagnostic counters before raw metadata', () => {
+  const source = { source: 'vrfkit', layers: { mapCursor: 'partial' }, counts: { mapCursor: 300 },
+    diagnostics: { offMapCursor: 12, duplicateTimes: 3 }, extractors: {
+      map_targeting: { status: 'ok', rows: 42 }, armor: { status: 'requires checkpoints' },
+      damage_events: { status: 'rejected' }, spike_interactions: { status: 'invalid' },
+      blinds: { status: 'missing' }, lives: { status: 'unsupported' }, constructor: { status: 'unknown' },
+    } }
+  for (const lang of ['ko', 'en']) {
+    setLanguage(lang)
+    const html = details(source).split('<pre>')[0]
+    for (const key of ['reportTitle', 'reportTargeting', 'reportCheckpoints', 'reportRejected', 'reportInvalid',
+      'reportVersion', 'reportMissing', 'offMapCursor', 'duplicateTimes', 'mapCursor']) assert.ok(html.includes(t(key)))
+    assert.ok(html.includes(t('reportReady') + ' · 42'))
+    assert.doesNotMatch(html, /map_targeting|requires checkpoints|spike_interactions|constructor|offMapCursor/)
+  }
 })
 
 test('display defaults emphasize players, abilities and callouts before enabling overlays', () => {

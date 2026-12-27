@@ -413,6 +413,20 @@ dialog p { font-size: 13px; }
 .intro { padding: 17px 22px; color: var(--text); font-size: 15px; }
 .guide-content { display: grid; grid-template-columns: 1.3fr 1fr; padding: 4px 22px 18px; gap: 24px; }
 .guide-content h3 { margin: 2px 0 12px; }
+#agent-guide { margin: 0 22px 14px; border-bottom: 1px solid var(--line); }
+#agent-guide summary, #guide-agent { min-height: 44px; }
+.guide-agent { display: flex; flex-wrap: wrap; gap: 10px 15px; align-items: center; margin-bottom: 10px; }
+.guide-agent p { flex: 1 1 170px; }
+#agent-profile { display: grid; gap: 6px; overflow-wrap: anywhere; }
+#agent-profile > div {
+  display: grid; grid-template-columns: 42px 1fr; align-items: center; gap: 10px;
+  padding: 10px; border-radius: 7px; background: var(--card); font-size: 13px;
+}
+#agent-profile > div > div:first-child { display: grid; place-items: center; }
+#agent-profile .portrait-image { width: 40px; height: 40px; }
+#agent-profile .skill-image { width: 29px; height: 29px; }
+#agent-profile b { display: inline-flex; gap: 5px; align-items: center; margin-inline-start: 8px; color: var(--mint); }
+#agent-profile p { margin-top: 4px; }
 #legend { display: flex; flex-direction: column; gap: 11px; }
 #legend > div { display: grid; grid-template-columns: 48px 1fr; gap: 9px; align-items: center; }
 .sample { display: grid; place-items: center; margin: auto; position: relative; }

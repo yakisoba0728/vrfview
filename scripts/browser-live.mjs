@@ -251,6 +251,26 @@ async function verify({ name, replay }, lang, base, client) {
   assert.ok(await js('document.querySelector("dialog").open && document.querySelectorAll("#legend p").length>=6'))
   await inspect()
   await capture('-guide')
+  await click('#agent-guide summary')
+  const profiles = await js('Array.from(document.getElementById("guide-agent").options, o=>o.value)')
+  assert.ok(profiles.length >= new Set(replay.data.players.map(p => p.agent)).size)
+  for (const [index, key] of profiles.entries()) {
+    await select('#guide-agent', key)
+    const ok = await js(`(() => {
+      const box = document.getElementById("agent-profile")
+      return box.children.length >= 5 && box.querySelectorAll(".skill-image").length >= 4 &&
+        !!box.querySelector(".role-image") && !!box.querySelector(".portrait-image") &&
+        box.scrollWidth <= box.clientWidth + 1 && !/<[^>]*>/.test(box.innerText) &&
+        ![...document.images].some(img => /<[^>]*>/.test(img.title))
+    })()`)
+    assert.ok(ok, 'Agent guide must fit and use plain text and localized artwork')
+    await inspect()
+    if (!index) await capture('-agent')
+  }
+  await resize(360, 690)
+  assert.ok(await js('document.querySelector("#shortcuts").scrollWidth<=document.querySelector("#shortcuts").clientWidth+1'))
+  await resize(1500, 920)
+  await click('#agent-guide summary')
   await click('#dismiss')
   await click('#draw')
   assert.ok(await js('!document.getElementById("tools").hidden && [...document.querySelectorAll("#tools button")].every(b=>b.title&&b.textContent.trim())'))
@@ -312,6 +332,12 @@ async function verify({ name, replay }, lang, base, client) {
   await click('[data-panel="map"]')
   await click('#data-panel summary')
   assert.ok(await js('document.querySelector("#data-panel[open] #provenance")?.textContent.trim()'))
+  const reports = Object.keys(replay.data.provenance.extractors ?? {})
+  if (reports.length) {
+    await click('#extractor-status summary')
+    assert.equal(await js('document.querySelectorAll("#extractor-status .metric").length'), reports.length)
+    assert.ok(await js('document.querySelector("#extractor-status").innerText.includes(' + JSON.stringify(format(lang, 'reportTitle')) + ')'))
+  }
   await layout()
   await click('#close')
   await click('[data-round="1"]')
@@ -396,7 +422,7 @@ async function verify({ name, replay }, lang, base, client) {
   const after = await inspect()
   assert.ok(after.projected > 0 && after.roster.portrait === 10)
   assert.deepEqual(errors, [])
-  return { name, lang, cold, economy, interaction, ghost: true, orientation: true, catalogs: catalogs.size, pngs, mapWidth: team.map, callouts: team.labels, projected: team.projected,
+  return { name, lang, cold, economy, interaction, agentProfiles: profiles.length, ghost: true, orientation: true, catalogs: catalogs.size, pngs, mapWidth: team.map, callouts: team.labels, projected: team.projected,
     portraitsOnBoard: team.canvas.portrait, roster: team.roster, feedWeapons: highlight.feed.weapon,
     distinctCardArt: seen, effects: drawn, checkedImages: checked, broken: 0, errors: 0, checks: 'ok' }
 }

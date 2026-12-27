@@ -48,6 +48,7 @@ export class Roster {
     const key = player.agent ?? ''
     const role = art.roles.get(key) ?? (player.role && labelFor('roles', player.role, language))
     const agent = key ? art.agent(key) : '—'
+    const profile = art.profiles.get(key)
     const portrait = image(art.cardPortrait(key, selected), 'portrait', agent)
     const accent = art.accents.get(key)
     const hotkey = this.hotkeys.indexOf(id)
@@ -77,11 +78,11 @@ export class Roster {
     card.node.title = hint
     card.node.style.setProperty('--agent', accent ?? 'var(--team)')
     card.node.classList.toggle('last-alive', !!player.clutch)
-    const html = `<span class="badge">${portrait || esc((key ? agent : label).slice(0, 2))}
+    const html = `<span class="badge" title="${esc(join(agent, profile?.description))}">${portrait || esc((key ? agent : label).slice(0, 2))}
         ${player.carrier ? '<span class="carrying" title="' + t('carried') + '">' + (info.spike() || 'S') + '</span>' : ''}
         ${hotkey >= 0 && hotkey < 10 ? '<b>' + (hotkey + 1) % 10 + '</b>' : ''}</span>
       <span class="player-top"><strong>${esc(label)}</strong>
-        <span class="agent">${image(art.roleIcons.get(key), 'role', role ?? '')}${esc(agent)}</span>
+        <span class="agent">${image(art.roleIcons.get(key), 'role', role ?? '', join(role, profile?.role?.description))}${esc(agent)}</span>
       </span>
       <span class="ult${status ? ' charged' : ''}${status && player.ultimateActive ? ' running' : ''}" aria-label="${esc(ultHint)}" title="${esc(ultHint)}">
         ${image(ultimate?.image, 'ult', ultimate?.name ?? '', ultHint) || 'X'}<b>${ult ?? '–'}</b></span>
@@ -94,7 +95,7 @@ export class Roster {
         <span class="hp${(hp ?? 100) < 40 ? ' low' : ''}" title="${t('hp')}"><i style="width:${dead ? 0 : clamp(hp ?? 0, 0, 100)}%"></i></span>
         <b title="${esc(hpHint)}">${dead ? t('eliminated') : hp === undefined ? '–' : Math.ceil(hp)}${extraHealth(player) ? '<em>+' + Math.ceil(player.overheal!) + '</em>' : ''}</b>
         <span class="armor" title="${esc(shieldHint)}">
-          ${(armorType && image(art.gear.get(armorType), 'gear', shield)) || esc(shield)}
+          ${(armorType && image(art.gear.get(armorType), 'gear', shield, shieldHint)) || esc(shield)}
           ${dead || armor == null ? '–' : Math.ceil(armor)}
         </span>
         ${player.clutch ? '<b class="clutch" title="' + t('clutch', player.clutch) + '">1v' + player.clutch + '</b>' : ''}

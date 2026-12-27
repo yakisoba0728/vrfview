@@ -1,6 +1,6 @@
 import { number, t } from './i18n.js'
 import type { MessageKey } from './i18n.js'
-import { KINDS } from './model.js'
+import { KINDS, record, timestamp } from './model.js'
 import type { Provenance, Status } from './model.js'
 import { escapeHTML as esc } from './ui.js'
 
@@ -10,6 +10,16 @@ const layerKeys = new Set<MessageKey>([...KINDS, 'movement', 'teams', 'players',
 const availability: Record<Status, MessageKey> = {
   present: 'present', unavailable: 'unavailable', partial: 'limited', empty: 'empty',
 }
+const reports: Record<string, MessageKey> = {
+  rounds: 'rounds', engagements: 'reportEngagements', ability_resources: 'reportAbilities', map_targeting: 'reportTargeting',
+  lives: 'reportLives', spike_carrier: 'reportCarrier', spike_interactions: 'reportAttempts', active_effects: 'reportEffects',
+  armor: 'reportArmor', damage_events: 'reportDamage', firing: 'reportFiring', blinds: 'reportBlinds',
+  ground_volumes: 'reportGround', cellular_patches: 'reportCells',
+}
+const statuses: Record<string, MessageKey> = {
+  ok: 'reportReady', missing: 'reportMissing', 'requires checkpoints': 'reportCheckpoints',
+  rejected: 'reportRejected', invalid: 'reportInvalid', unsupported: 'reportVersion',
+}
 
 /** Only the explicitly expandable original metadata block contains unlocalized source text. */
 export function details(p: Provenance) {
@@ -18,14 +28,24 @@ export function details(p: Provenance) {
   const heading = (key: MessageKey) => '<h3>' + t(key) + '</h3>'
   const data = [
     heading('dataTitle'),
-    metric(t('source'), p.source === 'synthetic' ? t('synthetic') : p.source),
+    metric(t('source'), p.source === 'synthetic' ? t('synthetic') : p.source === 'jsonl' ? 'vrfkit JSONL' : p.source),
     metric(t('build'), p.build?.split('-').at(-1) ?? t('unavailable')),
     metric('vrfkit', p.vrfkitVersion ?? t('unavailable')),
     metric(t('identity'), t(p.redacted ? 'anonymous' : 'private')),
     metric(t('movement'), p.sampleHz ? p.sampleHz + ' Hz' : t('originalTimes')),
     p.source === 'synthetic' ? '<p>' + t('syntheticHelp') + '</p>' : '',
-    '<p>' + t('dataGuide') + '</p>', heading('layers'),
+    '<p>' + t('dataGuide') + '</p>',
   ]
+  const rows = []
+  for (const [key, report] of Object.entries(p.extractors ?? {})) {
+    if (!Object.hasOwn(reports, key) || !record(report)) continue
+    const status = typeof report.status === 'string' ? report.status : ''
+    const label = t(Object.hasOwn(statuses, status) ? statuses[status] : 'unavailable')
+    const count = timestamp(report.rows) ? ' · ' + number(report.rows) : ''
+    rows.push(metric(t(reports[key]), label + count, status === 'ok' ? 'present' : 'partial'))
+  }
+  if (rows.length) data.push(`<details id="extractor-status"><summary>${t('reportTitle')}</summary>`, ...rows, '</details>')
+  data.push(heading('layers'))
   for (const [key, status] of Object.entries(p.layers)) {
     const amount = p.counts[key]
     const title = layerKeys.has(key as MessageKey) ? t(key as MessageKey) : key

@@ -73,6 +73,7 @@ export async function indexArtwork(cacheName, locale) {
       label(entry.killStreamIcon, entry.displayName)
       label(entry.listViewIcon, entry.displayName)
       label(entry.role?.displayIcon, entry.role?.displayName)
+      label(entry.passive?.displayIcon, entry.passive?.displayName)
       for (const a of entry.abilities ?? []) label(a.displayIcon, a.displayName)
       if (entry.displayName === document.getElementById('map-name').textContent && entry.callouts?.length) qa.catalog = entry
     }

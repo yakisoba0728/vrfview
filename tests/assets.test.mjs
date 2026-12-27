@@ -77,10 +77,10 @@ test('inventory slots override effect kind, and a victim cannot supply a flash a
 })
 
 test('fixed requests accept only provider paths for the requested game assets', async t => {
-  for (const path of ['gear/light', 'gamemodes/basic', 'agents/roles/init', 'agents/a/abilities/ability1']) {
+  for (const path of ['gear/light', 'gamemodes/basic', 'agents/roles/init', 'agents/a/abilities/ability1', 'agents/a/abilities/passive']) {
     assert.equal(mediaURL(url(path)), url(path))
   }
-  for (const path of ['agents/a/abilities/passive', 'images/x', 'gear/x/y', 'agents/a/abilities/ability3']) {
+  for (const path of ['agents/a/abilities/test', 'images/x', 'gear/x/y', 'agents/a/abilities/ability3']) {
     assert.equal(mediaURL(url(path)), undefined)
   }
   assert.equal(mediaURL('https://user@media.valorant-api.com/maps/id/displayicon.png'), undefined)
@@ -235,6 +235,30 @@ test('catalogues retain localized shop, weapon, agent accent and concise ability
   assert.equal(records[3].shopData?.cost, undefined)
   assert.equal(records[4].shopData.cost, 0)
   assert.doesNotMatch(JSON.stringify(records), /unused/)
+})
+
+test('game formatting is removed while descriptions, passive artwork and weapon stats survive cache reads', () => {
+  const passive = url('agents/example/abilities/passive')
+  const records = trimCatalog({ data: [
+    { ...agent, description: '요원 <teal>설명</>.', role: { ...agent.role, description: '타격대 설명.' },
+      abilities: [{ ...agent.abilities[0], description: '<whitebold>장착</> 후 <debuffred>사용</>합니다.' },
+        { slot: 'Passive', displayName: '표류', displayIcon: passive, description: '<teal>공중</>에서 사용합니다.' }] },
+    { ...gear[0], description: '피해를 일부 흡수합니다.' },
+    { ...rifle, weaponStats: { reloadTimeSeconds: 2.5, wallPenetration: 'EWallPenetrationDisplayType::High' } },
+    { ...rifle, weaponStats: { reloadTimeSeconds: -1, wallPenetration: 'Unknown' } },
+  ] })
+  assert.deepEqual(trimCatalog({ data: JSON.parse(JSON.stringify(records)) }), records)
+  assert.equal(records[0].abilities.length, 1)
+  assert.equal(records[0].abilities[0].instructions, '장착 후 사용합니다.')
+  assert.equal(records[0].passive.displayIcon, passive)
+  assert.equal(records[0].passive.description, '공중에서 사용합니다.')
+  assert.equal(records[0].description, '요원 설명.')
+  assert.equal(records[1].description, '피해를 일부 흡수합니다.')
+  assert.equal(records[2].weaponStats.reloadTimeSeconds, 2.5)
+  assert.equal(records[2].weaponStats.wallPenetration, 'High')
+  assert.equal(records[3].weaponStats.reloadTimeSeconds, undefined)
+  assert.equal(records[3].weaponStats.wallPenetration, undefined)
+  assert.doesNotMatch(JSON.stringify(records), /[<>]/)
 })
 
 test('ability damage sources map to verified slots across Korean and English', () => {

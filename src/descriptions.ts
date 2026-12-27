@@ -53,13 +53,15 @@ export class Descriptions {
     const item = findWeapon(art.weaponCatalog, weapon)
     const shop = item?.shopData, stats = item?.weaponStats
     return join(art.weapon(weapon), shop?.categoryText, shop && t('currentShop', number(shop.cost)),
-      stats?.fireRate && t('fireRate', Number(stats.fireRate.toFixed(3))), stats?.magazineSize && t('magazine', stats.magazineSize))
+      stats?.fireRate && t('fireRate', Number(stats.fireRate.toFixed(3))), stats?.magazineSize && t('magazine', stats.magazineSize),
+      stats?.reloadTimeSeconds && t('reloadTime', number(stats.reloadTimeSeconds)),
+      stats?.wallPenetration && t(`wall${stats.wallPenetration}`))
   }
 
   shieldHint(armor: string) {
     const { art } = this.view
-    const shop = findGear(art.gearCatalog, armor)?.shopData
-    return join(art.armor(armor), shop && t('currentShop', number(shop.cost)))
+    const item = findGear(art.gearCatalog, armor)
+    return join(art.armor(armor), item?.shopData && t('currentShop', number(item.shopData.cost)), item?.description)
   }
 
   equipped({ agent, equippedSlot, weapon }: Pick<Player, 'agent'> & Partial<State>) {

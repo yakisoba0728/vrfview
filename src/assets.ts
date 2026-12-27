@@ -111,6 +111,8 @@ export class Art {
   callouts: Callout[] = []
   names = new Map<string, string>()
   roles = new Map<string, string>()
+  profiles = new Map<string, AssetRecord>()
+  passiveIcons = new Map<string, HTMLImageElement>()
   portraits = new Map<string, HTMLImageElement>()
   roleIcons = new Map<string, HTMLImageElement>()
   weapons = new Map<string, HTMLImageElement>()
@@ -240,6 +242,9 @@ export class Art {
         const a = findAgent(list, name)
         if (!a) { this.failed = true; continue }
         this.names.set(name, a.displayName)
+        this.profiles.set(name, a)
+        const passive = a.passive?.displayIcon
+        if (passive) secondary.push(() => load(passive, image => this.passiveIcons.set(name, image)))
         if (a.accent) this.accents.set(name, a.accent)
         if (a.role) {
           this.roles.set(name, a.role.displayName)

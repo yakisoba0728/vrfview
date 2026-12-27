@@ -136,7 +136,7 @@ function help() {
   resumeAfterHelp = transport.running ? transport : undefined
   pointer.hide()
   transport.play(false)
-  guide(board.art)
+  guide(board.art, board.info.players.get(board.follow ?? 0)?.agent)
   dialog.showModal()
 }
 function switchLanguage() {
@@ -157,6 +157,9 @@ function switchLanguage() {
 }
 function loadAssets(defer = false) {
   el('legend').replaceChildren()
+  el('agent-profile').replaceChildren()
+  el<HTMLDetailsElement>('agent-guide').open = false
+  select('guide-agent').onchange = el('agent-guide').ontoggle = null
   board.art.dispose()
   const art = board.art = new Art()
   input('assets').checked = assetsEnabled
