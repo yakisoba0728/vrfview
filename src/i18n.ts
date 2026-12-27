@@ -399,6 +399,15 @@ export const messages = {
   registryError: ['Use net_guids.jsonl and the valplay manifest from the same export.', '같은 내보내기에서 생성한 net_guids.jsonl과 valplay의 manifest.json을 선택하세요.'],
   fieldCompanionError: ['Select full fields.jsonl and net_guids.jsonl tables from the same export as the Valplay files.', 'Valplay 파일과 같은 내보내기에서 모든 열을 포함한 fields.jsonl과 net_guids.jsonl을 선택하세요.'],
   urlError: ['Use a replay URL on this server.', '이 서버에 있는 리플레이 주소를 사용하세요.'],
+  map3dManifest: ['Invalid maps-manifest.json. Check the map names, files and coordinates.', 'maps-manifest.json 형식이 올바르지 않습니다. 맵 이름, 파일과 좌표를 확인하세요.'],
+  map3dTransform: ['Check the 4×4 transform and reference points for this map.', '이 맵의 4×4 변환 행렬과 기준점을 확인하세요.'],
+  map3dMismatch: ['The manifest has no unique match for this replay and map file.', '매니페스트에서 이 리플레이와 맵 파일에 맞는 항목을 하나로 특정할 수 없습니다.'],
+  map3dIntegrity: ['The map file differs from its manifest. Check the file size, SHA-256 and triangle count.', '맵 파일이 매니페스트와 다릅니다. 파일 크기, SHA-256, 삼각형 수를 확인하세요.'],
+  map3dLimit: ['This map is too large. Use a smaller mesh or a simpler export.', '맵이 너무 큽니다. 메시를 줄이거나 더 단순한 모델로 내보내세요.'],
+  map3dHeader: ['Invalid or incomplete GLB file. Choose a binary glTF 2.0 map.', 'GLB 파일이 잘못되었거나 불완전합니다. 바이너리 glTF 2.0 맵을 선택하세요.'],
+  map3dData: ['Invalid GLB mesh data. Check the buffers, attributes and triangle indices.', 'GLB 메시 데이터가 잘못되었습니다. 버퍼, 속성, 삼각형 인덱스를 확인하세요.'],
+  map3dScene: ['The GLB scene has no usable geometry or contains invalid nodes.', 'GLB 장면에 표시할 지오메트리가 없거나 노드가 올바르지 않습니다.'],
+  map3dUnsupported: ['Use a self-contained GLB with uncompressed, static triangle meshes.', '압축하지 않은 정적 삼각형 메시를 하나의 GLB 파일로 내보내세요.'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {
