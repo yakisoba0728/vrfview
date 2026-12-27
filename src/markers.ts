@@ -144,11 +144,15 @@ export function drawSpike(board: Board, frame: Frame, m: Matrix) {
       ctx.globalAlpha = 1
     }
     disc(ctx, p, 16, '#1e1d18', '#302e2a', 4)
-    if (s.duration) ring(ctx, p, 16, frame.clock / 1000 / s.duration, tint, 2.8)
-    const progress = defuseFraction(s, frame.t)
+    if (s.duration && s.seconds !== undefined) ring(ctx, p, 16, frame.clock / 1000 / s.duration, tint, 2.8)
+    const progress = defuseFraction(s)
     if (progress) ring(ctx, p, 21, progress, palette.defend, 3)
+    else if (progress === undefined && s.status === 'defusing') {
+      ctx.setLineDash([3, 4])
+      ring(ctx, p, 20, 1, palette.defend, 1.5)
+    }
   } else disc(ctx, p, 13, '#161a20', tint)
-  const wingman = s.carrierProxy && board.art.abilities.get('AggroBot')?.get('Ability1')
+  const wingman = s.carrierProxy || s.status === 'planting' && s.planterProxy ? board.art.abilities.get('AggroBot')?.get('Ability1') : undefined
   const emblem = wingman?.image ?? board.art.spike
   if (emblem) ctx.drawImage(emblem, p[0] - 10, p[1] - 10, 20, 20)
   else text(ctx, s.site ?? 'S', ...p, 13, tint)

@@ -84,8 +84,8 @@ export type ReplayEvent = {
   weapon?: string
   amount?: number
   taken?: number
-  seconds?: number
-  section?: 1 | 2
+  seconds?: number | null
+  section?: 0 | 1 | 2 | null
   viaProxy?: 'Wingman'
   summon?: true
   targeting?: 'cursor' | 'single' | 'multi'
@@ -272,7 +272,7 @@ export function validate(value: unknown): Bundle {
             e.extraVectors.length <= 14 && e.extraVectors.every(v => point(v, 3)), 'additional shot directions')
         }
         check(e.site === undefined || label(e.site), 'site')
-        check(e.section === undefined || e.kind === 'progress' && (e.section === 1 || e.section === 2) ||
+        check(e.section === undefined || e.kind === 'progress' && (e.section === 0 || e.section === 1 || e.section === 2 || e.section === null) ||
           e.kind === 'defusing' && e.section === 1, 'defuse section')
         check(e.viaProxy === undefined || e.viaProxy === 'Wingman' &&
           ['carry', 'planting', 'plant', 'defusing', 'defuse'].includes(e.kind), 'spike proxy')
@@ -331,7 +331,8 @@ export function validate(value: unknown): Bundle {
         check(e.reloading == null || typeof e.reloading === 'boolean', 'reload state')
       }
       for (const k of ['hp', 'overheal', 'armor', 'regenPool', 'credits', 'ult', 'amount', 'taken', 'ammo', 'seconds', 'burst', 'slot']) {
-        check(e[k] === undefined || (k === 'armor' || k === 'regenPool') && e[k] === null || finite(e[k]), 'non-finite ' + k)
+        check(e[k] === undefined || (k === 'armor' || k === 'regenPool' ||
+          k === 'seconds' && (e.kind === 'fuse' || e.kind === 'progress')) && e[k] === null || finite(e[k]), 'non-finite ' + k)
       }
     }
   }

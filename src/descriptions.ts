@@ -153,7 +153,7 @@ export class Descriptions {
     const team = side(this.players.get(caster ?? 0)?.team, r)
     const effect = (utility.has(e.kind) || e.summon) && join(
       team !== 'unknown' && t(team), e.end !== undefined ? t('duration', number((e.end - e.t) / 1000)) : t('missingEnd'),
-      e.kind === 'blind' && e.seconds !== undefined && t('initialBlind', number(e.seconds)),
+      e.kind === 'blind' && e.seconds != null && t('initialBlind', number(e.seconds)),
       e.fadeAt !== undefined && t('fading', preciseTime(e.fadeAt - r.start)),
       e.radius ? t(e.kind === 'ground' ? 'outerRadius' : 'measuredRadius', number(e.radius / 100)) :
         e.referenceRadius && t('referenceRadius', number(e.referenceRadius / 100)),

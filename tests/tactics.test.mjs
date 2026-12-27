@@ -468,3 +468,69 @@ test('auto-advance skips only known buys and carries elapsed time across several
   assert.equal(match.advance(11950, 125, false), 15075)
   assert.equal(match.advance(35000, 2000, false, true), 36000)
 })
+
+test('plant attempts and custody expire independently in both seek directions', () => {
+  for (const viaProxy of [undefined, 'Wingman']) {
+    const attempt = { t: 500, p: 1, kind: 'planting', end: 900, outcome: 'cancelled', viaProxy }
+    const held = { t: 500, p: 1, kind: 'carry', end: 1000, viaProxy }
+    for (const list of [[attempt, held], [held, attempt], [held, attempt, { ...held, t: 750 }]]) {
+      const m = replay(list)
+      for (const t of [499, 500, 899, 900, 1000, 900, 899, 500, 499]) {
+        assert.equal(m.frame(t).spike?.status, t < 500 || t >= 1000 ? undefined : t < 900 ? 'planting' : 'carried')
+        assert.deepEqual(m.frame(t).spike, replay(list).frame(t).spike)
+      }
+    }
+    for (const list of [[attempt], [attempt, { ...held, end: 600 }]]) {
+      const m = replay(list)
+      assert.equal(m.frame(899).spike.status, 'planting')
+      assert.equal(m.frame(899).spike.carrier, undefined)
+      assert.equal(m.frame(900).spike, undefined)
+      assert.equal(m.frame(500).spike.planterProxy, viaProxy)
+    }
+    const open = { ...attempt, outcome: 'open_at_end', end: undefined }
+    const m = replay([open, held])
+    assert.equal(m.frame(500).spike.status, 'planting')
+    assert.equal(m.frame(1000).spike, undefined)
+    assert.equal(replay([open]).frame(500).spike.attemptEnd, undefined)
+    assert.equal(replay([open]).frame(15000).spike, undefined)
+    assert.equal(replay([held, { kind: 'plant', t: 500 }, attempt]).frame(500).spike.status, 'planted')
+  }
+})
+
+test('only a uniquely completed defuse supplies an otherwise missing terminal operator', () => {
+  const plant = { t: 200, kind: 'plant' }, end = { t: 800, kind: 'defuse' }
+  const attempt = { t: 500, kind: 'defusing', p: 8, viaProxy: 'Wingman', end: 800, outcome: 'completed' }
+  for (const outcome of ['completed', 'cancelled', 'bomb_closed', undefined]) {
+    const m = replay([plant, { ...attempt, outcome }, end])
+    for (const t of [800, 799, 801, 800]) {
+      const s = m.frame(t).spike, known = t === 799 || outcome === 'completed'
+      assert.equal(s.defuser, known ? 8 : undefined)
+      assert.equal(s.defuserProxy, known ? 'Wingman' : undefined)
+    }
+  }
+  const conflict = replay([plant, attempt, { ...end, p: 6 }]).frame(800).spike
+  assert.deepEqual([conflict.defuser, conflict.defuserProxy], [6, undefined])
+  assert.equal(replay([plant, attempt, { ...attempt, p: 6 }, end]).frame(800).spike.defuser, undefined)
+})
+
+test('a short tap without measured progress never implies near-completion', () => {
+  for (const end of [700, 8700, undefined]) for (const outcome of ['completed', 'cancelled', 'open_at_end']) {
+    const m = replay([{ t: 100, kind: 'plant' }, { t: 500, kind: 'defusing', end, outcome }])
+    const t = end ? end - 1 : 5800
+    assert.equal(defuseFraction(m.frame(t).spike, t), undefined)
+  }
+})
+
+test('an explicit checkpoint reset and an invalid reading differ from a missing update', () => {
+  const m = replay([{ t: 200, kind: 'plant', seconds: 45 }, { t: 300, kind: 'defusing', end: 400 },
+    { t: 350, kind: 'progress', section: 1 }, { t: 500, kind: 'progress', section: 0 },
+    { t: 520, kind: 'defusing', end: 800 }, { t: 540, kind: 'progress', seconds: 0.1 },
+    { t: 550, kind: 'fuse', seconds: null }, { t: 560, kind: 'progress', seconds: null },
+    { t: 570, kind: 'progress', section: 1 }, { t: 580, kind: 'progress', section: null }])
+  for (const t of [499, 500, 549, 550, 560, 570, 580, 499, 500]) {
+    const s = m.frame(t).spike
+    assert.equal(s.section, t < 500 || t === 570 ? 1 : undefined)
+    assert.equal(s.seconds, t < 550 ? 45 : undefined)
+    assert.equal(s.progress, t >= 540 && t < 560 ? 0.1 : undefined)
+  }
+})

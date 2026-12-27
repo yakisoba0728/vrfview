@@ -75,7 +75,7 @@ test('zoom reveals more minor locations while reserving named sites', () => {
   assert.ok(count(3) > count(1))
 })
 
-test('the Spike and defuser stay distinct and the attempt arc uses the recorded interval', () => {
+test('the Spike and defuser stay distinct and unmeasured attempts use a dashed ring', () => {
   const armed = { status: 'defusing', at: [240, 260, 10], duration: 45, attemptStart: 1000, attemptEnd: 1900 }
   const draw = spike => {
     const b = scene()
@@ -85,10 +85,12 @@ test('the Spike and defuser stay distinct and the attempt arc uses the recorded 
     assert.equal(marker[1], b.art.spike)
     assert.ok(Math.hypot(marker[2] + 10 - 240, marker[3] + 10 - 260) >= 42)
     assert.deepEqual(b.paint.find(([k]) => k === 'moveTo').slice(1), [240, 260])
+    if (spike.status === 'defusing' && spike.progress === undefined) {
+      assert.ok(b.paint.some(([k, a]) => k === 'setLineDash' && a[0] === 3))
+    }
     return b.paint.find(([k, , , r]) => k === 'arc' && r === 21)
   }
-  const arc = draw(armed)
-  assert.equal(arc[5] - arc[4], Math.PI)
+  assert.equal(draw(armed), undefined)
   const measured = draw({ ...armed, progress: 1.75 })
   assert.equal(measured[5] - measured[4], Math.PI / 2)
   const half = draw({ ...armed, status: 'planted', section: 1 })
@@ -158,7 +160,7 @@ test('reduced motion suppresses the pulse without hiding the countdown ring', ()
   const b = scene()
   b.reduceMotion = true
   drawSpike(b, { phase: 'POST-PLANT', clock: 20000, t: 600,
-    spike: { status: 'planted', at: [100, 90, 0], duration: 40 } }, m)
+    spike: { status: 'planted', at: [100, 90, 0], duration: 40, seconds: 20 } }, m)
   const rings = b.paint.filter(([key]) => key === 'arc')
   assert.ok(rings.every(([, , , r]) => r <= 16))
   assert.ok(rings.some(a => a[5] - a[4] === Math.PI))

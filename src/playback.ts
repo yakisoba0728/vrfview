@@ -1,9 +1,9 @@
-import { interpolate, positionAt, sampleAfter } from './motion.js'
+import { interpolate, sampleAfter } from './motion.js'
 import type { Pose } from './motion.js'
 import { labelFor } from './names.js'
 import { roundInfo } from './rounds.js'
 import type { RoundInfo } from './rounds.js'
-import { nextSpike, spikeAt } from './spike.js'
+import { indexSpike, spikeAt } from './spike.js'
 import type { Spike, SpikeMoment } from './spike.js'
 import { RoundAnalysis } from './tactics.js'
 import { indexLives } from './lives.js'
@@ -69,7 +69,6 @@ export class Replay {
   constructor(readonly data: Bundle) {
     const { rounds, players } = data
     for (const track of data.tracks) this.tracks.set(track.p, new Float64Array(track.samples))
-    this.spikes = rounds.map(() => [])
     this.kills = rounds.map(() => [])
     this.effects = rounds.map(() => [])
     this.plants = rounds.map(() => undefined)
@@ -94,18 +93,8 @@ export class Replay {
         this.killIndex.set(e, this.killList.length)
         this.killList.push(e)
       }
-      if (!objective.has(e.kind) && e.kind !== 'progress' && e.kind !== 'fuse') continue
-      const entries = this.spikes[i], last = entries.at(-1), previous = spikeAt(last, e.t)
-      const prior = previous ?? (last?.expires === e.t ? last : undefined)
-      const owner = e.kind === 'plant' ? e.p : prior?.carrier
-      let point
-      if (!e.at && (e.kind === 'drop' || e.kind === 'plant')) {
-        if (prior?.carrierProxy) point = positionAt(prior, e.t)
-        else if (owner && !e.viaProxy) point = location(this.pose(owner, e.t, true))
-      }
-      const spike = nextSpike(previous, e, point)
-      if (spike) entries.push({ ...spike, t: e.t })
     }
+    this.spikes = this.events.map(events => indexSpike(events, (id, t) => location(this.pose(id, t, true))))
     this.analysis = rounds.map((round, i) =>
       new RoundAnalysis(data, round, this.lives.changes[i], this.lives.credited, (id, time) => !!this.pose(id, time, true)))
   }

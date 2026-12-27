@@ -103,9 +103,11 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `carry`, `drop` | `p?`, `at?`, `motion?` and `end?`. Carrier and pickup intervals expire at their recorded end. |
 | `planting`, `defusing` | `p?`, `end?`, `outcome?`, `active?` and `seconds?`. A false `active` stops a defuse. Outcomes can be `planted`, `completed`, `cancelled`, `superseded`, `open_at_end` or `bomb_closed`. |
 | `plant` | `p?` is the planter. `site?`, `at?` and `seconds?` describe the observed site, location and starting fuse. |
-| `fuse`, `progress` | `seconds?` records remaining fuse or measured defuse progress. The fuse counts down between writes. The defuse arc uses a seven-second reference with recorded checkpoints. |
+| `fuse`, `progress` | `seconds?` records remaining fuse or measured defuse progress. An explicit `null` invalidates that reading. A progress `section` of 0 resets a checkpoint, 1 records half, 2 marks completion and `null` means unreadable. Omission preserves the last checkpoint. |
 | `defuse`, `explode` | `p?` and `at?`. These terminate the objective state. |
 | `switch` | An observed team switch marker. The round's `attack` field controls side assignment. |
+
+Custody and attempts have independent lifetimes. At equal times the viewer applies custody, attempts and measured updates before terminal markers. An open plant has an unknown end and lasts at most until the known custody end, another objective transition or the end of the segment. Only a unique completed defuse ending exactly at the terminal marker can supply a missing operator. The gold ring uses measured fuse time. The teal arc uses recorded progress against seven seconds and honors the checkpoint. A dashed ring marks an attempt without measured progress.
 
 Both `damage` and a uniquely linked `kill` can carry `hitRegion` (`normal`, `head` or `legs`) and a boolean `zoomed`. The game damage region takes precedence over bone names. The legacy `head` flag must agree when supplied. A neck bone by itself is ambiguous.
 

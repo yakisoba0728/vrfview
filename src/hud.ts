@@ -61,13 +61,14 @@ export class Hud {
     const { layers } = this.board.replay.data.provenance
     const unknown = layers.plant === 'unavailable' && layers.carry === 'unavailable'
     const heading = s ? t(s.status) : t(unknown ? 'spikeUnknown' : 'noSpike')
-    const detail = s?.carrier || s?.carrierProxy ? this.board.info.operator(s.carrier, s.carrierProxy) : s?.site ? t('site', s.site) : ''
+    const detail = s?.status === 'carried' && (s.carrier || s.carrierProxy) ? this.board.info.operator(s.carrier, s.carrierProxy) : s?.site ? t('site', s.site) : ''
     const counting = !!remaining && (s?.status === 'planted' || s?.status === 'defusing')
     const note = counting ? join(detail, t(s?.status === 'defusing' ? 'untilExplosion' : 'remaining', remaining)) : detail
-    const attempt = s?.attemptStart !== undefined && s.status === 'defusing' ? t('attemptTime', ((frame.t - s.attemptStart) / 1000).toFixed(1)) : ''
+    const attempt = s?.attemptStart === undefined ? '' : s.attemptEnd === undefined ? t('unknownDuration') :
+      t('attemptTime', ((frame.t - s.attemptStart) / 1000).toFixed(1))
     const actor = s?.defuser || s?.defuserProxy ? t(s.status === 'defusing' ? 'defuserActive' : 'defuser',
       this.board.info.operator(s.defuser, s.defuserProxy)) :
-      s?.planter || s?.planterProxy ? t('planter', this.board.info.operator(s.planter, s.planterProxy)) : ''
+      s?.planter || s?.planterProxy ? t(s.status === 'planting' ? 'planterActive' : 'planter', this.board.info.operator(s.planter, s.planterProxy)) : ''
     const duration = counting ? s?.duration : undefined
     const checkpoint = s?.section === 1 && frame.phase === 'POST-PLANT' ? t('halfDefused') : ''
     const key = [heading, Boolean(note), actor, !!attempt, duration, checkpoint].join()
