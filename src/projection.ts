@@ -34,7 +34,7 @@ export class Projection {
   private updates: Update[] = []
   private references: Ref[] = []
   private resets: Reset[] = []
-  private temporary: { t: number, state: number, instant: boolean }[] = []
+  private temporary: { t: number, state: number, temporary: 'instant' | 'down' | null }[] = []
   private recoveries: { t: number, pawn: number }[] = []
   private timerEnds = new Set<string>()
   private killCounts = new Map<number, number>()
@@ -85,6 +85,12 @@ export class Projection {
   private movement(r: Row) {
     if (!this.motion) {
       this.fields.flush()
+      for (const { t, pawn } of this.recoveries) {
+        const state = this.spawn.get(pawn)
+        if (state && this.timerEnds.delete(t + '/' + state) && agentCode(this.actors.path(pawn)) === 'Grenadier') {
+          this.temporary.push({ t, state, temporary: null })
+        }
+      }
       const points = this.references.filter(ref => ['kill', 'revive'].includes(ref.event.kind)).map(ref => ref.event.t)
       for (const { t } of this.temporary) points.push(t)
       this.motion = new MotionReader(this.actors.samples, this.spawn,
@@ -156,7 +162,7 @@ export class Projection {
       const pose = resetPose(t, payload)
       if (pose && this.actors.life(pose.body, t)) this.resets.push(pose)
     } else if (name.startsWith('MulticastReceivePlayerTemporaryDeathEvent') && time(payload.DownedPlayer)) {
-      this.temporary.push({ t, state: payload.DownedPlayer, instant: payload.bRecoversInstantly === true })
+      this.temporary.push({ t, state: payload.DownedPlayer, temporary: payload.bRecoversInstantly === true ? 'instant' : 'down' })
     } else if (name === 'MulticastRecoverWhileDowned' && Object.hasOwn(payload, 'RecoveredByPlayer')) {
       this.recoveries.push({ t, pawn: id })
     } else if (name === 'MulticastEndDownedTimer') {
@@ -274,15 +280,9 @@ export class Projection {
       const p = resolve(update.pawn, update.state)
       if (p) states.push({ p, ...update.changes })
     }
-    for (const { state, t, instant } of this.temporary) {
+    for (const { state, t, temporary } of this.temporary) {
       const p = resolve(undefined, state)
-      if (p && (instant || players[p - 1].agent === 'Grenadier')) states.push({ p, t, temporary: instant ? 'instant' : 'down' })
-    }
-    for (const { t, pawn } of this.recoveries) {
-      const p = resolve(pawn)
-      if (p && players[p - 1].agent === 'Grenadier' && this.timerEnds.delete(t + '/' + this.spawn.get(pawn))) {
-        states.push({ p, t, temporary: null })
-      }
+      if (p && (temporary === 'instant' || players[p - 1].agent === 'Grenadier')) states.push({ p, t, temporary })
     }
     states.sort((a, b) => a.t - b.t)
     const events = this.actors.effects(resolve, players)

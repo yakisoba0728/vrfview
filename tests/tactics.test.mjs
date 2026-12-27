@@ -25,6 +25,22 @@ function replay(events, extra) {
 const at = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 const tags = (m, e, i = 0) => m.analysis[i].kills.get(e) ?? {}
 
+test('temporary life changes keep only health readings from the current life', () => {
+  const m = replay([], { states: [
+    { t: 200, p: 1, hp: 82, overheal: 20 },
+    { t: 500, p: 1, temporary: 'down' },
+    { t: 900, p: 1, temporary: null },
+    { t: 1000, p: 1, hp: 45 },
+    { t: 1200, p: 1, hp: 100, overheal: 0 },
+    { t: 1200, p: 1, temporary: 'instant' },
+  ] })
+  assert.equal(at(m, 900).hp, undefined)
+  assert.equal(at(m, 500).overheal, undefined)
+  assert.equal(at(m, 1200).hp, 100)
+  assert.equal(at(m, 1200).overheal, 0)
+  assert.equal(at(m, 200).hp, 82)
+})
+
 test('a self-attributed Spike explosion ends the life without increasing scoreboard deaths', () => {
   const m = replay([kill(10200, 1, 1, { weapon: 'Spike' }), kill(10200, 2, 2, { weapon: 'Raze' }),
     kill(16300, 6, 1, { weapon: 'Vandal' })])

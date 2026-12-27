@@ -329,7 +329,7 @@ test('interleaved bodies use explicit cuts and preserve both sides of a teleport
 test('a downed player can return in a partial recording with no health update', async () => {
   const call = (time_ms, actor_net_guid, function_name, payload = {}) =>
     ({ type: 'rpc_received', time_ms, actor_net_guid, function_name, payload })
-  const movement = ndjson('movement', [move(10), move(20), move(20, 900)])
+  const movement = ndjson('movement', [move(10), move(20), ...[610, 630, 650, 660, 900].map(t => move(20, t))])
   const events = ndjson('events', [
     { type: 'actor_spawned', time_ms: 0, actor_net_guid: 20, replication_class_path: '/Characters/Grenadier/Grenadier_PC' },
     call(300, 50, 'MulticastReceivePlayerTemporaryDeathEvent_Point', { DownedPlayer: 2 }),
@@ -345,6 +345,8 @@ test('a downed player can return in a partial recording with no health update', 
   assert.equal(returned.temporary, undefined)
   assert.equal(returned.hp, undefined)
   assert.equal(returned.deaths, 0)
+  const times = match.data.tracks.find(track => track.p === 2).samples.filter((_, i) => i % 6 === 0)
+  assert.ok(times.includes(630) && times.includes(650))
   assert.equal(player(match, 649, 2).temporary, 'down')
 })
 
