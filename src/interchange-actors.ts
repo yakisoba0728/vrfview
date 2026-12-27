@@ -73,18 +73,18 @@ export class ActorHistory {
     return life && (life.end === undefined || t < life.end) ? life : undefined
   }
 
-  path(id: number | undefined, t?: number) {
+  path(id: number | undefined, t?: number, packet?: number) {
     if (!id) return
     const entries = this.lives.get(id)
     if (!entries) return this.registry.get(id)?.path
     if (t === undefined) return entries.every(e => e.path === entries[0].path) ? entries[0]?.path : undefined
-    return this.life(id, t)?.path
+    return this.life(id, t, packet)?.path
   }
 
-  itemPath(id: number | undefined, t: number) {
+  itemPath(id: number | undefined, t: number, packet?: number) {
     if (!id) return
     const lives = this.lives.get(id)
-    return lives?.length === 1 && t < lives[0].t ? lives[0].path : this.path(id, t)
+    return lives?.length === 1 && t < lives[0].t ? lives[0].path : this.path(id, t, packet)
   }
 
   attached(id: number, t: number, body: number, pawnReading: boolean) {

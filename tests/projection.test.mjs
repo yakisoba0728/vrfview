@@ -65,6 +65,38 @@ test('physical gaps, channels, groups and repeated members separate sparse damag
   assert.deepEqual(summary(valplay), [[20, 1, undefined]])
 })
 
+test('projectile labels resolve at the damage packet across a same-tick close and reopen', async () => {
+  const fn = 'MulticastNotifyDamage_Point', payload = { DamageCauser: 31, DamageDealt: 10 }
+  const actors = [
+    { ...actor(31, '/Characters/Clay/Ability_4/Projectile_Clay_4_Projectile_Secondary', 50), packet_id: 50 },
+    { ...close(31, 100), packet_id: 101 },
+    { ...actor(31, '/Characters/Clay/Ability_E/Pawn_Clay_E_Boomba', 100), packet_id: 103 },
+  ]
+  const packets = [100, 101, 102, 103], moves = [move(10), move(20)]
+  const events = [...actors.map(r => ({ ...r, type: r.event === 'open' ? 'actor_spawned' : 'actor_closed',
+    replication_class_path: r.class_path })), ...packets.map(packet_id => ({ type: 'rpc_received', time_ms: 100,
+    packet_id, actor_net_guid: 20, function_name: fn, payload }))].sort((a, b) => a.packet_id - b.packet_id)
+  for (const files of [
+    [table('actors', actors), table('fields', packets.flatMap(packet => rpc(100, 20, fn, payload, packet))), table('movement', moves)],
+    [ndjson('events', events), ndjson('movement', moves)],
+    [ndjson('events', events.map(({ packet_id, ...row }) => row)), ndjson('movement', moves)],
+  ]) {
+    const doc = await loadFiles([manifest(), ...files])
+    assert.deepEqual(doc.events.filter(e => e.kind === 'damage').map(e => e.weapon), ['Paint Shells', undefined, undefined, 'Boom Bot'])
+  }
+
+  const registry = table('net_guids', [{ net_guid: 71, path: 'HealthDamageSection', outer_net_guid: 20 }])
+  const handshake = { type: 'export_group_received', time_ms: 10, actor_net_guid: 10, payload: { PlayerState: 1 } }
+  for (const count of [1, 4]) {
+    const rows = [field(10, 10, 'PlayerState', 1), ...packets.slice(0, count).flatMap(p => rpc(100, 20, fn, payload, p))]
+    const ordered = events.filter(r => r.type !== 'rpc_received' || r.packet_id < 100 + count).map(({ packet_id, ...row }) => row)
+    const data = await loadFiles([manifest({ adapter: { field_rows_read: rows.length, net_guid_rows_read: 1 } }),
+      registry, table('fields', rows.map(fullRow), false, fieldSchema), ndjson('events', [handshake, ...ordered]), ndjson('movement', moves)])
+    assert.deepEqual(data.events.filter(e => e.kind === 'damage').map(e => e.weapon),
+      count === 1 ? ['Paint Shells'] : Array(4).fill(undefined))
+  }
+})
+
 test('regional damage overrules ambiguous neck and head bones across numeric and named payloads', async () => {
   const rows = [[1, 'Neck'], [0, 'Head'], [2, 'L_Knee'], [5, 'Head'], [undefined, 'Neck'], [undefined, 'Head']]
   const names = ['normal', 'headshot', 'legshot', '', '', 'invalid']

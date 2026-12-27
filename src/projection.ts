@@ -19,7 +19,7 @@ import { roundIndex } from './time.js'
 
 type Ref = {
   state?: number, pawn?: number, target?: number, caster?: number, credit?: number, event: ReplayEvent
-  source?: { item?: number, causer?: number, type?: number }
+  source?: { item?: number, cause?: string, type?: number, packet?: number }
 }
 const scalars = { Money: 'credits', NumUltimatePoints: 'ult', AggregateAssists: 'assists' } as const
 const forms = new Set(['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'])
@@ -35,6 +35,7 @@ export class Projection {
   private teamConflicts = new Set<number>()
   private updates: Update[] = []
   private references: Ref[] = []
+  private pairedCauses = new Map<string, string | undefined>()
   private resets: Reset[] = []
   private temporary: { t: number, state: number, temporary: 'instant' | 'down' | null }[] = []
   private recoveries: { t: number, pawn: number }[] = []
@@ -223,9 +224,12 @@ export class Projection {
       this.gear.record(t, () => this.gear.life(t, id, payload))
       if (!finite(payload.DamageDealt)) return
       const item = record(payload.EquippableUsed) ? num(payload.EquippableUsed.NetGuid) : num(payload.EquippableUsed)
+      const causer = num(payload.DamageCauser), packet = num(order?.packet)
+      const key = [t, id, causer].join('/')
+      const cause = this.pairedCauses.has(key) ? this.pairedCauses.get(key) : this.actors.path(causer, t, packet)
       const killed = payload.bDamageKilledTarget ?? payload.DamageKilledTarget
       this.references.push({ state: num(payload.DamagerPlayerState), target: id, credit: killed === true ? num(payload.KillCreditPlayerState) : undefined,
-        source: { item, causer: num(payload.DamageCauser), type: num(payload.DamageType) },
+        source: { item, cause, type: num(payload.DamageType), packet },
         event: { t, kind: 'damage', at: vector(payload.DamageImpactLocation), amount: payload.DamageDealt, taken: num(payload.DamageTaken),
           lethal: typeof killed === 'boolean' ? killed : undefined, ...hitFlags(payload) } })
     } else if (name === 'MulticastNotifySetLife') this.gear.record(t, () => this.gear.balance(t, id, component, payload))
@@ -296,6 +300,15 @@ export class Projection {
         burst: num(s.burst_shot_number) } })
     } else if (r.type === 'rpc_received' && typeof r.function_name === 'string') {
       const name = r.function_name, payload = record(r.payload) ? r.payload : {}
+      if (this.fieldCompanion) {
+        // Valplay orders RPCs and closures by packet, but omits the actor packet IDs.
+        if (name.startsWith('MulticastNotifyDamage_') && time(payload.DamageCauser) && payload.DamageCauser) {
+          const key = [t, id, payload.DamageCauser].join('/')
+          const path = this.actors.path(payload.DamageCauser, t, num(r.packet_id))
+          this.pairedCauses.set(key, this.pairedCauses.has(key) && this.pairedCauses.get(key) !== path ? undefined : path)
+        }
+        return
+      }
       if (wallRpc(name)) {
         const path = this.actors.life(id, t, num(r.packet_id))?.path
         const coords = (!r.object_net_guid || r.object_net_guid === id) &&
@@ -358,8 +371,9 @@ export class Projection {
       const p = resolve(pawn, state), victim = resolve(target)
       if (event.kind === 'damage' && !victim) continue
       if (source) {
-        const path = this.actors.itemPath(source.item || source.causer, event.t)
-        event.weapon = damageLabel(source.item || path?.includes('/Ability_') ? path : undefined, this.actors.path(source.type, event.t))
+        const path = source.item ? this.actors.itemPath(source.item, event.t, source.packet) :
+          source.cause?.includes('/Ability_') ? source.cause : undefined
+        event.weapon = damageLabel(path, this.actors.path(source.type, event.t))
       }
       if ((pawn || state) && !p || target && !victim) this.diagnostics.unresolved++
       if (p) event.p = p

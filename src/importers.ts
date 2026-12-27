@@ -88,7 +88,6 @@ class FieldCompanion {
   private matched = false
 
   replaces(row: Row) {
-    if (row.type === 'rpc_received') return true
     if (row.type !== 'export_group_received') return false
     if (record(row.payload)) for (const key of ['PlayerState', 'NewCurrentEquippable']) {
       const value = row.payload[key]
