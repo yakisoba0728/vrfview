@@ -24,7 +24,7 @@ const scenarios = packed && process.env.VRFVIEW_REPLAY_ONLY === '1' ? [] :
 if (packed) {
   const bytes = packed[0] === 31 && packed[1] === 139 ? gunzipSync(packed) : packed
   scenarios.push({ name: 'replay', replay: new Replay(validate(JSON.parse(bytes.toString()))) })
-} else console.log('Demo only. Set VRFVIEW_REPLAY to verify a packed local match too.')
+} else console.log('Checking the Bind demo and sparse recording in Korean and English. Set VRFVIEW_REPLAY to include a packed match.')
 
 function samples(replay, synthetic) {
   const { rounds, players, events } = replay.data

@@ -73,7 +73,11 @@ For the most complete review, use checkpoints and `--tools`. This adds engagemen
 | Valplay `manifest.json`, `events.ndjson` and `movement.ndjson` | Ownership, movement, server events and supported property and combat records. Include the matching `net_guids.jsonl` for equipment class lookups. Include both `net_guids.jsonl` and `fields.jsonl` for typed changes such as shield balances and repeated same-tick writes. |
 | `movement.jsonl` with optional `events.jsonl`, `actors.jsonl`, `fields.jsonl`, `net_guids.jsonl` and export `manifest.json` | Streamed vrfkit tables. Supply all five tables for the most coverage. Without player ownership, moving actors appear as independent anonymous paths. |
 
-The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Use companion files from the same export. The viewer checks adapter row counts and verifies player or equipment bindings before substituting typed fields for grouped valplay records. Keep the valplay manifest when mixing formats. Raw `.vrf` and `.parquet` files need the Python packer.
+Older v1 files still open. Files with explicit Spike timer or checkpoint clears need reader `0d446a8` or later. See [reader compatibility](docs/BUNDLE_SCHEMA.md#vrfview-replay-bundle-v1).
+
+The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Raw `.vrf` and `.parquet` files need the Python packer.
+
+For typed Valplay imports, keep the Valplay manifest and use the complete registry and field schemas from the same export. The viewer checks column encodings, values and adapter row counts. It requires a matching nonzero player or equipment handoff, consistent final bindings and matching damage calls before replacing grouped records. If the companions fail these checks, open the three Valplay files alone for grouped playback. A verified registry can also be used without the fields table.
 
 Generate the two interchange formats with the upstream tools when needed.
 
@@ -183,15 +187,15 @@ npm test
 npm run audit:privacy
 CHROMIUM_PATH=chromium npm run test:browser
 python -B -W error -m unittest discover -s python/tests -v
-ruff check python
-ruff format --check python
+ruff check python scripts
+ruff format --check python scripts
 ```
 
 CI uses generated fixtures and local mock imagery in the production build. It runs the browser, TypeScript and bridge checks with PyArrow 15 and 27. After dependency installation these checks run offline. For additional local imports, set `VRFVIEW_SMOKE_INPUTS` to a JSON array of file groups for `npm run test:browser`. Each group must contain paths to a single match with multiple rounds and at least ten players.
 
 ### Live imagery verification
 
-Run the separate network-enabled check with Chromium and access to both Valorant-API hosts. The default is the Bind demo. Set `VRFVIEW_REPLAY` to add a private, redacted five-on-five v1 match with a plant, headshots, full positioning and recorded abilities. Add `VRFVIEW_REPLAY_ONLY=1` to skip the demo. For short or solo recordings, `VRFVIEW_REPLAY_SPARSE=1` checks the available moments without requiring a full match. Set `VRFVIEW_SCREENSHOTS` to an external directory for synthetic-only captures.
+Run the separate network-enabled check with Chromium and access to both Valorant-API hosts. The default exercises the Bind demo and a sparse recording in Korean and English. Set `VRFVIEW_REPLAY` to add a private, redacted five-on-five v1 match with a plant, headshots, full positioning and recorded abilities. Add `VRFVIEW_REPLAY_ONLY=1` to skip both synthetic cases. For short or solo recordings, `VRFVIEW_REPLAY_SPARSE=1` checks the available moments without requiring a full match. Set `VRFVIEW_SCREENSHOTS` to an external directory for synthetic-only captures.
 
 ```sh
 CHROMIUM_PATH=chromium VRFVIEW_REPLAY="$WORK/analysis.vrfview.json.gz" \

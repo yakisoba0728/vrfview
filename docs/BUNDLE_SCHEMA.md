@@ -1,6 +1,8 @@
 # vrfview replay bundle v1
 
-One UTF-8 JSON object, optionally gzip-compressed. Recommended extensions are `.vrfview.json` and `.vrfview.json.gz`. The browser sniffs gzip bytes `1f 8b`. The validator in [src/model.ts](../src/model.ts) rejects unsupported versions before indexing the match. New observations use optional members of existing v1 records. Older v1 bundles can omit them. Changes to units, sample stride, event semantics or required fields need a new version.
+One UTF-8 JSON object, optionally gzip-compressed. Recommended extensions are `.vrfview.json` and `.vrfview.json.gz`. The browser sniffs gzip bytes `1f 8b`. The validator in [src/model.ts](../src/model.ts) rejects unsupported versions before indexing the match.
+
+**Reader compatibility.** This reader accepts older v1 bundles that omit optional observations. The v1 vocabulary now includes explicit Spike clears. Bundles using `seconds: null` on a fuse or progress event, or `section: 0` or `section: null` on progress, require reader `0d446a8` or later. Earlier validators may reject those values or ignore a reset. Existing values retain their meanings. Changes to units, sample stride, existing event semantics or required fields need a new version.
 
 ## Minimal working example
 
@@ -60,9 +62,11 @@ Round objects have `{number, sourceNumber?, sourceBase?, start, live?, post?, en
 
 `attack` and `winner` are stable Red or Blue team identities. Attack and defense are computed **per round**, which supports side swaps and overtime. Common results include `elimination`, `defuse`, `detonation`, `bomb_detonated` and `time_expired`. The score includes earlier known outcomes and the current round once post-round begins. No winner is inferred from deaths alone.
 
+Direct imports compare resends by actor, component and declared round. Typed results must also match their original array index. Valplay supplies compact arrays of changed rows. The selected winner and role must occur together. Conflicting updates or rejected round verification leave the affected score, outcome and sides unknown while preserving the recording interval. A winner alone gives partial coverage.
+
 An optional round member `loadouts` is a list of unique `{p, primary, sidearm, armorType}` snapshots at the recorded `live` boundary. Each inventory slot is required in a snapshot. A null slot means an observed zero item reference. A missing player means incomplete evidence. In particular, the absence of a primary or shield write cannot establish an empty slot. The bridge checks typed inventory bindings, slot contents and actor classes before exporting public equipment names. It omits ambiguous bodies and incomplete inventories. Older v1 files without snapshots may record only the equipped item. The [displayed values and buy classification](../README.md#reading-the-numbers) are computed locally from public prices and are never written as replay facts.
 
-An optional `tactics` object identifies a matched engagement report. Its optional `firstHit` and `firstKill` are contacts with `{t, p, target}`. Its optional `clutches` array holds `{t, p, against, end?, won?}` windows. `against` is the positive number of opponents at the start. An empty array means the report found no windows. Missing or unresolved evidence can leave members absent. Readers should avoid filling gaps in a verified report with heuristic results.
+An optional `tactics` object identifies a matched engagement report. Its optional `firstHit` and `firstKill` are contacts with `{t, p, target}`. The two roster indices must be distinct. Team membership is checked separately. A contact belongs to the interval from `start` inclusive to `end` exclusive, with the final recording endpoint included. The optional `clutches` array holds `{t, p, against, end?, won?}` windows. `against` is the positive number of opponents at the start. An empty array means the report found no windows. Missing or unresolved evidence can leave members absent. Readers should avoid filling gaps in a verified report with heuristic results.
 
 Each change requires `{t, p}` and carries absolute observations. Apply equal-time writes in order. Zero is observed, omission preserves the previous value within its lifetime, and an explicit `null` clears a nullable field.
 
@@ -113,7 +117,7 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `carry`, `drop` | `p?`, `at?`, `motion?` and `end?`. Carrier and pickup intervals expire at their recorded end. |
 | `planting`, `defusing` | `p?`, `end?`, `outcome?`, `active?` and `seconds?`. A false `active` stops a defuse. Outcomes can be `planted`, `completed`, `cancelled`, `superseded`, `open_at_end` or `bomb_closed`. |
 | `plant` | `p?` is the planter. `site?`, `at?` and `seconds?` describe the observed site, location and starting fuse. |
-| `fuse`, `progress` | `seconds?` records remaining fuse or measured defuse progress. An explicit `null` invalidates that reading. A progress `section` of 0 resets a checkpoint, 1 records half, 2 marks completion and `null` means unreadable. Omission preserves the last checkpoint. |
+| `fuse`, `progress` | `seconds?` records remaining fuse or measured defuse progress. Zero is a measurement. An explicit `null` clears it. An omitted fuse value preserves the last reading. A progress `section` of 0 resets the checkpoint and older progress, 1 records half, 2 marks completion and `null` clears the checkpoint. Omitting `section` preserves the last checkpoint. |
 | `defuse`, `explode` | `p?` and `at?`. These terminate the objective state. |
 | `switch` | An observed team switch marker. The round's `attack` field controls side assignment. |
 
@@ -129,7 +133,7 @@ Kill `assists` are an array of `{p, kind?}`. The recognized kinds are `Smoke`, `
 
 An effect may include a roster index `p` for its caster or a public character codename `effectAgent` (2–24 ASCII letters) when only the agent is known. Team and side come from the roster and round. On a blind with a known caster, `p` is the caster and `target` is the flashed player. A lone `p` on a blind remains the flashed player. Inventory `slot` values 3, 4, 5 and 9 refer to Grenade (C), Ability1 (Q), Ability2 (E) and Ultimate (X). An ultimate's optional `end` is the falling edge of the observed active interval.
 
-- A plain `ability` is a cast marker. `summon: true` identifies a deployed actor and requires a recognized slot, `at` and `end`. Each actor has its own lifetime. Setup and cleanup can extend beyond the active gameplay effect.
+- A plain `ability` is a cast marker. `summon: true` identifies a deployed actor and requires a recognized slot, `at` and `end`. Only a summon can include `openedAt`, the nonnegative absolute opening time no later than `t`. This preserves the actor lifetime when its first located sample arrives later. Setup and cleanup can extend beyond the active gameplay effect.
 - `targeting` identifies a separate map observation with `p`, `at` and slot 5 or 9. A `single` or `multi` selection is a click. For multiple locations, `points` contains all selected XY pairs including the first. A `cursor` run has a positive duration and optional `motion` before `end`. Neither selection nor motion implies a cast.
 - `points` holds world XY pairs. Optional `times` gives one timestamp per point. `motion` is a flat sequence of `[t, x, y, z]` observations in strictly increasing time order from `t` onward. It updates `at` without interpolation.
 - `radius` is measured. A positive `referenceRadius` is an estimated range in centimetres, drawn dashed when a measurement is absent. A location alone has no known size. `fadeAt` marks the start of fading within the interval. Effects without `end` receive a brief marker in the viewer.

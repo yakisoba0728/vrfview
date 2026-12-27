@@ -19,6 +19,26 @@ test('the documented minimal match plays from the documented wire format', async
   assert.equal(f.players[0].credits, 1200)
 })
 
+test('v1 still reads omitted values and distinguishes explicit Spike clears from measured zero', async () => {
+  const initial = [{ kind: 'plant', t: 800, seconds: 45 }, { kind: 'progress', t: 810, section: 1, seconds: 4 }]
+  for (const [change, expected] of [
+    [{ kind: 'fuse' }, [45, 1, 4]], [{ kind: 'fuse', seconds: 0 }, [0, 1, 4]],
+    [{ kind: 'fuse', seconds: null }, [undefined, 1, 4]],
+    [{ kind: 'progress', seconds: null }, [45, 1, undefined]],
+    [{ kind: 'progress', section: 0 }, [45, undefined, undefined]],
+    [{ kind: 'progress', section: null }, [45, undefined, 4]],
+  ]) {
+    const data = JSON.parse(example)
+    data.events = [...initial, { t: 900, ...change }]
+    const replay = new Replay(await parseBundle(new Blob([JSON.stringify(data)])))
+    assert.deepEqual(replay.data.events, data.events)
+    for (const t of [900, 899, 900]) {
+      const { seconds, section, progress } = replay.frame(t).spike
+      assert.deepEqual([seconds, section, progress], t === 899 ? [45, 1, 4] : expected)
+    }
+  }
+})
+
 test('empty patches cannot also have a measured, estimated or polygonal area', async () => {
   const data = JSON.parse(example)
   const read = () => parseBundle(new Blob([JSON.stringify(data)]))
