@@ -162,6 +162,7 @@ export const messages = {
   verifiedKillCredit: ['Kill credits resolved from contacts', '피해 기록으로 확인한 킬 귀속'],
   referenceRadius: ['Approx. radius {0} m', '추정 반경 {0}m'], measuredRadius: ['Radius {0} m', '반경 {0}m'],
   outerRadius: ['Outer radius {0} m', '외곽 반경 {0}m'],
+  emptyPatch: ['Empty ground effect', '적용 영역이 없는 지면 효과'],
   wallCenter: ['Tunnel centerline only', '통로 중심선만 표시'],
   wallPlanned: ['Planned mesh arm', '장벽망 전개 예정 경로'],
   rangeNote: ['Range excludes sight and terrain checks.', '시야와 지형에 따른 차단은 반영하지 않습니다.'],

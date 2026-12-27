@@ -123,6 +123,8 @@ def coverage(bundle, export, views, direct_resets=()):
     )
     if export.diag.get("offMapCursor") and totals["mapCursor"]:
         layers["mapCursor"] = "partial"
+    if export.diag.get("unverifiedFragment"):
+        layers["patch"] = "partial" if totals["patch"] else "unavailable"
     layers["actorMotion"] = (
         "present" if totals["actorMotion"] else "empty" if "actor_tracks" in views else "unavailable"
     )

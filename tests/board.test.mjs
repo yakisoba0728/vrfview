@@ -168,6 +168,13 @@ test('reduced motion suppresses the pulse without hiding the countdown ring', ()
   assert.ok(rings.some(a => a[5] - a[4] === Math.PI))
 })
 
+test('a verified empty patch has no area, locator or hover target', () => {
+  const b = scene()
+  effect(b, { t: 900, kind: 'ground', emptyPatch: true, at: [10, 20, 0] }, { t: 1050, players: [] }, m)
+  assert.equal(b.paint.length, 0)
+  assert.equal(b.hotspots.length, 0)
+})
+
 test('an unknown smoke, trap or area radius gets a hollow locator', () => {
   for (const kind of ['smoke', 'ground', 'trap']) {
     const b = scene()

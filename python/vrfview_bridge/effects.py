@@ -5,7 +5,7 @@ from collections import defaultdict
 from math import cos, dist, radians, sin
 
 from .actors import Actors
-from .observations import RUNTIME_RADII, agent, class_name, coords, item, placement, summon_slot
+from .observations import RUNTIME_RADII, agent, class_name, coords, fragment_key, item, placement, summon_slot
 from .source import WALL_RPCS, finite
 
 FAMILY = {"smoke": "smoke", "trap": "trap", "slow": "ground", "damage_zone": "ground", "wall": "wall"}
@@ -28,10 +28,13 @@ class Effects(Actors):
         self.parts = []
         self.pawn_tracks = {}
         self.radii = defaultdict(set)
+        self.empty = set()
         for row in views.get("patch_geometry", ()):
             guid, path = row["actor_net_guid"], row["class_path"]
             if source.registry.get(row["object_net_guid"]) == ("PatchVolume", guid):
                 self.radii[guid, row["time_ms"], path].add(row["radius"])
+                if row.get("empty"):
+                    self.empty.add((guid, row["time_ms"], path))
         seen = set()
         for row in views.get("active_effects", ()):
             if row["actor_kind"] not in ("zone", "patch", "game_object", "pawn"):
@@ -124,7 +127,8 @@ class Effects(Actors):
         if info.get("summon") and "at" not in pose and "openedAt" not in info:
             self.unlocated.append((guid, row, info, start, end))
             return
-        if not pose:
+        radius_key = (guid, start, row.get("class_path"))
+        if not pose and not (radius_key in self.empty and self.radii[radius_key] == {0}):
             self.diag["noEffectPosition"] += 1
             return
         event = item(t=start, end=end, **info, **pose)
@@ -181,14 +185,16 @@ class Effects(Actors):
         for guid, entries in self.placed.items():
             for event, path in entries:
                 self.hint(guid, event, pawns, players, path)
-                sizes = self.radii.get((guid, event.get("openedAt", event["t"]), path))
+                radius_key = (guid, event.get("openedAt", event["t"]), path)
+                sizes = self.radii.get(radius_key)
                 if sizes and (
                     class_name(path) in RUNTIME_RADII
                     or (event.get("referenceRadius") and class_name(path).startswith("Patch_"))
                 ):
-                    # A zero scale is an observed empty patch. Never fill it from an estimate.
                     event.pop("referenceRadius", None)
-                    if len(sizes) == 1 and (size := next(iter(sizes))) > 0:
+                    if sizes == {0} and radius_key in self.empty and event["kind"] == "ground":
+                        event["emptyPatch"] = True
+                    elif len(sizes) == 1 and (size := next(iter(sizes))) > 0:
                         event["radius"] = size
                 if class_name(path) in TRIPWIRES and event.get("at"):
                     key = self._wire_key(guid, event["t"], class_name(path))
@@ -245,21 +251,24 @@ class Effects(Actors):
 
     def footprints(self, views):
         pending = {}
-        replaced = {
-            (r["actor_net_guid"], r["object_net_guid"], r["item_id"], r["time_ms"])
-            for r in views.get("replaced_fragments", ())
-        }
+        checked = {r["key"]: r for r in views.get("checked_fragments", ())}
         for row in views.get("ground_volumes", ()):
             if row["population"] != "fields":
                 continue
             key = row["actor_net_guid"], row["object_net_guid"], row["item_id"]
             t = row["time_ms"]
             _close(pending, key, t)
-            # A paired invalidation closes the old item. Its replacement has a different ID.
-            if (*key, t) in replaced:
+            proof = checked.get(fragment_key(row))
+            name = row.get("status_name")
+            if name == "Invalid" or proof and proof["retired"]:
                 continue
             hull = (row["hull"] or {}).get("points_xy")
             if _points(hull, 3):
+                # Numeric status codes alone have no portable meaning across builds.
+                verified = proof and proof["status"] == row["fields"].get("Status")
+                if not verified and name not in ("AllInside", "PartiallyOutside", "PartiallyBlocked"):
+                    self.diag["unverifiedFragment"] += 1
+                    continue
                 pending[key] = item(
                     t=t,
                     kind="patch",

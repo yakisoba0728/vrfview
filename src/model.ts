@@ -77,6 +77,7 @@ export type ReplayEvent = {
   outcome?: 'planted' | 'cancelled' | 'superseded' | 'open_at_end' | 'completed' | 'bomb_closed'
   radius?: number
   referenceRadius?: number
+  emptyPatch?: true
   fadeAt?: number
   segments?: { t: number, end?: number, points: [Point, Point] }[]
   wallPath?: 'centerline' | 'planned'
@@ -320,6 +321,8 @@ export function validate(value: unknown): Bundle {
         }
         check(e.radius === undefined || (spatial(e.radius) && e.radius > 0), 'radius')
         check(e.referenceRadius === undefined || spatial(e.referenceRadius) && e.referenceRadius > 0, 'reference radius')
+        check(e.emptyPatch === undefined || e.kind === 'ground' && e.emptyPatch === true &&
+          e.radius === undefined && e.referenceRadius === undefined && e.points === undefined, 'empty patch')
         check(e.fadeAt === undefined || timestamp(e.fadeAt) && e.fadeAt >= e.t &&
           (e.end === undefined || e.fadeAt <= e.end), 'effect fade')
         if (e.segments !== undefined) {

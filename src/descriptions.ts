@@ -137,7 +137,7 @@ export class Descriptions {
       return join(t('revive'), skill?.name, e.caster === e.p ? who : this.name(e.caster) + ' → ' + who)
     }
     const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) : e.p ? who : e.effectAgent && art.agent(e.effectAgent)
-    const action = e.targeting === 'cursor' ? t('aimPreview') : e.targeting === 'single' ? t('aimSingle') :
+    const action = e.emptyPatch ? t('emptyPatch') : e.targeting === 'cursor' ? t('aimPreview') : e.targeting === 'single' ? t('aimSingle') :
       e.targeting === 'multi' ? t('aimMulti', e.points?.length ?? 1) : t(e.summon ? 'summon' : e.kind)
     const key = e.slot !== undefined && byInventory[e.slot]
     const ability = skill ? skill.name + ' (' + slotKeys[skill.slot] + ')' : key && slotKeys[key]

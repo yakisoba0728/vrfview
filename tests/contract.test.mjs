@@ -19,6 +19,18 @@ test('the documented minimal match plays from the documented wire format', async
   assert.equal(f.players[0].credits, 1200)
 })
 
+test('empty patches cannot also have a measured, estimated or polygonal area', async () => {
+  const data = JSON.parse(example)
+  const read = () => parseBundle(new Blob([JSON.stringify(data)]))
+  const empty = { kind: 'ground', t: 100, end: 150, emptyPatch: true }
+  data.events = [empty]
+  assert.deepEqual((await read()).events, [empty])
+  for (const change of [{ kind: 'trap' }, { radius: 7 }, { referenceRadius: 7 }, { points: [[0, 1]] }]) {
+    data.events = [{ ...empty, ...change }]
+    await assert.rejects(read, /Invalid vrfview/)
+  }
+})
+
 test('contact metadata stays on hits and must agree with legacy flags', async () => {
   const data = JSON.parse(example)
   const read = () => parseBundle(new Blob([JSON.stringify(data)]))

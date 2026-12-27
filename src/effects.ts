@@ -37,6 +37,7 @@ function skillIcon(board: Board, event: ReplayEvent, frame: Frame, point: Point,
 }
 
 export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
+  if (e.emptyPatch) return
   const { ctx, layers, camera } = board
   const position = positionAt(e, frame.t)
   if (e.kind === 'wall' && e.times && frame.t < e.times[0] && !e.segments &&

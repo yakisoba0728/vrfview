@@ -12,6 +12,7 @@ import pyarrow.parquet as pq
 
 from .combat import read_engagements
 from .firearms import firearm_states
+from .observations import fragment_key
 from .source import counters, finite, timestamp
 from .targeting import readings
 
@@ -245,7 +246,7 @@ def _read(name, report, destination, tracks, status):
         result[name] = list(_patch_radii(destination / "components.ndjson"))
         fragments = destination / "fragments.ndjson"
         if fragments.is_file():
-            result["replaced_fragments"] = list(_replaced(fragments))
+            result["checked_fragments"] = list(_fragments(fragments))
     elif name == "armor":
         result[name] = _armor(destination)
     elif name == "engagements":
@@ -272,12 +273,16 @@ def _read(name, report, destination, tracks, status):
     return result
 
 
-def _replaced(path):
+def _fragments(path):
     with path.open(encoding="utf-8") as rows:
         for line in rows:
             row = json.loads(line)
-            if row["status"] == 3 and (row.get("pair") or {}).get("role") == "status_3":
-                yield {key: row[key] for key in ("time_ms", "actor_net_guid", "object_net_guid", "item_id")}
+            yield {
+                "time_ms": row["time_ms"],
+                "key": fragment_key(row),
+                "status": row["status"],
+                "retired": (row.get("pair") or {}).get("role") == "status_3",
+            }
 
 
 def _patch_radii(path):
@@ -307,6 +312,9 @@ def _patch_radii(path):
                     "class_path": row["patch_class"],
                     "object_net_guid": row["component_net_guid"],
                     "radius": xyz[0],
+                    "empty": xyz[0] == 0
+                    and (row.get("final") or {}).get("value") == 0
+                    and (row.get("history") or {}).get("cell_writes") == 0,
                 }
 
 
@@ -396,7 +404,17 @@ def _project(name, row):
     keys = {
         "firing": ("firing", "position"),
         "blinds": ("status", "end", "invalidated_at"),
-        "ground_volumes": ("population", "hull", "fields", "item_id", "object_net_guid"),
+        "ground_volumes": (
+            "population",
+            "hull",
+            "fields",
+            "item_id",
+            "object_net_guid",
+            "status_name",
+            "physical_row_ordinal",
+            "entry_index",
+            "item_index",
+        ),
         "cellular_patches": ("status", "population", "event", "object_net_guid"),
     }
     result = {k: row.get(k) for k in ("time_ms", "actor_net_guid", *keys[name])}

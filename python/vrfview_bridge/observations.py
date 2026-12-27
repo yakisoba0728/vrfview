@@ -72,6 +72,21 @@ def xyz(value, diag):
     return None
 
 
+def fragment_key(row):
+    return tuple(
+        row.get(k)
+        for k in (
+            "actor_net_guid",
+            "object_net_guid",
+            "time_ms",
+            "item_id",
+            "physical_row_ordinal",
+            "entry_index",
+            "item_index",
+        )
+    )
+
+
 def coords(row, prefix, diag):
     return xyz([row.get(prefix + "_" + axis) for axis in "xyz"], diag)
 

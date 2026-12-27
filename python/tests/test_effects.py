@@ -9,9 +9,9 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge.effects import BARRIER, SCREEN, SECTION, Effects
-from vrfview_bridge.observations import event_groups, placement
+from vrfview_bridge.observations import event_groups, fragment_key, placement
 from vrfview_bridge.targeting import map_targets
-from vrfview_bridge.views import collect
+from vrfview_bridge.views import _project, collect
 
 
 def actor(guid, name, agent, start=100, end=600, x=0, yaw=0):
@@ -55,11 +55,28 @@ class EffectsTests(unittest.TestCase):
         }
         removed = dict(row, time_ms=170, fields={"Status": 3})
         successor = dict(row, time_ms=170, item_id=7, hull={"points_xy": [[0, 0], [30, 0], [0, 10]]})
-        views = {"ground_volumes": [row, removed, successor], "replaced_fragments": [removed]}
+        rows = [row, removed, successor]
+        views = {
+            "ground_volumes": rows,
+            "checked_fragments": [
+                {"key": fragment_key(r), "status": r["fields"]["Status"], "retired": r is removed}
+                for r in rows
+            ],
+        }
         old, new = list(fire.footprints(views))
         self.assertEqual((old["t"], old["end"], old["p"]), (150, 170, 1))
         self.assertEqual((new["t"], new["end"], new["slot"]), (170, 600, 4))
         self.assertEqual(new["points"][1], [30, 0])
+        for helper in ({}, {"checked_fragments": []}):
+            self.assertEqual(list(fire.footprints({"ground_volumes": rows, **helper})), [])
+            named = [
+                _project("ground_volumes", dict(r, status_name=name))
+                for r, name in zip(rows, ("PartiallyBlocked", "Invalid", "AllInside"), strict=True)
+            ]
+            old, new = list(fire.footprints({"ground_volumes": named, **helper}))
+            self.assertEqual((old["end"], new["points"][1]), (170, [30, 0]))
+            self.assertEqual(list(fire.footprints({"ground_volumes": named[1:], **helper})), [new])
+        self.assertEqual(fire.diag["unverifiedFragment"], 6)
 
     def test_ground_radius_needs_a_matched_component_and_opening(self):
         fire = actor(11, "Patch_Phoenix_MolotovFire", "Phoenix")
@@ -85,6 +102,10 @@ class EffectsTests(unittest.TestCase):
         for invalid in (event(dict(row, radius=0)), event(row, dict(row, radius=520))):
             self.assertNotIn("radius", invalid)
             self.assertNotIn("referenceRadius", invalid)
+            self.assertNotIn("emptyPatch", invalid)
+        empty = dict(row, radius=0, empty=True)
+        self.assertTrue(event(empty)["emptyPatch"])
+        self.assertNotIn("emptyPatch", event(empty, row))
 
     def test_unplaced_chamber_slow_is_distinct_from_a_real_point_on_an_axis(self):
         slow = actor(11, "Patch_Deadeye_E_Slow_Large", "Deadeye")
@@ -109,6 +130,8 @@ class EffectsTests(unittest.TestCase):
         xyz = [440] * 3
         rows = [
             component(xyz),
+            component([0] * 3, final={"value": 0}, history={"cell_writes": 0}),
+            component([0] * 3, final={"value": 0}, history={"cell_writes": 1}),
             component(xyz, 120),
             component([440, 100, 100]),
             component([-2] * 3),
@@ -130,7 +153,10 @@ class EffectsTests(unittest.TestCase):
             )
             provenance = {"extractors": {}, "notes": []}
             views = collect(tools, tools, provenance)
-            self.assertEqual([r["radius"] for r in views["patch_geometry"]], [440])
+            self.assertEqual(
+                [(r["radius"], r["empty"]) for r in views["patch_geometry"]],
+                [(440, False), (0, True), (0, False)],
+            )
             self.assertEqual(views["ground_volumes"], [])
             self.assertEqual(provenance["extractors"]["ground_volumes"]["status"], "ok")
             script.write_text("raise SystemExit(2)\n", encoding="utf-8")
