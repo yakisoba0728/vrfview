@@ -4,7 +4,7 @@ import { t } from './i18n.js'
 import type { Labels } from './labels.js'
 import { foundryFloor } from './foundry.js'
 import type { Bounds, Camera, Matrix } from './geometry.js'
-import { side, STRIDE } from './model.js'
+import { side } from './model.js'
 import type { Point } from './model.js'
 import type { Replay } from './playback.js'
 import type { ImageLayer } from './assets.js'
@@ -54,15 +54,12 @@ export function density(replay: Replay, bounds: Bounds) {
   const height = Math.ceil((bounds.maxY - bounds.minY) / size) + 1
   const counts = new Uint32Array(width * height), z = new Float64Array(counts.length)
   const point = (i: number, j: number): Point => [bounds.minX + size * i, bounds.minY + size * j]
-  for (const sample of replay.tracks.values()) {
-    for (let i = 0; i < sample.length; i += STRIDE) {
-      const col = Math.floor((sample[i + 1] - bounds.minX) / size)
-      const row = Math.floor((sample[i + 2] - bounds.minY) / size)
-      const index = row * width + col
-      counts[index]++
-      z[index] += sample[i + 3]
-    }
-  }
+  replay.forEachPosition((_p, _round, x, y, altitude) => {
+    const col = Math.floor((x - bounds.minX) / size), row = Math.floor((y - bounds.minY) / size)
+    const index = row * width + col
+    counts[index]++
+    z[index] += altitude
+  })
   const occupied = new Uint8Array(counts.length)
   const cells: Cell[] = []
   const radius = clamp(Math.round(230 / size), 2, 4)

@@ -164,6 +164,29 @@ test('heat bins count observed positions and distinguish kill from death coordin
   assert.notDeepEqual(heat('kills'), heat('deaths'))
 })
 
+test('position counts stop at death, resume at revival and include the final replay tick', () => {
+  const rounds = [{ number: 1, start: 100, end: 500, attack: 'Red' },
+    { number: 2, start: 600, end: 800, attack: 'Blue' }]
+  const match = new Replay(validate({ ...data, rounds, players: [
+    { id: 1, label: 'One', team: 'Red', agent: null }, { id: 2, label: 'Two', team: 'Blue', agent: null },
+  ], tracks: [{ p: 1, samples: [0, 100, 200, 300, 400, 500, 600, 800].flatMap(t => [t, t, 50, 0, 0, 0]) }],
+  states: [], events: [{ kind: 'kill', t: 200, p: 2, target: 1 }, { kind: 'revive', t: 400, p: 1 }] }))
+  const x = (all, who) => heatmap(match, rounds[1], { mode: 'positions', who, all }, 100).map(b => b.point[0])
+  assert.deepEqual(x(true, 'all'), [150, 250, 450, 650, 850])
+  assert.deepEqual(x(true, 'attack'), [150, 250, 450])
+  assert.deepEqual(x(false, 'all'), [650, 850])
+})
+
+test('fight heatmaps omit stale shooters and use a recorded death when a fresh pose is absent', () => {
+  const round = { number: 1, start: 0, end: 3000 }
+  const match = new Replay(validate({ ...data, rounds: [round], tracks: [
+    { p: 1, samples: [0, 50, 20, 0, 0, 0] }, { p: 2, samples: [0, 20, 10, 0, 0, 0] },
+  ], states: [], events: [{ kind: 'kill', p: 1, target: 2, t: 3000, at: [520, 650, 0] }] }))
+  const bins = mode => heatmap(match, round, { mode, who: 'all', all: false }, 100)
+  assert.deepEqual(bins('kills'), [])
+  assert.deepEqual(bins('deaths'), [{ point: [550, 650], count: 1 }])
+})
+
 test('effect motion respects observed timestamps and rejects malformed coordinates', () => {
   const event = { t: 100, kind: 'smoke', at: [1, 2, 3], motion: [200, 4, 5, 6, 500, 7, 8, 9] }
   assert.deepEqual(positionAt(event, 150), [1, 2, 3])

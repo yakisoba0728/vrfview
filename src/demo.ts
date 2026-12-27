@@ -144,7 +144,7 @@ export function demo(map: DemoMap = 'Foundry') {
       add(50000, 'plant', { p: a + 2, at: target, site: 'ABC'[site], seconds: 45 })
       for (let t = 55000; t < post; t += 5000) add(t, 'fuse', { seconds: (95000 - t) / 1000 })
     }
-    const losses = new Map<number, number>()
+    const losses = new Map<number, { at: number, until?: number }>()
     function burst(t: number, shooter: number, victim: number, fatal: boolean) {
       const from = position(shooter, t), hit = position(victim, t)
       const length = Math.max(1, Math.hypot(from[0] - hit[0], from[1] - hit[1]))
@@ -160,7 +160,7 @@ export function demo(map: DemoMap = 'Foundry') {
       const amount = blades ? 150 : fatal ? 156 : 36
       add(t, 'damage', { p: shooter, target: victim, amount, at: hit, weapon, lethal: fatal })
       if (fatal) {
-        losses.set(victim, t)
+        losses.set(victim, { at: t })
         add(t, 'kill', { p: shooter, target: victim, at: hit, weapon, head: shooter === a + 2 || victim % 2 === 1 })
         const helper = shooter === a + 2 ? a + 3 : shooter === d + 3 ? d + 2 : undefined
         if (helper) states.push({ p: seat(helper), t: start + t, assists: ++assists[seat(helper)] })
@@ -177,7 +177,7 @@ export function demo(map: DemoMap = 'Foundry') {
         { p, t: start + 28000, reloading: false, magazineAmmo: 15, reserveAmmo: 41 })
       add(39900, 'revive', { p: a + 4 })
       states.push({ t: start + 39900, p: seat(a + 4), hp: 100, armor: 0 })
-      losses.delete(a + 4)
+      losses.get(a + 4)!.until = 39900
     }
     burst(46600, a + 1, d + 2, false)
     burst(53300, a + 2, d + 1, true)
@@ -246,8 +246,9 @@ export function demo(map: DemoMap = 'Foundry') {
       states.push({ t: start, p: seat(id), hp: 100, armor: armor(id), armorType,
         weapon: gun(id), credits: 200 + ((id * 11 + r * 7) % 40) * 100,
         ult: (id * 3 + r) % 8, ultReady: (id * 3 + r) % 8 === 7, assists: openingAssists[seat(id)] })
-      const limit = losses.get(id) ?? end - start - 1
-      for (let ms = 0; ms <= limit; ms += 150) {
+      const death = losses.get(id)
+      for (let ms = 0; ms < end - start; ms += 150) {
+        if (death && ms > death.at && ms < (death.until ?? Infinity)) continue
         const [x, y, z] = position(id, ms)
         const aim = bind ? target : world(p.team === attack ? sites[id === a + 1 ? 0 : id === a + 5 ? 2 : site] :
           [id === d + 1 || id === d + 2 ? 35 : id === d + 5 ? 136 : 74, 62])

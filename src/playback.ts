@@ -7,7 +7,7 @@ import { nextSpike, spikeAt } from './spike.js'
 import type { Spike, SpikeMoment } from './spike.js'
 import { RoundAnalysis } from './tactics.js'
 import { indexVitals } from './vitals.js'
-import { advanceTime, inRound, lastAt, roundIndex, upperBound } from './time.js'
+import { advanceTime, inRound, lastAt, lastSeekTime, roundIndex, upperBound } from './time.js'
 import type { Moment } from './time.js'
 import { side, STRIDE } from './model.js'
 import type { Bundle, Player, Point, ReplayEvent, Round, State, Team, Vec } from './model.js'
@@ -142,6 +142,24 @@ export class Replay {
     return this.vitals.get(id)?.motionBounds(t, round.start, round.end) ?? [round.start, round.end]
   }
 
+  forEachPosition(visit: (p: number, round: Round, x: number, y: number, z: number) => void, only?: Round) {
+    const { rounds } = this.data
+    for (const r of only ? [only] : rounds) {
+      const end = lastSeekTime(rounds, r.number - 1)
+      for (const [p, a] of this.tracks) {
+        const stats = this.stats.get(p)!
+        let cursor = upperBound(stats, r.start - 1)
+        for (let i = sampleAfter(a, r.start - 1); i < a.length && a[i] <= end; i += STRIDE) {
+          while (cursor < stats.length && stats[cursor].t <= a[i]) cursor++
+          // Some pawns continue replicating after a kill. Retain the death tick itself.
+          const death = stats[cursor - 1]?.death
+          if (death && death.t >= r.start && death.t < a[i]) continue
+          visit(p, r, a[i + 1], a[i + 2], a[i + 3])
+        }
+      }
+    }
+  }
+
   nextKill(t: number) { return this.killList[upperBound(this.killList, t)] as ReplayEvent | undefined }
 
   firstAction(index: number) {
@@ -240,9 +258,8 @@ export function heatmap(replay: Replay, round: Round, options: Heat, size = 190)
   const bins = new Map<string, Bin>()
   const data = replay.data
   const teams = new Map(data.players.map(p => [p.id, p.team]))
-  function add(p: number, t: number, x: number, y: number) {
-    if (!options.all && (t < round.start || t >= round.end)) return
-    if (options.who !== 'all' && options.who !== p && options.who !== side(teams.get(p), data.rounds[roundIndex(data.rounds, t)])) return
+  function add(p: number, r: Round, x: number, y: number) {
+    if (options.who !== 'all' && options.who !== p && options.who !== side(teams.get(p), r)) return
     const i = Math.floor(x / size), j = Math.floor(y / size)
     const key = i + ',' + j
     const bin = bins.get(key) ?? { point: [(i + 0.5) * size, (j + 0.5) * size] as Point, count: 0 }
@@ -250,15 +267,14 @@ export function heatmap(replay: Replay, round: Round, options: Heat, size = 190)
     bins.set(key, bin)
   }
   if (options.mode === 'positions') {
-    for (const [p, samples] of replay.tracks) {
-      for (let i = 0; i < samples.length; i += STRIDE) add(p, samples[i], samples[i + 1], samples[i + 2])
-    }
+    replay.forEachPosition(add, options.all ? undefined : round)
   } else {
-    for (const e of replay.kills.flat()) {
-      const p = options.mode === 'kills' ? e.p : e.target
+    const source = options.mode === 'kills'
+    for (const e of options.all ? replay.killList : replay.kills[round.number - 1]) {
+      const p = source ? e.p : e.target
       if (!p) continue
-      const pose = replay.pose(p, e.t)
-      if (pose) add(p, e.t, pose.x, pose.y)
+      const pair = replay.engagement(e), at = source ? pair.from : pair.to
+      if (at) add(p, data.rounds[roundIndex(data.rounds, e.t)], at[0], at[1])
     }
   }
   return Array.from(bins.values())
