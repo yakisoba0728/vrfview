@@ -338,17 +338,20 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     projection.read()
     tracks = projection.tracks(hz)
     projection.enrich()
+    targets = views.get("map_targeting", ())
+    last_t = max(projection.last_t, max((row["time_ms"] for row in targets), default=0))
+    rounds = projection.rounds.segments(tracks, last_t, projection.events)
     projection.events.extend(
         map_targets(
-            views.get("map_targeting"),
+            targets,
             projection.effects,
             projection.players,
             projection.pawns,
             projection.subjects,
             tracks,
+            rounds,
         )
     )
-    rounds = projection.rounds.segments(tracks, projection.last_t, projection.events)
     projection.rounds.timeline(rounds, projection.events, projection.spike)
     attach_engagements(views.get("engagements"), rounds, projection.events, projection.states, source.diag)
     match_hits(rounds, projection.events, source.diag, projection.increases)

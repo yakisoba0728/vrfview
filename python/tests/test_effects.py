@@ -427,9 +427,40 @@ class TargetingTests(unittest.TestCase):
             "source": "typed row",
         }
 
-    def project(self, rows):
+    def project(self, rows, rounds=()):
         tracks = [{"p": 1, "samples": [90, 10, 0, 0, 90, 0, 100, 20, 1, 0, 100, 1]}]
-        return list(map_targets(rows, self.actors, self.players, {10: 1, 20: 2}, {"local": 1}, tracks))
+        return list(
+            map_targets(rows, self.actors, self.players, {10: 1, 11: 1, 20: 2}, {"local": 1}, tracks, rounds)
+        )
+
+    def test_cursors_require_continuous_ownership_life_and_round(self):
+        name = "Ability_Smonk_E_MapTargetSmokeV2"
+        self.actors = scene(actor(25, name, "Smonk", 100, 350), actor(25, name, "Smonk", 370, 1000))
+
+        def cursor(t, **changes):
+            return dict(self.row(t, "cursor", (t, 1, 0)), **changes)
+
+        events = self.project(
+            [
+                cursor(100),
+                cursor(120, ability=26),
+                cursor(200, owner=None),
+                cursor(260, ability=26),
+                cursor(300),
+                cursor(380),
+                cursor(390, owner=11),
+                cursor(400, owner=11),
+                cursor(510, owner=11),
+                cursor(520, owner=11, round=2),
+                self.row(550, "single", (0, 0, 0)),
+            ],
+            [{"start": 0}, {"start": 500}],
+        )
+        self.assertEqual(
+            [(e["t"], e.get("end")) for e in events],
+            [(550, None), (100, 101), (300, 301), (380, 381), (390, 401), (510, 511), (520, 521), (120, 261)],
+        )
+        self.assertEqual(self.actors.diag["unplacedTarget"], 1)
 
     def test_cursor_run_omits_missing_positions_and_gaps(self):
         records = [

@@ -144,7 +144,7 @@ export class ActorHistory {
     if (!form) return
     const body = binding(form.Instigator, t), state = binding(form.PlayerState, t), owner = binding(form.Owner, t)
     if (!body || !state || !owner || owner === id || owner === state || spawn.has(owner) || roster.has(owner) ||
-        spawn.get(body) !== state) return
+        spawn.get(body) !== state || [...spawn.values()].includes(owner)) return
     const actor = this.life(body, t), player = this.life(state, t)
     const source = agentCode(form.path)
     if (actor && player && source && actorName(form.path).startsWith(source + '_') && actorName(actor.path) === source + '_PC' &&
