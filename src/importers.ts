@@ -60,6 +60,28 @@ async function readLines(file: File, receive: (row: Row, index: number) => void,
 
 const order = ['net_guids', 'actors', 'events', 'fields', 'movement']
 
+const integer = 'json_integer', string = 'json_string'
+const registry = { net_guid: integer, path: string, outer_net_guid: integer }
+const fields = {
+  time_ms: integer, packet_id: integer, channel_index: integer, actor_net_guid: integer, object_net_guid: integer,
+  group_path: string, handle: integer, field_name: string, compatible_checksum: integer, bit_count: integer,
+  raw_bits: 'hex', value_i64: integer, value_f64: 'json_number_finite', value_bool: 'json_boolean', value_str: string,
+}
+
+function companionSchema(table: string, row: Row) {
+  const error = new ViewerError(table === 'fields' ? 'fieldCompanionError' : 'registryError')
+  if (!Array.isArray(row.columns) || !timestamp(row.rows)) throw error
+  const types = new Map<string, unknown>()
+  for (const c of row.columns) {
+    if (!record(c) || typeof c.name !== 'string' || types.has(c.name)) throw error
+    types.set(c.name, c.encoding)
+  }
+  // JSONL v1 uses the encoding, including for dictionary-encoded Arrow columns.
+  for (const [key, encoding] of Object.entries(table === 'fields' ? fields : registry)) {
+    if (types.get(key) !== encoding) throw error
+  }
+}
+
 // Verify the last handoff in each valplay group before replaying the full field history.
 class FieldCompanion {
   private remaining = new Set<string>()
@@ -76,6 +98,10 @@ class FieldCompanion {
   }
 
   field(row: Row) {
+    if (!timestamp(row.time_ms) || !timestamp(row.packet_id) || !timestamp(row.channel_index) ||
+        !('actor_net_guid' in row && 'object_net_guid' in row && 'group_path' in row && 'field_name' in row &&
+          'bit_count' in row && 'handle' in row && 'compatible_checksum' in row && 'raw_bits' in row &&
+          'value_i64' in row && 'value_f64' in row && 'value_bool' in row && 'value_str' in row)) throw new ViewerError('fieldCompanionError')
     const key = row.field_name
     if (key !== 'PlayerState' && key !== 'NewCurrentEquippable') return
     if (this.remaining.delete([row.time_ms, row.actor_net_guid, key, row.value_i64].join('/'))) this.matched = true
@@ -114,7 +140,10 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
       if (!['events.ndjson', 'movement.ndjson'].includes(name(file))) throw new ViewerError('ndjsonError')
     } else {
       if (!name(file).endsWith('.jsonl')) throw new ViewerError('filesError')
-      await readLines(file, row => { table = header(row) }, progress, 1)
+      await readLines(file, row => {
+        table = header(row)
+        if (valplay && (table === 'fields' || table === 'net_guids')) companionSchema(table, row)
+      }, progress, 1)
       if (valplay && table !== 'net_guids' && table !== 'fields') throw new ViewerError('filesError')
     }
     if (tables.has(table)) throw new ViewerError('filesError')

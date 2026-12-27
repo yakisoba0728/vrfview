@@ -4,8 +4,18 @@ import { gzipSync } from 'node:zlib'
 import { loadFiles } from '../dist/importers.js'
 import { Replay } from '../dist/playback.js'
 
-function table(name, rows, compressed = false) {
-  const header = { type: 'schema', format: 'vrfkit.parquet-jsonl', version: 1, rows: rows.length, table: name }
+const columns = (names, other = {}) => names.split(' ').map(name => ({ name, encoding: other[name] ?? 'json_integer' }))
+const registrySchema = columns('net_guid path outer_net_guid', { path: 'json_string' })
+const fieldSchema = columns('time_ms packet_id channel_index actor_net_guid object_net_guid group_path handle field_name ' +
+  'compatible_checksum bit_count raw_bits value_i64 value_f64 value_bool value_str', {
+  group_path: 'json_string', field_name: 'json_string', raw_bits: 'hex',
+  value_f64: 'json_number_finite', value_bool: 'json_boolean', value_str: 'json_string',
+})
+const fullRow = r => ({ ...Object.fromEntries(fieldSchema.map(c => [c.name, null])),
+  channel_index: 0, packet_id: r.time_ms, bit_count: 0, handle: 0, group_path: '', ...r })
+
+function table(name, rows, compressed = false, schema = name === 'net_guids' ? registrySchema : undefined) {
+  const header = { type: 'schema', format: 'vrfkit.parquet-jsonl', version: 1, rows: rows.length, table: name, columns: schema }
   const data = [header, ...rows.map(values => ({ type: 'row', values }))].map(v => JSON.stringify(v)).join('\n')
   return new File([compressed ? gzipSync(data) : data], 'input.jsonl' + (compressed ? '.gz' : ''))
 }
@@ -209,7 +219,7 @@ test('matching typed fields restore grouped life writes without duplicating valp
     { type: 'server_timeline_event', event_group: 'roundStarted', word0: 0, time_ms: 0 },
     { type: 'export_group_received', actor_net_guid: 10, time_ms: 10, payload: { PlayerState: 1 } },
     { type: 'rpc_received', time_ms: 100, actor_net_guid: 20, function_name: 'MulticastNotifyDamage_Base',
-      payload: { DamageDealt: 28, DamagerPlayerState: 1 } },
+      payload: { DamageDealt: 28.5, DamagerPlayerState: 1 } },
     { type: 'valorant_shot_received', time_ms: 95, shot: { firing_player_state: 1, ammo_remaining: 22 } },
   ])
   const rows = [
@@ -217,21 +227,33 @@ test('matching typed fields restore grouped life writes without duplicating valp
     field(10, 1, 'Subject', 'local-actor', { compatible_checksum: 739601100 }),
     ...rpc(30, 60, 'MulticastSetPhase', { NewPhase: 4 }),
     ...rpc(80, 10, 'AbilityCastsThisRound[0]', { Player: 'local-actor', Round: 0, Slot: 5, CastTime: 0.05, RoundPhase: 4 }),
-    ...rpc(100, 20, 'MulticastNotifyDamage_Base', { DamageDealt: 28, DamagerPlayerState: 1,
+    field(100, 20, 'MulticastNotifyDamage_Base.DamageDealt', null, { value_f64: 28.5 }),
+    ...rpc(100, 20, 'MulticastNotifyDamage_Base', { DamagerPlayerState: 1,
       'LifeChangeEvents[0].ChangedComponent': 101, 'LifeChangeEvents[0].LifeResult': 72 }),
   ]
   const source = (count = rows.length) => manifest({ adapter: { net_guid_rows_read: 1, field_rows_read: count },
     players: [{ actor_net_guid: 1, character_net_guid: 10 }, { actor_net_guid: 2, character_net_guid: 20 }] })
   const movement = ndjson('movement', [move(10), move(20), move(20, 150)])
-  const fields = table('fields', rows, true)
+  const fields = table('fields', rows.map(fullRow), true, fieldSchema)
   const doc = await loadFiles([movement, fields, events, registry, source()])
   assert.deepEqual(doc.events.map(e => e.kind), ['ability', 'shot', 'damage'])
+  assert.equal(doc.events.at(-1).amount, 28.5)
+  assert.equal((await loadFiles([movement, events, source()])).events.at(-1).amount, 28.5)
   assert.equal(JSON.stringify(doc).includes('local-actor'), false)
   assert.equal(player(new Replay(doc), 100, 2).hp, 72)
-  const mismatch = table('fields', [field(10, 10, 'PlayerState', 2), ...rows.slice(1)])
+  const mismatch = table('fields', [field(10, 10, 'PlayerState', 2), ...rows.slice(1)].map(fullRow), false, fieldSchema)
   for (const group of [[source(), fields], [source(9), fields, registry], [source(), mismatch, registry]]) {
     await assert.rejects(loadFiles([movement, events, ...group]), e => e.notice.key === 'fieldCompanionError')
   }
+  for (const schema of [undefined, fieldSchema.filter(c => c.name !== 'value_f64'),
+    fieldSchema.map(c => c.name === 'value_bool' ? { ...c, encoding: 'json_string' } : c), [...fieldSchema, fieldSchema[1]]]) {
+    const partial = table('fields', rows.map(fullRow), false, schema)
+    await assert.rejects(loadFiles([movement, events, source(), registry, partial]), e => e.notice.key === 'fieldCompanionError')
+  }
+  const omitted = rows.map(fullRow)
+  delete omitted.at(-1).value_f64
+  await assert.rejects(loadFiles([movement, events, source(), registry, table('fields', omitted, false, fieldSchema)]),
+    e => e.notice.key === 'fieldCompanionError')
 })
 
 test('valplay accepts a matching registry and verifies ammo layouts and explicit weapon evidence', async () => {
@@ -269,6 +291,13 @@ test('valplay accepts a matching registry and verifies ammo layouts and explicit
   for (const pair of [[source(8), events()], [source(), events('Phantom')], [manifest(), events()]]) {
     await assert.rejects(loadFiles([movement, registry, ...pair]), e => e.notice.key === 'registryError')
   }
+  const valid = { net_guid: 100, path: 'MagazineAmmo', outer_net_guid: 30 }
+  for (const other of [
+    table('net_guids', [valid], false, registrySchema.slice(0, 2)),
+    table('net_guids', [{ ...valid, outer_net_guid: 31 }]),
+  ]) await assert.rejects(loadFiles([movement, source(1), events(), other]), e => e.notice.key === 'registryError')
+  await assert.rejects(loadFiles([movement, source(2), events(), table('net_guids', [valid, valid])]),
+    e => e.notice.key === 'registryError')
   await assert.rejects(loadFiles([events(), movement, table('movement', [move(10)])]), e => e.notice.key === 'filesError')
 })
 
@@ -388,7 +417,8 @@ test('wall points require exact layouts and matching actors in both interchange 
     { type: 'export_group_received', time_ms: 10, actor_net_guid: 10, payload: { PlayerState: 1 } },
   ])
   const group_path = path + '.GameObject_Sprinter_4_Tunnel_C_ClassNetCache'
-  const companion = table('fields', [field(10, 10, 'PlayerState', 1), point(12, 100, { group_path }), point(22, 225, { group_path })])
+  const companion = table('fields', [field(10, 10, 'PlayerState', 1), point(12, 100, { group_path }),
+    point(22, 225, { group_path })].map(fullRow), false, fieldSchema)
   const paired = await loadFiles([metadata, registry, eventsWithOwner, ndjson('movement', [move(10)]), companion])
   assert.deepEqual(paired.events.find(e => e.kind === 'wall').times, [12, 22])
 })

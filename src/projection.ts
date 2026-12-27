@@ -226,6 +226,8 @@ export class Projection {
   receive(r: Row, table: string) {
     if (table === 'movement') return this.movement(r)
     if (table === 'net_guids') {
+      if (this.mode === 'valplay' && (!time(r.net_guid) || !r.net_guid || this.actors.registry.has(r.net_guid) ||
+          typeof r.path !== 'string' || r.outer_net_guid != null && !time(r.outer_net_guid))) throw new ViewerError('registryError')
       if (time(r.net_guid) && r.net_guid) {
         if (typeof r.path === 'string') this.actors.registry.set(r.net_guid, { path: r.path, outer: num(r.outer_net_guid) })
         else this.actors.registry.delete(r.net_guid)
@@ -241,6 +243,14 @@ export class Projection {
       time(this.manifest.duration_ms) && t === this.manifest.duration_ms + 1
     if (!trailingClose) this.end = Math.max(this.end, t)
     const id = time(r.actor_net_guid) ? r.actor_net_guid : 0
+    if (this.mode === 'valplay' && this.tables.net_guids !== undefined) {
+      const group = table === 'fields' ? r.group_path : r.export_group_path
+      const k = group === '/Script/ShooterGame.AmmoComponent' ? 'AuthResourceAmount' :
+        group === '/Script/ShooterGame.EquippableStateMachineComponent' ? 'CurrentState' :
+        group === '/Script/ShooterGame.AbilityRadiusComponent' ? 'RuntimeRadius' : undefined
+      if (k && (r.field_name === k || record(r.payload) && k in r.payload) &&
+          (!time(r.object_net_guid) || this.actors.registry.get(r.object_net_guid)?.outer !== id)) throw new ViewerError('registryError')
+    }
     if (table === 'fields') return this.fields.receive(t, id, r)
     if (table === 'actors') {
       if (r.event === 'open' || r.event === 'close') this.actors.actor(t, id, r.event === 'open', str(r.class_path),
