@@ -888,3 +888,99 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }
 }
+
+/* View selector and 3D stage. Compact headers share the left end of the round strip. */
+#view-switch {
+  display: flex; align-items: center; flex: none; padding: 2px;
+  border: 1px solid var(--line); border-radius: 9px; background: #0a1018;
+}
+#view-switch button { min-height: 28px; padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+#view-switch button:not(.active) { color: var(--muted); }
+@media (min-width: 1221px) {
+  .identity { max-width: calc(50% - 230px); }
+}
+@media (max-width: 1220px) {
+  #view-switch {
+    position: absolute; left: var(--margin); top: calc(var(--header) + var(--rounds) / 2 - 1px);
+    transform: translateY(-50%); z-index: 1;
+  }
+  .rounds { padding-left: calc(var(--margin) + 88px); }
+  .rounds > strong { display: none; }
+  body.pending #view-switch { visibility: hidden; }
+}
+@media (max-width: 930px) {
+  #view-switch { padding: 0; }
+  #view-switch button { min-width: 44px; min-height: 44px; }
+  .rounds { padding-left: calc(var(--margin) + 94px); }
+}
+@media (max-width: 499px) and (max-height: 572px) {
+  body:has(#inspector:not([hidden])) #view-switch { visibility: hidden; }
+}
+@media (max-width: 499px) and (max-height: 508px), (max-width: 930px) and (max-height: 368px) {
+  body:has(#tools:not([hidden])) #view-switch { visibility: hidden; }
+}
+.in-3d :is(#zoom, #scale, #heat-legend, #coordinates, #draw, .heat-toggle, #game-alignment,
+  #map-options, #custom-map, #layer-options, #custom-preset, .presets, .line:has(#trail, #map-mode, #defaults)) {
+  display: none;
+}
+#view3d, #scene3d, #overlay3d { position: absolute; inset: 0; width: 100%; height: 100%; }
+#scene3d { cursor: grab; touch-action: none; outline-offset: -2px; }
+#scene3d:active { cursor: grabbing; }
+#view3d[data-camera="pov"] #scene3d { cursor: crosshair; }
+#overlay3d { pointer-events: none; }
+#toolbar3d, #maps3d {
+  display: flex; align-items: center; gap: 2px; width: max-content; max-width: calc(100% - 20px);
+  color: #ccdae6; background: #111c28f5; border-color: #374757;
+}
+#toolbar3d { left: 50%; top: 10px; transform: translateX(-50%); overflow-x: auto; }
+#toolbar3d .divider { height: 19px; flex: none; border-left: 1px solid #3b4a59; margin: 0 4px; }
+#toolbar3d .short { display: none; }
+#view3d button { min-height: 32px; padding: 5px 8px; gap: 5px; font-size: 12px; flex: none; }
+#view3d button:focus-visible { outline-offset: -2px; }
+#view3d svg { width: 16px; height: 16px; }
+#maps3d { left: 10px; bottom: 10px; }
+#model3d {
+  min-width: 0; max-width: 25cqw; padding: 4px 8px; margin-right: 3px; border-radius: 5px;
+  color: #afc2d2; background: #22303e; font-size: 11.5px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#model3d.loaded { color: var(--mint); background: #193734; }
+#hint3d, #status3d {
+  position: absolute; padding: 7px 11px; background: #101923ee; border-radius: 8px;
+  font-size: 12px; line-height: 1.45; pointer-events: none;
+}
+#hint3d { bottom: 14px; right: 10px; color: #c2d1dd; max-width: 47%; }
+#status3d {
+  z-index: 1; left: 10px; bottom: 58px; max-width: calc(100% - 20px); overflow-wrap: anywhere;
+  border: 1px solid #785c33; color: var(--gold);
+}
+.in-3d #following { top: 58px; padding: 5px 10px; }
+#view3d[data-camera="free"] ~ #following { display: none; }
+.in-3d .focus-info > span { display: none; }
+.in-3d #spotlight { bottom: 62px; }
+#help3d p { margin: 9px 0; font-size: 13px; }
+@container (max-width: 795px) {
+  #hint3d { display: none; }
+}
+@container (max-width: 630px) {
+  #toolbar3d :is(#cut3d, #sights3d, #labels3d) span, #toolbar3d .divider { display: none; }
+  #view3d button { min-width: 34px; padding-inline: 6px; }
+}
+@media (max-width: 930px) {
+  #toolbar3d, #maps3d { max-width: calc(100% - 8px); padding: 1px; gap: 0; }
+  #toolbar3d { top: 4px; }
+  #maps3d { left: 4px; bottom: 4px; }
+  #view3d button { min-width: 44px; min-height: 44px; }
+}
+@container (max-width: 380px) {
+  #toolbar3d button { padding-inline: 2px; }
+  #toolbar3d :is(#free3d, #pov3d) span:first-child { display: none; }
+  #toolbar3d .short { display: inline; }
+}
+@container (max-width: 355px) {
+  #open3d span { display: none; }
+  #model3d { max-width: 54cqw; }
+}
+@container (max-height: 260px) {
+  .in-3d #following, #hint3d { display: none; }
+}

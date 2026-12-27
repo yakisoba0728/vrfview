@@ -111,12 +111,22 @@ export class Camera3D {
 
   private fit() {
     const { forward, up, right } = basis(look(this.yaw, this.pitch), vertical)
-    // Fit each corner independently. Near corners require more clearance in perspective.
-    const x = halfFov * this.width / this.height * 0.91, y = halfFov * 0.83
-    this.distance = Math.max(5, ...corners(this.bounds).map(corner => {
-      const v = sub(corner, this.target)
-      return Math.max(Math.abs(dot(v, right)) / x, Math.abs(dot(v, up)) / y) - dot(v, forward)
-    }))
+    // Solve both sides of each perspective frustum at once. Near corners need
+    // more clearance, so the projected centre differs from the bounds centre.
+    const origin = center(this.bounds)
+    const points = corners(this.bounds).map(corner => sub(corner, origin))
+    const fitAxis = (axis: Vec, slope: number) => {
+      const lo = Math.min(...points.map(p => dot(p, axis) + slope * dot(p, forward)))
+      const hi = Math.max(...points.map(p => dot(p, axis) - slope * dot(p, forward)))
+      return { distance: (hi - lo) / (2 * slope), offset: scale(axis, (lo + hi) / 2) }
+    }
+    const x = fitAxis(right, halfFov * this.width / this.height * 0.94)
+    const y = fitAxis(up, halfFov * clamp(1 - 110 / this.height, 0.62, 0.88))
+    const offset = add(x.offset, y.offset)
+    // Orbit around the centre elevation even after fitting a wide, shallow floor.
+    const shift = -offset[1] / forward[1]
+    this.target = add(origin, add(offset, scale(forward, shift)))
+    this.distance = Math.max(5, x.distance, y.distance) + shift
   }
 
   reset() {
@@ -174,6 +184,7 @@ export class Camera3D {
   }
 
   focusOn(id: number, now: number, instant = false) {
+    if (this.mode === 'pov') return
     if (this.mode === 'free') this.switch('orbit')
     this.pristine = false
     this.focus = { id, start: instant ? -Infinity : now, from: this.target, distance: this.distance }

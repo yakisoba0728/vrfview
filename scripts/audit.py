@@ -50,7 +50,11 @@ LINK = re.compile(r"https?://[a-z0-9.-]+(?::\d+)?", re.IGNORECASE)
 
 
 def inspect(path: Path, data: bytes) -> list[str]:
-    if path.suffix.lower() in DISALLOWED or path.name.lower() in {"manifest.json", "maps-manifest.json", ".env"}:
+    if path.suffix.lower() in DISALLOWED or path.name.lower() in {
+        "manifest.json",
+        "maps-manifest.json",
+        ".env",
+    }:
         return ["replay, media or local data file"]
     if path.name.endswith(".vrfview.json") or len(data) > 1_000_000 or b"\0" in data:
         return ["bundle, large file or binary"]
