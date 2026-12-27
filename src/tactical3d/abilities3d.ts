@@ -125,7 +125,7 @@ function ribbon(b: Batches, e: ReplayEvent, time: number, color: Color, eye?: Ve
       const distance = Math.hypot(...delta)
       if (distance > 0.001 && distance <= 0.14 * (t - previous)) {
         let normal = cross(delta, eye ? sub(eye, last) : up)
-        if (Math.hypot(...normal) < 1e-6) normal = cross(delta, [1, 0, 0])
+        if (Math.hypot(...normal) < 1e-6) normal = cross(delta, Math.abs(delta[0]) < 0.9 * distance ? [1, 0, 0] : up)
         const width = scale(unit(normal), 0.065)
         const fade = (t: number) => alpha(color, 1 - (time - t) / 720)
         b.translucent.quad(sub(last, width), add(last, width), add(point, width), sub(point, width), fade(previous), fade(t))
@@ -166,7 +166,10 @@ function placedEffects(b: Batches, frame: Frame, opts: AbilityOptions) {
     const caster = e.p ? players.get(e.p) : undefined
     const agent = labelFor('agents', e.effectAgent ?? caster?.agent ?? '')
     const className = opts.classFor?.(e)
-    const spec = resolveAbilitySpec(opts.specs, { kind: e.kind, className, agent, slot: e.slot })
+    // In v1 the placed sonar bolt and reveal source use the generic summon flag. Their cast
+    // markers lack that flag, and mobile scout actors occupy a different inventory slot.
+    const actorKind = e.summon && e.slot === 5 && (agent === 'Sova' || agent === 'Fade') ? 'recon' : undefined
+    const spec = resolveAbilitySpec(opts.specs, { kind: e.kind, actorKind, className, agent, slot: e.slot })
     const kind = spec.kind
     const remainingMs = e.end === undefined ? undefined : e.end - t
     const remaining = remainingMs ?? e.t + 750 - t
@@ -235,7 +238,7 @@ function placedEffects(b: Batches, frame: Frame, opts: AbilityOptions) {
 }
 
 export function writeAbilityGeometry(batches: Batches, replay: Replay, frame: Frame, options: AbilityOptions) {
-  const spike = writeSpike(batches, frame, options)
+  const spike = writeSpike(batches, frame, options, replay.plants[frame.index]?.t)
   writeCombat(batches, replay, frame, options)
   return { spike, ...placedEffects(batches, frame, options) }
 }

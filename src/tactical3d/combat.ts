@@ -87,7 +87,7 @@ export function writeCombat(batches: Batches, replay: Replay, frame: Frame, opti
   }
 }
 
-export function writeSpike(batches: Batches, frame: Frame, options: CombatOptions) {
+export function writeSpike(batches: Batches, frame: Frame, options: CombatOptions, plantedAt?: number) {
   const s = frame.spike
   if (!s || options.spike === false || s.status === 'exploded') return
   const at = spikePoint(frame, options.originCm)
@@ -111,8 +111,9 @@ export function writeSpike(batches: Batches, frame: Frame, options: CombatOption
   }
   if (s.status === 'planting') {
     const start = s.attemptStart, end = s.attemptEnd
-    // A measured attempt interval may also end in cancellation. Show only elapsed attempt time.
-    const elapsed = start !== undefined && end !== undefined && end > start ? (frame.t - start) / (end - start) : undefined
+    // A cancelled tap has an interval but gives no evidence about progress toward completion.
+    const elapsed = start !== undefined && end !== undefined && end === plantedAt && end > start ?
+      (frame.t - start) / (end - start) : undefined
     lines.ring(lift(at, 0.07), 1.12, color, elapsed ?? 1, 3.3, elapsed === undefined)
   }
   if (planted) {

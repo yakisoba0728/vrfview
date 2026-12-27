@@ -111,8 +111,24 @@ test('projectile ribbons use past observations only, expire through gaps and exc
   assert.equal(build(r, 199).lines.indices.length, 0)
   assert.equal(build(r, 210).lines.indices.length, 2)
   assert.equal(build(r, 320).lines.indices.length, 4)
+  const horizontal = replay([{ ...event, motion: [200, 600, 250, 150, 300, 700, 250, 150] }])
+  assert.equal(build(horizontal, 320, { eye: [8, 1.5, -2.5] }).translucent.indices.length,
+    build(horizontal, 150).translucent.indices.length + 12)
   assert.equal(build(r, 1350).lines.indices.length, 0)
   assert.equal(length(build(replay([{ ...event, targeting: 'cursor' }]), 400)), 0)
+})
+
+test('placed recon sources scan, while casts and mobile scouts do not', () => {
+  for (const agent of ['Sova', 'Fade']) {
+    const placement = { ...effect, kind: 'ability', slot: 5, referenceRadius: 2750 }
+    const shown = e => build(replay([e], agent), 500).anchors[0]
+    assert.equal(shown(placement).kind, 'projectile')
+    assert.equal(shown({ ...placement, summon: true, slot: 3 }).kind, 'projectile')
+    const active = shown({ ...placement, summon: true })
+    assert.equal(active.kind, 'recon')
+    assert.equal(active.radiusM, 27.5)
+    assert.equal(active.radiusSource, 'reference')
+  }
 })
 
 test('Spike visuals change with custody, attempts, post-plant clock, checkpoints and closure', () => {
@@ -132,6 +148,10 @@ test('Spike visuals change with custody, attempts, post-plant clock, checkpoints
   assert.equal(buildAbilityGeometry(r, unknown, { sightlines: false }).lines.widths.length, 96)
   assert.equal(build(r, 400).spike.status, 'dropped')
   assert.equal(build(r, 2500).lines.widths.at(-1), Math.fround(3.3))
+  const tap = replay([{ kind: 'planting', t: 400, end: 600, p: 1, outcome: 'cancelled' }])
+  const strokes = g => g.lines.widths.filter(v => v === Math.fround(3.3)).length
+  assert.equal(strokes(build(tap, 599)), 24)
+  assert.equal(strokes(build(r, 4499)), 48)
   const full = build(r, 4600), noBlast = build(r, 4600, { blastRadiusM: 0 })
   assert.equal(full.spike.status, 'planted')
   assert.ok(full.translucent.indices.length > noBlast.translucent.indices.length)
