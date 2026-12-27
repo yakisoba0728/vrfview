@@ -5,6 +5,7 @@ import type { Resolve, Row } from './interchange.js'
 import { sampleAfter } from './motion.js'
 
 export type Reset = { t: number, body: number, at: Vec, yaw: number }
+type Tail = { id: number, t: number, x: number, y: number, z: number, yaw: number, pitch: number }
 
 export function resetPose(t: number, payload: Row): Reset | undefined {
   const body = payload.ShooterCharacter, at = vector(payload.Translation)
@@ -21,6 +22,7 @@ export class MotionReader {
   private boundaries: number[]
   private resets = new Map<number, Reset[]>()
   private projected: Reset[] = []
+  private pending = new Map<number, Tail>()
 
   constructor(private tracks: Map<number, number[]>, private owners: Map<number, number>,
     boundaries: number[], private diag: Record<string, number>, resets: Reset[]) {
@@ -65,18 +67,35 @@ export class MotionReader {
     while (pending?.length && pending[0].t <= t) {
       const pose = pending.shift()!
       this.projected.push(pose)
-      this.add(id, pose.t, ...pose.at, pose.yaw, 0)
+      this.queue(id, pose.t, ...pose.at, pose.yaw, 0)
     }
-    return this.add(id, t, x, y, z, r.yaw, r.pitch)
+    return this.queue(id, t, x, y, z, r.yaw, r.pitch)
   }
 
-  private add(id: number, t: number, x: number, y: number, z: number, yaw: number, pitch: number) {
-    let samples = this.tracks.get(id)
-    if (!samples) this.tracks.set(id, samples = [])
-    const last = samples.length - STRIDE
-    if (last >= 0 && t < samples[last]) {
+  private queue(id: number, t: number, x: number, y: number, z: number, yaw: number, pitch: number) {
+    const key = this.owners.get(id) ?? -id, prior = this.pending.get(key)
+    if (prior && prior.id === id && t < prior.t) {
       this.diag.skippedMovement++
       return 0
+    }
+    if (prior?.t === t) this.diag.duplicateTimes++
+    else if (prior) this.add(prior)
+    if (!this.tracks.has(id)) this.tracks.set(id, [])
+    this.pending.set(key, { id, t, x, y, z, yaw, pitch })
+    return t
+  }
+
+  flush() {
+    for (const sample of this.pending.values()) this.add(sample)
+    this.pending.clear()
+    for (const [id, rows] of this.tracks) if (!rows.length) this.tracks.delete(id)
+  }
+
+  private add({ id, t, x, y, z, yaw, pitch }: Tail) {
+    const samples = this.tracks.get(id)!, last = samples.length - STRIDE
+    if (last >= 0 && t <= samples[last]) {
+      this.diag.skippedMovement++
+      return
     }
     const owner = this.owners.get(id), previous = owner && this.lastBody.get(owner)
     const changed = previous && previous !== id
@@ -84,10 +103,7 @@ export class MotionReader {
       if (previous) this.pinned.set(previous, this.tracks.get(previous)!.at(-STRIDE)!)
       this.lastBody.set(owner, id)
     }
-    if (last >= 0 && samples[last] === t) {
-      samples.length = last
-      this.diag.duplicateTimes++
-    } else if (last >= 0) {
+    if (last >= 0) {
       const prev = samples[last]
       if (changed || t - prev > 1000 || Math.abs(x - samples[last + 1]) >= 500 || Math.abs(y - samples[last + 2]) >= 500 ||
           Math.abs(z - samples[last + 3]) >= 500 || this.boundaries[sampleAfter(this.boundaries, prev, 1)] <= t) {
@@ -96,6 +112,5 @@ export class MotionReader {
           Math.floor(prev * 12 / 1000) === Math.floor(samples[last - STRIDE] * 12 / 1000)) samples.length = last
     }
     samples.push(t, x, y, z, yaw, pitch)
-    return t
   }
 }

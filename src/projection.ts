@@ -243,6 +243,7 @@ export class Projection {
 
   finish(): Bundle {
     this.fields.flush()
+    this.motion?.flush()
     const { tracks, players, resolve, anonymous } = this.players()
     this.gear.finalize()
     const states: State[] = []
@@ -256,7 +257,11 @@ export class Projection {
     }
     states.sort((a, b) => a.t - b.t)
     const events = this.actors.effects(resolve, players)
-    const duration = Math.max(this.end, time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0)
+    const declared = time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0
+    // A trailing packet can close an actor one millisecond past the recording.
+    const duration = declared && this.end === declared + 1 && (states.at(-1)?.t ?? 0) <= declared &&
+      tracks.every(tr => tr.samples.at(-STRIDE)! <= declared) && this.references.every(r => r.event.t <= declared)
+      ? declared : Math.max(this.end, declared)
     const owner = (id: number, t: number) => {
       const p = resolve(id)
       if (p) return p

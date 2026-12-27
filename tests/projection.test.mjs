@@ -264,3 +264,13 @@ test('a self-attributed fall needs a unique hit and an aligned kill counter befo
   assert.deepEqual(await run([score(1, 100), ...hit, score(1)]), [2, undefined, 0])
   assert.deepEqual(await run([...hit, ...hit, score(1)]), [2, undefined, 0])
 })
+
+test('same-tick corrections are resolved before deciding whether a jump needs two samples', async () => {
+  const movement = table('movement', [move(10, 0, 10), move(10, 20, 12), move(10, 43, 14),
+    move(10, 43, 890), move(10, 55, 895), move(10, 92, 900)])
+  const replay = new Replay(await loadFiles([movement, manifest(), table('actors', [actor(10, '/Characters/Deadeye/Deadeye_PC'), close(10, 9001)])]))
+  assert.equal(replay.data.rounds[0].end, 9000)
+  assert.deepEqual(replay.data.tracks[0].samples.filter((_, i) => i % 6 === 0), [0, 20, 43, 92])
+  assert.equal(replay.pose(1, 42).x, 12)
+  assert.equal(replay.pose(1, 43).x, 890)
+})

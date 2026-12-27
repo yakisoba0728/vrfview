@@ -25,8 +25,9 @@ export function angleDelta(a: number, b: number) {
 }
 export const movementGap = 1250
 export function continuous(a: ArrayLike<number>, i: number, j: number) {
-  return a[j] - a[i] <= movementGap &&
-    Math.hypot(a[j + 1] - a[i + 1], a[j + 2] - a[i + 2], a[j + 3] - a[i + 3]) < 1600
+  const elapsed = a[j] - a[i]
+  const distance = Math.hypot(a[j + 1] - a[i + 1], a[j + 2] - a[i + 2], a[j + 3] - a[i + 3])
+  return elapsed <= movementGap && distance < 1600 && (elapsed > 50 || distance < 500)
 }
 export function interpolate(a: ArrayLike<number> | undefined, t: number,
                             start = -Infinity, end = Infinity, fresh = false): Pose | undefined {
