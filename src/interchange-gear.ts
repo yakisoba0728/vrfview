@@ -185,24 +185,30 @@ export class Gear {
     if (body && this.current.get(body) === item) this.updates.push({ pawn: body, changes: { t, ...ammo } })
   }
 
-  ammo(t: number, item: number, row: Row, v: unknown) {
+  ammo(t: number, item: number, row: Row, v: unknown, diag: Record<string, number>) {
     const id = row.object_net_guid
     if (!timestamp(id)) return
     const component = this.actors.registry.get(id)
-    if (component?.outer !== item) return
+    const amount = row.field_name === 'AuthResourceAmount'
+    if (!component || !(amount ? ['MagazineAmmo', 'ReserveAmmo'] : ['EquippableStateMachine']).includes(component.path)) return
+    const layout = '/Script/ShooterGame.' + (amount ? 'AmmoComponent' : 'EquippableStateMachineComponent')
+    const expected = amount ? classes.checksums.AuthResourceAmount : classes.checksums.CurrentState
+    if (component.outer !== item || row.group_path && row.group_path !== layout ||
+        (row.compatible_checksum == null ? row.group_path || !weapon(this.actors.itemPath(item, t)) : row.compatible_checksum !== expected)) {
+      diag.unverifiedFieldLayout++
+      return
+    }
     const ammo = this.amounts.get(item) ?? {}
-    if (row.field_name === 'AuthResourceAmount' && row.compatible_checksum === classes.checksums.AuthResourceAmount &&
-        ['MagazineAmmo', 'ReserveAmmo'].includes(component.path)) {
+    if (amount) {
       ammo[component.path === 'MagazineAmmo' ? 'magazineAmmo' : 'reserveAmmo'] = timestamp(v) ? v : null
-    } else if (row.field_name === 'CurrentState' && row.compatible_checksum === classes.checksums.CurrentState &&
-        component.path === 'EquippableStateMachine') {
+    } else {
       const state = timestamp(v) && this.actors.registry.get(v)?.path
       const active = state === 'ReloadState' || state === 'ReloadStateEmpty'
       if (!active && ammo.reloading === undefined) return
       const reloading = state ? active : null
       if (ammo.reloading === reloading) return
       ammo.reloading = reloading
-    } else return
+    }
     this.amounts.set(item, ammo)
     const body = this.owners.get(item)
     if (body && this.current.get(body) === item) this.updates.push({ pawn: body, changes: { t, ...ammo } })

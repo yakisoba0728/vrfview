@@ -127,16 +127,28 @@ class DirectTests(unittest.TestCase):
             (102, "EquippableStateMachine", 21),
             (103, "ReloadState", 21),
             (104, "InventoryComponent", 10),
+            (105, "MagazineAmmo", 88),
         ]:
             registry.append({"net_guid": n, "path": name, "outer_net_guid": owner})
         pq.write_table(pa.Table.from_pylist(registry), path)
         self.field(50, 21, "Owner", 10)
         self.field(51, 10, "NewCurrentEquippable", 21, object_net_guid=104)
-        self.field(52, 21, "AuthResourceAmount", 7, object_net_guid=100)
+        self.field(52, 21, "AuthResourceAmount", 7, object_net_guid=100, compatible_checksum=None)
         self.field(53, 21, "AuthResourceAmount", 42, object_net_guid=101)
-        self.field(54, 21, "CurrentState", 103, object_net_guid=102)
+        self.field(54, 21, "CurrentState", 103, object_net_guid=102, compatible_checksum=None)
         self.field(55, 88, "CurrentState", 7, compatible_checksum=1)
         self.field(56, 21, "Owner", 0)
+        self.field(
+            55,
+            21,
+            "AuthResourceAmount",
+            5,
+            object_net_guid=100,
+            compatible_checksum=None,
+            group_path="/Script/ShooterGame.AmmoComponent",
+        )
+        self.field(55, 21, "AuthResourceAmount", 4, object_net_guid=100, compatible_checksum=1)
+        self.field(55, 21, "AuthResourceAmount", 3, object_net_guid=105)
         self.field(
             917,
             12,
@@ -162,9 +174,10 @@ class DirectTests(unittest.TestCase):
         rows = {r["t"]: r for r in doc["states"]}
         self.assertEqual([rows[54][k] for k in ("magazineAmmo", "reserveAmmo", "reloading")], [7, 42, True])
         self.assertIsNone(rows[56]["magazineAmmo"])
+        self.assertNotIn(55, rows)
         self.assertEqual(rows[918]["armor"], 25)
         self.assertEqual(rows[918]["armorType"], "Heavy")
-        self.assertNotIn("unverifiedFieldLayout", doc["provenance"]["diagnostics"])
+        self.assertEqual(doc["provenance"]["diagnostics"]["unverifiedFieldLayout"], 3)
 
     def test_replicated_motion_stops_at_close_and_typed_defuse_requires_a_start(self):
         self.field(515, 33, "ReplicatedMovement", '{"location":{"x":1,"y":2,"z":3}}')

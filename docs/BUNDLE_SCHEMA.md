@@ -71,6 +71,8 @@ Each change requires `{t, p}` and carries absolute observations. Apply equal-tim
 | `magazineAmmo`, `reserveAmmo`, `reloading` | Non-negative integer counts and a boolean for the current item. Each can be `null`. |
 | `credits`, `ult`, `ultReady`, `assists` | Recorded credits, ultimate points, explicit boolean readiness and cumulative assists. A points change invalidates previous readiness. Points alone do not establish a patch-specific cost. |
 
+Ammo and reload observations require a matching component and outer item. Modern component groups require the known field checksum. A legacy row without a group or checksum also needs an identifiable weapon class. Contradictory layouts are counted in diagnostics.
+
 Death and revival are events. Revival or starting the next round after death also clears gear and shield data. A survivor can retain equipment. A new temporary state discards stale HP and overheal while preserving same-tick readings. See [the seek index](../src/vitals.ts) for the reset order.
 
 The [life index](../src/lives.ts) applies the same rule to every input format. Estimated kills and revivals have no authority. A victim can die only once per life. Death and revival records share a millisecond clock without a common packet sequence. If both target the same player on one tick, the viewer applies each once, beginning with the transition from the prior state. A dead player returns then dies, while a living player dies then returns. Diagnostics count these inferred orders. Kill heat, round totals and personal kills count credits only, excluding self, known friendly and unattributed deaths. The feed retains measured death markers. A self-attributed Spike explosion ends the life without adding a scoreboard death.

@@ -188,11 +188,22 @@ def event_groups(export, inventory, views=()):
             continue
         if field in ("CurrentState", "AuthResourceAmount"):
             name, outer = export.registry.get(row.get("object_net_guid"), (None, None))
-            if outer != row["actor_net_guid"] or name not in (
-                "EquippableStateMachine",
-                "MagazineAmmo",
-                "ReserveAmmo",
+            amount = field == "AuthResourceAmount"
+            if name not in (("MagazineAmmo", "ReserveAmmo") if amount else ("EquippableStateMachine",)):
+                continue
+            group = row.get("group_path")
+            layout = "/Script/ShooterGame." + (
+                "AmmoComponent" if amount else "EquippableStateMachineComponent"
+            )
+            if (
+                outer != row["actor_net_guid"]
+                or (group and group != layout)
+                or (
+                    row.get("compatible_checksum") is None
+                    and (group or not weapon(export.classes.get(outer)))
+                )
             ):
+                export.diag["unverifiedFieldLayout"] += 1
                 continue
         check = field
         if field.startswith("MulticastReceivePlayerTemporaryDeathEvent"):

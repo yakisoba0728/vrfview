@@ -39,7 +39,7 @@ export class Fields {
     if (k === 'Contents' || k === 'ItemSlots' || k === 'CurrentState' || k === 'AuthResourceAmount') {
       this.flush()
       if (k === 'Contents' || k === 'ItemSlots') return this.gear.slot(t, actor, row, value)
-      return this.gear.ammo(t, actor, row, value)
+      return this.gear.ammo(t, actor, row, value, this.diag)
     }
     const check = k.startsWith('MulticastReceivePlayerTemporaryDeathEvent') ? k.replace(/_(Point|Base)\./, '.') : k
     const checksum = k === '241' ? 965928656 : Object.hasOwn(classes.checksums, check) ? classes.checksums[check] : undefined

@@ -644,3 +644,20 @@ test('a handoff sees only hotkeys already written at that millisecond', async ()
   const m = new Replay(await loadFiles([fields, actors, table('movement', [move(10)]), manifest()]))
   assert.deepEqual([2, 3, 4].map(t => player(m, t).equippedSlot), [3, undefined, 3])
 })
+
+test('ammo needs a matching component and outer plus a verified modern or class-backed legacy layout', async () => {
+  const actors = table('actors', [actor(30, '/Equippables/Guns/Rifles/AK/Weapon')])
+  const registry = table('net_guids', [[103, 'MagazineAmmo', 30], [104, 'MagazineAmmo', 31],
+    [105, 'EquippableStateMachine', 30], [106, 'ReloadState', 30]].map(([net_guid, path, outer_net_guid]) =>
+    ({ net_guid, path, outer_net_guid })))
+  const magazine = (t, extra) => field(t, 30, 'AuthResourceAmount', t, { object_net_guid: 103, ...extra })
+  const group_path = '/Script/ShooterGame.AmmoComponent'
+  const fields = table('fields', [field(0, 30, 'Owner', 10), field(1, 10, 'NewCurrentEquippable', 30),
+    magazine(2), field(3, 30, 'CurrentState', 106, { object_net_guid: 105 }), magazine(4, { group_path }),
+    magazine(5, { compatible_checksum: 0 }), magazine(6, { object_net_guid: 104 }),
+    magazine(7, { group_path, compatible_checksum: 4065072363 })])
+  const m = new Replay(await loadFiles([actors, registry, fields, manifest(), table('movement', [move(10)])]))
+  assert.deepEqual([2, 4, 5, 6, 7].map(t => player(m, t).magazineAmmo), [2, 2, 2, 2, 7])
+  assert.equal(player(m, 3).reloading, true)
+  assert.equal(m.data.provenance.diagnostics.unverifiedFieldLayout, 3)
+})
