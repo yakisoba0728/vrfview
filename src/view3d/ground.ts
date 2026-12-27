@@ -115,7 +115,7 @@ export class Ground {
       const high = field.occupied.slice()
       const level = this.floor + (this.top - this.floor) * band / 6
       let i = 0
-      for (let k = 0; k < high.length; k++) if (high[k]) high[k] = Number(field.cells[i++].z >= level)
+      for (let k = 0; k < high.length; k++) if (high[k]) high[k] = Number(field.cells[i++].z - this.originCm >= level)
       paint(high, '#95cadd20', '#a0d0e359', 1.8)
     }
     return this.plane(image, matrix, 1)

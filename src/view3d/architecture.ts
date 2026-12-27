@@ -35,7 +35,7 @@ export class Architecture {
   constructor(private gl: GL, scene: GlbScene, shadow: Program, private levels: Point) {
     this.resources = new Resources(gl)
     this.light = lightMatrix(scene.bounds)
-    this.base = scene.bounds.min[1]
+    this.base = Math.max(scene.bounds.min[1], levels[0])
     try {
       for (const b of scene.batches) {
         const group = b.material.alphaMode === 'BLEND' ? this.transparent : this.opaque

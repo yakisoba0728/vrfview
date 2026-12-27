@@ -34,8 +34,16 @@ export const shadowFragment = `#version 300 es
 ` + material + `
 void main() { surface(); }`
 
+const grid = `
+float grid(vec2 coord) {
+  vec2 derivative = max(fwidth(coord), vec2(0.00001));
+  vec2 d = abs(fract(coord + 0.5) - 0.5) / derivative;
+  return (1.0 - min(1.0, min(d.x, d.y))) * (1.0 - smoothstep(0.22, 1.0, max(derivative.x, derivative.y)));
+}
+`
+
 export const mapFragment = `#version 300 es
-` + material + `
+` + material + grid + `
 in vec3 axis;
 uniform mat4 light;
 uniform highp sampler2DShadow depth;
@@ -54,13 +62,18 @@ void main() {
       + texture(depth, uv + vec3(d.x, -d.y, 0.0)) + texture(depth, uv + vec3(-d.x, d.y, 0.0)));
   vec3 hemi = mix(vec3(0.19, 0.23, 0.28), vec3(0.50, 0.59, 0.66), n.y * 0.5 + 0.5);
   float slope = smoothstep(0.45, 0.96, n.y);
-  float occlusion = mix(0.78, 1.0, smoothstep(0.0, 1.3, point.y - floorY) + slope * 0.45);
+  float occlusion = mix(0.78, 1.0, min(1.0, smoothstep(0.0, 5.5, point.y - floorY) + slope * 0.45));
+  hemi *= 1.0 + dot(n.xz, vec2(-0.12, 0.09));
   vec3 key = vec3(0.41, 0.38, 0.33) * direct * (0.18 + lit * 0.82);
   vec3 albedo = pow(max(c.rgb, vec3(0.0)), vec3(1.0/2.2));
   vec3 shaded = albedo * (hemi * (0.84 + lit * 0.16) + key) * occlusion;
+  // Light metre marks help read distance on a featureless floor at eye level.
+  float range = distance(eye, point);
+  float marks = grid(point.xz) * 0.027 + grid(point.xz / 5.0) * 0.045;
+  shaded *= 1.0 - slope * marks * (1.0 - smoothstep(24.0, 80.0, range));
   float lip = smoothstep(0.02, max(0.16, fwidth(point.y) * 1.35), levels.y - point.y);
   shaded = mix(shaded, vec3(0.52, 0.69, 0.78), 0.7 * (1.0 - lip));
-  float distanceFog = min(0.42, distance(eye, point) * 0.00088);
+  float distanceFog = min(0.42, range * 0.00088);
   result = vec4(mix(shaded, vec3(0.065, 0.102, 0.151), distanceFog), c.a);
 }`
 
@@ -83,11 +96,7 @@ in vec2 ground;
 uniform sampler2D art;
 uniform float opacity;
 out vec4 result;
-float grid(vec2 coord) {
-  vec2 derivative = max(fwidth(coord), vec2(0.00001));
-  vec2 d = abs(fract(coord + 0.5) - 0.5) / derivative;
-  return (1.0 - min(1.0, min(d.x, d.y))) * (1.0 - smoothstep(0.22, 1.0, max(derivative.x, derivative.y)));
-}
+` + grid + `
 void main() {
   vec4 ink = texture(art, uv);
   float border = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
@@ -130,11 +139,13 @@ out vec4 result;
 void main() {
   if (style == 0) { result = tint; return; }
   vec3 n = normalize(axis);
-  float rim = pow(1.0 - abs(dot(n, normalize(eye - point))), 2.0);
+  float rim = pow(max(0.0, 1.0 - abs(dot(n, normalize(eye - point)))), 2.0);
   float light = max(0.0, dot(n, vec3(0.33, 0.86, 0.39)));
   vec3 c = tint.rgb * (0.68 + light * 0.5) + rim * 0.20;
   float a = tint.a;
-  if (style == 2) {
+  if (style == 1) {
+    c *= mix(0.55, 1.0, smoothstep(0.0, 0.52, height));
+  } else if (style == 2) {
     c = mix(tint.rgb * 0.65, tint.rgb, height);
     a *= 1.0 - height * 0.4;
   } else if (style == 3) {
