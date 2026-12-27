@@ -278,6 +278,29 @@ async function verify({ name, replay }, lang, base, client) {
   assert.ok(await js('document.querySelector("#shortcuts").scrollWidth<=document.querySelector("#shortcuts").clientWidth+1'))
   await resize(1500, 920)
   await click('#agent-guide summary')
+  await click('#equipment-guide summary')
+  const inventory = await js('Array.from(document.getElementById("guide-equipment").options, o => o.value)')
+  let firearms = 0, shields = 0
+  for (const key of inventory) {
+    await select('#guide-equipment', key)
+    const result = await js(`(() => {
+      const box = document.querySelector('#equipment-profile'), img = box.querySelector('img')
+      const table = box.querySelector('table')
+      return img?.complete && img.naturalWidth && img.alt === box.querySelector('strong')?.textContent &&
+        box.scrollWidth <= box.clientWidth + 1 && (table?.tBodies[0].rows.length && table.rows[0].cells.length === 4 ? 'gun' :
+          img.classList.contains('shield-image') && box.querySelector('p')?.textContent.trim() ? 'shield' : '')
+    })()`)
+    assert.ok(result, 'Missing equipment artwork, range or shield description')
+    if (result === 'gun') {
+      if (!firearms++) await capture('-equipment')
+    } else shields++
+  }
+  assert.ok(firearms > 0 && shields === 3)
+  await resize(320, 568)
+  await select('#guide-equipment', inventory[0])
+  assert.ok(await js('document.querySelector("#shortcuts").scrollWidth<=document.querySelector("#shortcuts").clientWidth+1'))
+  await resize(1500, 920)
+  await click('#equipment-guide summary')
   await click('#dismiss')
   await click('#draw')
   assert.ok(await js('!document.getElementById("tools").hidden && [...document.querySelectorAll("#tools button")].every(b=>b.title&&b.textContent.trim())'))

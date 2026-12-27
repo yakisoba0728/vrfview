@@ -4,7 +4,7 @@ import { BoardInput } from './board-input.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
-import { guide, initializeControls, Inspector, translateControls } from './controls.js'
+import { initializeControls, Inspector, translateControls } from './controls.js'
 import type { Panel } from './controls.js'
 import type { Tool } from './drawing.js'
 import { Hud } from './hud.js'
@@ -15,6 +15,7 @@ import { fileControls } from './file-controls.js'
 import { MapControls } from './map-controls.js'
 import type { Bundle } from './model.js'
 import { ReplayReader } from './reader.js'
+import { clearGuide, guide } from './reference.js'
 import { Transport } from './transport.js'
 import { Replay } from './playback.js'
 import type { Heat } from './playback.js'
@@ -156,10 +157,7 @@ function switchLanguage() {
   loadAssets(document.body.classList.contains('pending'))
 }
 function loadAssets(defer = false) {
-  el('legend').replaceChildren()
-  el('agent-profile').replaceChildren()
-  el<HTMLDetailsElement>('agent-guide').open = false
-  select('guide-agent').onchange = el('agent-guide').ontoggle = null
+  clearGuide()
   board.art.dispose()
   const art = board.art = new Art()
   input('assets').checked = assetsEnabled

@@ -4,6 +4,7 @@ import {
   Art, calloutName, catalog, findAbility, findAgent, findGear, findMap, findWeapon, maxAge, mediaURL, trimCatalog,
 } from '../dist/assets.js'
 import { calibration, apply } from '../dist/geometry.js'
+import { damageTable } from '../dist/reference.js'
 import { eventSlot, labelFor, skillWeapon } from '../dist/names.js'
 
 const url = part => 'https://media.valorant-api.com/' + part + '/displayicon.png'
@@ -235,6 +236,19 @@ test('catalogues retain localized shop, weapon, agent accent and concise ability
   assert.doesNotMatch(JSON.stringify(records), /unused/)
 })
 
+test('range profiles keep finite damage in distance order and omit invalid pellet counts', () => {
+  const near = { rangeStartMeters: 0, rangeEndMeters: 8, headDamage: 28, bodyDamage: 14, legDamage: 11.899999 }
+  const far = { ...near, rangeStartMeters: 8, rangeEndMeters: 15, bodyDamage: 9 }
+  const records = trimCatalog({ data: [{ ...rifle, weaponStats: { shotgunPelletCount: 15,
+    damageRanges: [far, { ...near, headDamage: -1 }, near, { ...far, legDamage: null }, { ...far, rangeEndMeters: 1 }] } },
+  { ...rifle, weaponStats: { shotgunPelletCount: -1, damageRanges: ['unused'] } }] })
+  assert.deepEqual(records[0].weaponStats.damageRanges, [near, far])
+  assert.deepEqual(trimCatalog({ data: JSON.parse(JSON.stringify(records)) }), records)
+  assert.match(damageTable(records[0]), /15 pellets per shot.*0–8 m.*11\.9.*8–15 m/s)
+  assert.equal(records[1].weaponStats.shotgunPelletCount, undefined)
+  assert.equal(damageTable(records[1]), '')
+})
+
 test('game formatting is removed while descriptions, passive artwork and weapon stats survive cache reads', () => {
   const passive = url('agents/example/abilities/passive')
   const records = trimCatalog({ data: [
@@ -278,7 +292,8 @@ test('malformed reduced records are evicted before a clean fetch', async t => {
   t.after(() => previous ? Object.defineProperty(globalThis, 'caches', previous) : delete globalThis.caches)
   let removed = false
   Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => ({
-    match: async () => Response.json({ data: [null, {}] }, { headers: { 'x-vrfview-cached-at': String(Date.now()) } }),
+    match: async () => Response.json({ data: [null, {}] }, { headers: {
+      'x-vrfview-cached-at': String(Date.now()), 'x-vrfview-catalog': '2' } }),
     delete: async () => { removed = true },
     put: async () => {},
   }) } })
@@ -293,7 +308,7 @@ test('an empty main catalogue is recoverable and cannot replace valid stale data
   let rows = [], deleted = 0, writes = 0, stale = false
   Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => ({
     match: async () => Response.json({ data: rows }, {
-      headers: { 'x-vrfview-cached-at': String(Date.now() - (stale ? maxAge + 10 : 0)) },
+      headers: { 'x-vrfview-cached-at': String(Date.now() - (stale ? maxAge + 10 : 0)), 'x-vrfview-catalog': '2' },
     }),
     delete: async () => { deleted++ },
     put: async () => { writes++ },

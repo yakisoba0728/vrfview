@@ -99,7 +99,7 @@ done
 - **Heatmap** toggles density. Its adjacent arrow opens filters for positions, kills or deaths, by player or side, for one round or the whole match. Position counts depend on the recording rate.
 - **Draw** opens the floating tools for moving the map, freehand lines, arrows, circles and measuring distance or angle. Undo and clear apply to the current round. Drawings stay in memory until the replay is replaced.
 - **Map targeting** shows observed cursors and confirmed locations separately from deployed abilities. A target selection alone cannot confirm a cast. An actor lifetime can include setup and cleanup. Dashed paths or circles mark an estimate, a planned path or an unknown size. Recorded wall segments can break independently.
-- **Help → Agents in this replay** shows the current catalogue entry, role, abilities and available passives for a selected agent. Follow a player first to open their agent by default. This reference requires game artwork.
+- **Help → Agents in this replay** shows the selected agent's role, abilities and available passives. Follow a player first to open their agent by default. **Weapons and shields** shows current shop prices, weapon stats, damage by range and shield descriptions. Both references require game artwork and reflect the current catalogue, which can differ from the recorded patch.
 - **Estimated maps** use movement occupancy and median elevation. Spawns use team positions. Recorded plants anchor sites, with P1, P2 and so on for unnamed clusters. The estimate cannot establish collision or visibility.
 
 | Shortcut | Action |
@@ -174,7 +174,7 @@ The original viewer controls, code and fictional scenarios are [Apache-2.0](LICE
 | `src/geometry.ts`, `src/terrain.ts`, `src/heat.ts` | World transforms, occupancy contours, elevation and density |
 | `src/board.ts`, `src/board-input.ts`, `src/markers.ts`, `src/effects.ts`, `src/drawing.ts` | Canvas, hit testing, overlays and per-round drawings |
 | `src/assets.ts`, `src/catalog.ts`, `src/names.ts`, `src/map-controls.ts` | Runtime imagery, catalogue matching, local storage and calibration |
-| `src/i18n.ts`, `src/descriptions.ts`, `src/controls.ts`, `src/details.ts` | Korean and English text, tooltips, agent reference, legend and replay information |
+| `src/i18n.ts`, `src/descriptions.ts`, `src/controls.ts`, `src/reference.ts`, `src/details.ts` | Korean and English text, tooltips, agent and equipment references, legend and replay information |
 | `src/main.ts`, `src/hud.ts`, `src/roster.ts`, `src/transport.ts`, `src/timeline.ts`, `src/event-log.ts`, `web/` | Controls, accessible navigation and responsive match views |
 
 ```sh

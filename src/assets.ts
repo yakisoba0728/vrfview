@@ -19,6 +19,7 @@ export type ImageLayer = {
 const BASE = 'https://valorant-api.com/v1/'
 const paths = { maps: 'maps', agents: 'agents?isPlayableCharacter=true', weapons: 'weapons', gear: 'gear',
   gamemodes: 'gamemodes', equippables: 'gamemodes/equippables', currencies: 'currencies' }
+const catalogVersion = '2'
 export type Catalog = Record<keyof typeof paths, AssetRecord[]>
 export const cacheName = 'vrfview-imagery-v4'
 export const maxAge = 24 * 60 * 60 * 1000
@@ -31,7 +32,8 @@ async function request<T>(url: string, signal: AbortSignal, decode: (response: R
   } catch { /* Private browsing and insecure origins may have no Cache Storage. */ }
   signal.throwIfAborted()
   const age = Date.now() - Number(hit?.headers.get('x-vrfview-cached-at'))
-  if (hit && (globalThis.navigator?.onLine === false || age >= 0 && age < maxAge)) {
+  const current = url.endsWith('.png') || hit?.headers.get('x-vrfview-catalog') === catalogVersion
+  if (hit && (globalThis.navigator?.onLine === false || current && age >= 0 && age < maxAge)) {
     try { return await decode(hit) } catch {
       hit = undefined
       try { await cache?.delete(url) } catch { /* A successful fetch can replace it. */ }
@@ -48,7 +50,7 @@ async function request<T>(url: string, signal: AbortSignal, decode: (response: R
     // CORS can hide Date, so cache entries carry a local timestamp.
     const headers = { 'x-vrfview-cached-at': String(Date.now()) }
     const result = url.endsWith('.png') ? new Response(await response.blob(), { headers }) :
-      Response.json({ data: trimCatalog(await response.json()) }, { headers })
+      Response.json({ data: trimCatalog(await response.json()) }, { headers: { ...headers, 'x-vrfview-catalog': catalogVersion } })
     signal.throwIfAborted()
     // Never replace a working image with a truncated response, even for HTTP 200.
     const decoded = await decode(cache ? result.clone() : result)
@@ -232,6 +234,10 @@ export class Art {
       if (e.viaProxy) agents.add('AggroBot')
     }
     for (const s of bundle.states) if (s.weapon) equipment.add(s.weapon)
+    for (const r of bundle.rounds ?? []) for (const loadout of r.loadouts ?? []) {
+      if (loadout.primary) equipment.add(loadout.primary)
+      if (loadout.sidearm) equipment.add(loadout.sidearm)
+    }
     const characters = async () => {
       const list = await catalog('agents', signal, this.lang)
       const primary: Promise<void>[] = [], secondary: (() => Promise<void>)[] = []

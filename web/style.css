@@ -416,20 +416,28 @@ dialog p { font-size: 13px; }
 .intro { padding: 17px 22px; color: var(--text); font-size: 15px; }
 .guide-content { display: grid; grid-template-columns: 1.3fr 1fr; padding: 4px 22px 18px; gap: 24px; }
 .guide-content h3 { margin: 2px 0 12px; }
-#agent-guide { margin: 0 22px 14px; border-bottom: 1px solid var(--line); }
-#agent-guide summary, #guide-agent { min-height: 44px; }
-.guide-agent { display: flex; flex-wrap: wrap; gap: 10px 15px; align-items: center; margin-bottom: 10px; }
-.guide-agent p { flex: 1 1 170px; }
-#agent-profile { display: grid; gap: 6px; overflow-wrap: anywhere; }
-#agent-profile > div {
+.reference { margin: 0 22px; }
+.reference:last-of-type { margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.reference summary, .reference select { min-height: 44px; max-width: 100%; }
+.guide-picker { display: flex; flex-wrap: wrap; gap: 10px 15px; align-items: center; margin-bottom: 10px; }
+.guide-picker p { flex: 1 1 170px; }
+.reference section { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.reference section > div {
   display: grid; grid-template-columns: 42px 1fr; align-items: center; gap: 10px;
   padding: 10px; border-radius: 7px; background: var(--card); font-size: 13px;
 }
-#agent-profile > div > div:first-child { display: grid; place-items: center; }
+.reference section > div > div:first-child { display: grid; place-items: center; }
 #agent-profile .portrait-image { width: 40px; height: 40px; }
 #agent-profile .skill-image { width: 29px; height: 29px; }
 #agent-profile b { display: inline-flex; gap: 5px; align-items: center; margin-inline-start: 8px; color: var(--mint); }
-#agent-profile p { margin-top: 4px; }
+.reference section p { margin-top: 4px; }
+#equipment-profile > div { grid-template-columns: min(22%, 100px) 1fr; }
+#equipment-profile img { width: 100%; height: 36px; object-fit: contain; }
+#equipment-profile table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+#equipment-profile caption { text-align: left; color: var(--mint); padding: 10px 0; font-weight: 600; }
+#equipment-profile :is(td, th) { padding: 7px 3px; border-top: 1px solid var(--line); text-align: right; }
+#equipment-profile th:first-child { text-align: left; }
+#equipment-profile thead { color: var(--muted); }
 #legend { display: flex; flex-direction: column; gap: 11px; }
 #legend > div { display: grid; grid-template-columns: 48px 1fr; gap: 9px; align-items: center; }
 .sample { display: grid; place-items: center; margin: auto; position: relative; }

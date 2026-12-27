@@ -1,13 +1,11 @@
-import type { Art } from './assets.js'
 import { tools } from './drawing.js'
 import type { Tool } from './drawing.js'
 import { svg } from './glyphs.js'
 import type { Icon } from './glyphs.js'
 import { displayOptions, localized, t, translatePage } from './i18n.js'
 import type { MessageKey } from './i18n.js'
-import { slotKeys, slots } from './names.js'
 import { speeds } from './playback.js'
-import { el, escapeHTML as esc, image, select } from './ui.js'
+import { el, select } from './ui.js'
 
 const groups = {
   map: ['image', 'callouts', 'markers', 'corridors', 'grid', 'drawings'],
@@ -21,51 +19,6 @@ const keys: [MessageKey, string[]][] = [
   ['shortcutRound', ['←', '→']], ['shortcutFollow', ['1–9', '0']], ['shortcutReset', ['R']],
   ['shortcutHeat', ['H']], ['shortcutUndo', ['Ctrl / ⌘', 'Z']], ['shortcutClose', ['Esc']], ['shortcutHelp', ['?']],
 ]
-
-function agentGuide(art: Art, selected?: string | null) {
-  const panel = el<HTMLDetailsElement>('agent-guide'), picker = select('guide-agent'), body = el('agent-profile')
-  const names = new Map<string, string>()
-  for (const [key, agent] of art.profiles) names.set(agent.displayName, key)
-  panel.hidden = !names.size
-  const previous = selected ?? picker.value
-  picker.replaceChildren(...Array.from(names, ([name, key]) => new Option(name, key)))
-  if (art.profiles.has(previous)) picker.value = names.get(art.agent(previous)) ?? ''
-  const render = () => {
-    const key = picker.value, agent = art.profiles.get(key)
-    if (!agent || !panel.open) { body.replaceChildren(); return }
-    const { role, passive } = agent
-    const row = (icon: string, label: string, description?: string, action?: string) =>
-      `<div><div>${icon}</div><div><strong>${esc(label)}</strong>${action ? '<b>' + action + '</b>' : ''}
-        ${description ? '<p>' + esc(description) + '</p>' : ''}</div></div>`
-    const portrait = image(art.portraits.get(key), 'portrait', agent.displayName)
-    const roleImage = role && image(art.roleIcons.get(key), 'role', role.displayName)
-    const skills = slots.map(slot => {
-      const ability = agent.abilities?.find(a => a.slot === slot)
-      if (!ability) return ''
-      const icon = image(art.abilities.get(key)?.get(slot)?.image, 'skill', ability.displayName)
-      return row(icon, ability.displayName, ability.instructions ?? ability.description, slotKeys[slot])
-    })
-    if (passive) skills.push(row(image(art.passiveIcons.get(key), 'skill', passive.displayName), passive.displayName,
-      passive.description, t('passive')))
-    body.innerHTML = row(portrait, agent.displayName, agent.description,
-      role ? (roleImage ?? '') + esc(role.displayName) : '') + skills.join('')
-  }
-  panel.ontoggle = picker.onchange = render
-  render()
-}
-
-export function guide(art: Art, selected?: string | null) {
-  agentGuide(art, selected)
-  const smoke = Array.from(art.abilities.keys(), agent => art.skill({ t: 0, kind: 'smoke' }, agent)).find(skill => skill?.image)
-  const sample = (kind: string, key: MessageKey, content = '') => `<div><span aria-hidden="true" class="sample ${kind}">${content}</span><p>${t(key)}</p></div>`
-  el('legend').innerHTML = [
-    sample('rings', 'legendTeams'), sample('cone', 'legendCone'),
-    sample('smoke', 'legendSmoke', image(smoke?.image, 'skill', smoke?.name ?? '')),
-    sample('timer', 'legendSpike', image(art.spike, 'spike', t('objective')) || 'S'),
-    sample('kill-line', 'legendKill', '×'), sample('stats', 'legendBadges', '1vX'),
-    sample('stats', 'legendBuy', t('full')), sample('tracer', 'legendCombat'), sample('stats', 'legendStats', 'K/D/A'),
-  ].join('')
-}
 
 export function initializeControls() {
   for (const item of document.querySelectorAll<HTMLElement>('[data-icon]')) item.innerHTML = svg(item.dataset.icon as Icon)

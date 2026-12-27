@@ -234,13 +234,21 @@
     <div class="panel-head"><h2 id="guide-title" data-i18n="guide"></h2><button id="dismiss" data-title="close"><i data-icon="close"></i></button></div>
     <p class="intro" data-i18n="gettingStarted"></p>
     <p class="intro touch-help" data-i18n="touchHelp"></p>
-    <details id="agent-guide" hidden>
+    <details id="agent-guide" class="reference" hidden>
       <summary data-i18n="agentGuide"></summary>
-      <div class="guide-agent">
+      <div class="guide-picker">
         <select id="guide-agent" data-label="agentGuide"></select>
         <p data-i18n="guideVersion"></p>
       </div>
       <section id="agent-profile"></section>
+    </details>
+    <details id="equipment-guide" class="reference" hidden>
+      <summary data-i18n="equipmentGuide"></summary>
+      <div class="guide-picker">
+        <select id="guide-equipment" data-label="equipmentGuide"></select>
+        <p data-i18n="guideVersion"></p>
+      </div>
+      <section id="equipment-profile"></section>
     </details>
     <div class="guide-content">
       <section id="legend"></section>

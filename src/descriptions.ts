@@ -1,4 +1,5 @@
 import { findGear, findWeapon } from './catalog.js'
+import type { AssetRecord } from './catalog.js'
 import type { Art, Skill } from './assets.js'
 import { assistNames, localized, number, outcomeName, playerLabel, roundResult, t } from './i18n.js'
 import { side } from './model.js'
@@ -16,6 +17,14 @@ export const hitDetails = (e: ReplayEvent) => join(
   e.zoomed && t('zoomedHit'), e.wallbang && t('wallbang'))
 export const lifeStatus = ({ temporary }: Pick<State, 'temporary'>) =>
   temporary && t(temporary === 'down' ? 'downed' : 'returned')
+
+export function equipmentInfo(item?: AssetRecord) {
+  const shop = item?.shopData, stats = item?.weaponStats
+  return join(shop?.categoryText, shop && t('currentShop', number(shop.cost)), item?.description,
+    stats?.fireRate && t('fireRate', number(stats.fireRate)), stats?.magazineSize && t('magazine', stats.magazineSize),
+    stats?.reloadTimeSeconds && t('reloadTime', number(stats.reloadTimeSeconds)),
+    stats?.wallPenetration && t(`wall${stats.wallPenetration}`))
+}
 
 export function roundCaption(r: Round) {
   const winner = side(r.winner, r)
@@ -55,18 +64,12 @@ export class Descriptions {
     const { art } = this.view
     const skill = art.weaponSkills.get(weapon)
     if (skill) return skillHint(skill)
-    const item = findWeapon(art.weaponCatalog, weapon)
-    const shop = item?.shopData, stats = item?.weaponStats
-    return join(art.weapon(weapon), shop?.categoryText, shop && t('currentShop', number(shop.cost)),
-      stats?.fireRate && t('fireRate', Number(stats.fireRate.toFixed(3))), stats?.magazineSize && t('magazine', stats.magazineSize),
-      stats?.reloadTimeSeconds && t('reloadTime', number(stats.reloadTimeSeconds)),
-      stats?.wallPenetration && t(`wall${stats.wallPenetration}`))
+    return join(art.weapon(weapon), equipmentInfo(findWeapon(art.weaponCatalog, weapon)))
   }
 
   shieldHint(armor: string) {
     const { art } = this.view
-    const item = findGear(art.gearCatalog, armor)
-    return join(art.armor(armor), item?.shopData && t('currentShop', number(item.shopData.cost)), item?.description)
+    return join(art.armor(armor), equipmentInfo(findGear(art.gearCatalog, armor)))
   }
 
   equipped({ agent, equippedSlot, weapon }: Pick<Player, 'agent'> & Partial<State>) {

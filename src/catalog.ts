@@ -7,11 +7,14 @@ import type { AbilitySlot, Group } from './names.js'
 type NamedIcon = { displayName: string, displayIcon?: string, description?: string }
 export type Callout = { regionName: string, superRegionName?: string, location: { x: number, y: number } }
 export type Ability = NamedIcon & { slot: AbilitySlot, instructions?: string }
+export type DamageRange = {
+  rangeStartMeters: number, rangeEndMeters: number, headDamage: number, bodyDamage: number, legDamage: number
+}
 export type ShopItem = {
   category?: string
   shopData?: { cost: number, categoryText?: string }
   weaponStats?: { fireRate?: number, magazineSize?: number, reloadTimeSeconds?: number,
-    wallPenetration?: 'Low' | 'Medium' | 'High' }
+    wallPenetration?: 'Low' | 'Medium' | 'High', damageRanges?: DamageRange[], shotgunPelletCount?: number }
 }
 export type AssetRecord = NamedIcon & ShopItem & {
   listViewIcon?: string
@@ -94,6 +97,20 @@ function penetration(value: unknown): 'Low' | 'Medium' | 'High' | undefined {
   return grade === 'Low' || grade === 'Medium' || grade === 'High' ? grade : undefined
 }
 
+function damageRanges(value: unknown): DamageRange[] | undefined {
+  if (!Array.isArray(value)) return
+  const ranges: DamageRange[] = []
+  for (const row of value) {
+    if (!record(row)) continue
+    const { rangeStartMeters, rangeEndMeters, headDamage, bodyDamage, legDamage } = row
+    if (finite(rangeStartMeters) && rangeStartMeters >= 0 && finite(rangeEndMeters) && rangeEndMeters > rangeStartMeters &&
+        finite(headDamage) && headDamage >= 0 && finite(bodyDamage) && bodyDamage >= 0 && finite(legDamage) && legDamage >= 0) {
+      ranges.push({ rangeStartMeters, rangeEndMeters, headDamage, bodyDamage, legDamage })
+    }
+  }
+  return ranges.length ? ranges.sort((a, b) => a.rangeStartMeters - b.rangeStartMeters) : undefined
+}
+
 function accent(row: Record<string, unknown>) {
   const color = Array.isArray(row.backgroundGradientColors) ? row.backgroundGradientColors[0] : row.accent
   if (typeof color !== 'string') return
@@ -141,6 +158,9 @@ export function trimCatalog(result: unknown): AssetRecord[] {
       fireRate: finite(stats.fireRate) && stats.fireRate > 0 ? stats.fireRate : undefined,
       reloadTimeSeconds: finite(stats.reloadTimeSeconds) && stats.reloadTimeSeconds > 0 ? stats.reloadTimeSeconds : undefined,
       wallPenetration: penetration(stats.wallPenetration),
+      damageRanges: damageRanges(stats.damageRanges),
+      shotgunPelletCount: finite(stats.shotgunPelletCount) && Number.isSafeInteger(stats.shotgunPelletCount) &&
+        stats.shotgunPelletCount > 1 ? stats.shotgunPelletCount : undefined,
       magazineSize: finite(stats.magazineSize) && Number.isSafeInteger(stats.magazineSize) && stats.magazineSize > 0
         ? stats.magazineSize : undefined,
     } : undefined
