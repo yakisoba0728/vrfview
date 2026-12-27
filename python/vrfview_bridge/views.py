@@ -293,15 +293,15 @@ def _patch_radii(path):
                 and all(finite(v) for v in xyz)
                 and 0 <= xyz[0] == xyz[1] == xyz[2]
             ):
+                final = (row.get("final") or {}).get("value")
+                writes = (row.get("history") or {}).get("cell_writes")
                 yield {
                     "time_ms": opening["time_ms"],
                     "actor_net_guid": row["patch_net_guid"],
                     "class_path": row["patch_class"],
                     "object_net_guid": row["component_net_guid"],
                     "radius": xyz[0],
-                    "empty": xyz[0] == 0
-                    and (row.get("final") or {}).get("value") == 0
-                    and (row.get("history") or {}).get("cell_writes") == 0,
+                    "empty": xyz[0] == 0 and finite(final) and finite(writes) and final == writes == 0,
                 }
 
 

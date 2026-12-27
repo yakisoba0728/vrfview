@@ -101,9 +101,13 @@ def placement(path):
     # Exact actor classes exclude projectile, attachment and manager lookalikes.
     row = _CLASSES["placements"].get(class_name(path))
     if row and (agent(path) or "").casefold() == row[0].casefold():
-        result = item(kind=row[1], slot=row[2], referenceRadius=row[3] if len(row) > 3 else None)
+        # Only auxiliary ability ranges retain legacy estimates. The shared
+        # placement tuples still support older browser projections.
+        result = item(kind=row[1], slot=row[2])
         if row[1] == "ability":
             result["summon"] = True
+            if len(row) > 3:
+                result["referenceRadius"] = row[3]
         return result
     return None
 

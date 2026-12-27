@@ -14,7 +14,15 @@ import pyarrow.parquet as pq
 
 from .lifetimes import ActorClasses
 
-CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes())
+
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate local class catalog field")
+    return obj
+
+
+CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes(), object_pairs_hook=_unique_fields)
 WALL_RPCS = CLASSES["wallRpcs"]
 BOMB_FIELDS = set(CLASSES["bombFields"])
 DISSIPATION = "|".join(re.escape(name) for name in CLASSES["dissipation"])
