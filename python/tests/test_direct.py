@@ -204,6 +204,73 @@ class DirectTests(unittest.TestCase):
             [(1, 910, 970, "cancelled", None), (2, 980, 1090, "completed", 1)],
         )
 
+    def test_restarts_require_one_operator_matching_calls_and_a_progress_write(self):
+        def pair(t, who, component=91):
+            self.field(t, 88, "BombDefuseStopRPC", 0, object_net_guid=91)
+            self.field(t, 88, "BombDefuseStartRPC.Defuser", who, object_net_guid=component)
+            self.field(t, 40, "DefuseProgress", 0)
+
+        pair(850, 10)
+        self.field(900, 40, "CurrentDefuser", 10, packet_id=899)
+        self.field(900, 40, "BombDefuseState", 1)
+        self.field(910, 40, "BombDefuseState", 0)
+        self.field(920, 40, "CurrentDefuser", 10)
+        self.field(920, 40, "CurrentDefuser", 0)
+        self.field(920, 40, "BombDefuseState", 1)
+        self.field(930, 40, "CurrentDefuser", 12)
+        pair(940, 10)
+        pair(950, 12, 92)
+        pair(960, 12)
+        self.field(970, 40, "BombDefuseState", 0)
+        self.field(980, 40, "BombDefuseState", 1)
+        self.field(990, 40, "BombDefuseState", 2)
+        self.field(990, 40, "CurrentDefuser", 10)
+        attempts = [e for e in self.project()["events"] if e["kind"] == "defusing"]
+        self.assertEqual(
+            [(e["t"], e["end"], e.get("p"), e["outcome"]) for e in attempts],
+            [
+                (900, 910, None, "cancelled"),
+                (920, 960, 2, "cancelled"),
+                (960, 970, 2, "cancelled"),
+                (980, 990, 1, "completed"),
+            ],
+        )
+
+    def test_timer_lifetime_and_snapshot_clears(self):
+        path = self.root / "actors.parquet"
+        actors = pq.read_table(path).to_pylist()
+        for row in actors:
+            row["packet_id"] = row["time_ms"]
+        actors.append(dict(actors[6], event="close", time_ms=900, packet_id=900))
+        actors.append(dict(actors[6], actor_net_guid=41, time_ms=2310, packet_id=2310))
+        pq.write_table(pa.Table.from_pylist(actors), path)
+        path = self.root / "events.parquet"
+        events = pq.read_table(path).to_pylist()
+        events.append(dict(events[2], time1=2300))
+        pq.write_table(pa.Table.from_pylist(events), path)
+        self.field(900, 40, "TimeRemainingToExplode", 9, packet_id=899)
+        self.field(900, 40, "TimeRemainingToExplode", 8)
+        self.field(2320, 41, "TimeRemainingToExplode", 10)
+        self.field(2330, 40, "TimeRemainingToExplode", 2)
+        self.field(2330, 40, "PlantedAtSite", 1)
+        self.field(2330, 40, "CurrentDefuseSection", 1)
+        self.field(2330, 40, "BombDefuseState", 1)
+        self.field(2340, 41, "CurrentDefuseSection", 1)
+        self.field(2350, 41, "CurrentDefuseSection", 0)
+        self.field(2360, 41, "BombDefuseState", 1)
+        self.field(2370, 41, "DefuseProgress", 0)
+        self.field(2380, 41, "DefuseProgress", float("nan"))
+        self.field(2380, 41, "TimeRemainingToExplode", 1, compatible_checksum=1)
+        self.field(2390, 41, "CurrentDefuseSection", 1, compatible_checksum=1)
+        evidence = self.project()["events"]
+        self.assertEqual([e["seconds"] for e in evidence if e["kind"] == "fuse"], [45, 9, 10, None])
+        self.assertEqual([e["t"] for e in evidence if e["kind"] == "defusing"], [2360])
+        self.assertEqual([e["section"] for e in evidence if "section" in e], [1, 0, None])
+        self.assertEqual(
+            [e["seconds"] for e in evidence if e["kind"] == "progress" and "seconds" in e], [0, None]
+        )
+        self.assertEqual([e.get("site") for e in evidence if e["kind"] == "plant"], ["B", None])
+
     def test_mismatched_credit_needs_single_damage_and_counter_increase(self):
         for clock, duplicate, expected in [(108, False, 1), (109, False, 2), (108, True, 2)]:
             kill = {"kind": "kill", "t": 100, "p": 2, "target": 2}

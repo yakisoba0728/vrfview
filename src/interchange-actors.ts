@@ -38,6 +38,7 @@ export class ActorHistory {
   readonly registry = new Map<number, { path: string, outer?: number }>()
   readonly samples = new Map<number, number[]>()
   private lives = new Map<number, Life[]>()
+  private timers: Life[] = []
   private replicated = new Map<number, Map<number, Vec>>()
   private motion = new Map<number, number[]>()
 
@@ -53,10 +54,17 @@ export class ActorHistory {
     }
     if (opening && path && (!last || t >= (last.end ?? last.t))) {
       list.push({ t, packet, path, at, yaw, Owner: [], Instigator: [], vertices: [], switches: [] })
+      if (actorName(path) === 'TimedBomb') {
+        this.timers.push(list.at(-1)!)
+        this.timers.sort((a, b) => a.t - b.t)
+      }
     }
   }
 
-  known(id: number) { return this.lives.has(id) }
+  timedBomb(id: number, t: number, life?: Life) {
+    if (!this.timers.length && !this.lives.has(id)) return true
+    return !!life && lastAt(this.timers, t) === life
+  }
 
   life(id: number, t: number, packet?: number) {
     const entries = this.lives.get(id)

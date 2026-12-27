@@ -2,6 +2,7 @@ type Placement = [agent: string, kind: 'ability' | 'ground' | 'smoke' | 'trap' |
 declare const classes: {
   checksums: Record<string, number>
   actorOnly: string[]
+  bombFields: string[]
   slots: Record<number, [key: 'primary' | 'sidearm' | 'C' | 'Q' | 'E' | 'X' | 'armorType', checksum: number]>
   weapons: Record<string, string>
   abilities: Record<string, string>

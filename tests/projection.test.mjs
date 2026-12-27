@@ -431,7 +431,7 @@ test('slot transfer follows same-tick shield state, regeneration and the observe
     ...life(8, { NewLife: 0, bNewAlive: true }), ...life(8, { bNewAlive: true }),
     field(130, 40, 'CurrentDefuser', 10), field(150, 40, 'BombDefuseState', 1), field(150, 40, 'CurrentDefuser', 20),
     field(200, 40, 'CurrentDefuser', 0), field(220, 40, 'BombDefuseState', 0),
-    field(350, 40, 'CurrentDefuser', 10), field(350, 40, 'BombDefuseState', 1),
+    field(350, 40, 'CurrentDefuser', 10, { packet_id: 42 }), field(350, 40, 'BombDefuseState', 1, { packet_id: 42 }),
     field(410, 40, 'BombDefuseState', 2),
   ])
   const replay = new Replay(await loadFiles([fields, actors, registry, table('movement', [move(10), move(20)]), manifest()]))
@@ -744,4 +744,93 @@ test('the last tick is inclusive for phase and site evidence and shared seams be
   assert.deepEqual(doc.rounds.map(r => [r.live, r.post, r.end]), [[undefined, undefined, 9000], [9000, 9001, 9001]])
   assert.deepEqual(doc.events.filter(e => e.kind === 'plant').map(e => [e.p, e.at, e.site]),
     [[undefined, undefined, undefined], [1, [45, 35, 1], 'B']])
+})
+
+test('only packet-local defusers and verified stop/start pairs supply an operator and restart', async () => {
+  const rows = []
+  const add = (t, k, v, packet_id = t) => rows.push(field(t, 40, k, v, { packet_id }))
+  const pair = (t, who, component = 91) => {
+    rows.push(field(t, 88, 'BombDefuseStopRPC', 0, { object_net_guid: 91, packet_id: t }))
+    rows.push(field(t, 88, 'BombDefuseStartRPC.Defuser', who, { object_net_guid: component, packet_id: t }))
+    add(t, 'DefuseProgress', 0)
+  }
+  pair(850, 10)
+  add(900, 'CurrentDefuser', 10, 899)
+  add(900, 'BombDefuseState', 1)
+  add(910, 'BombDefuseState', 0)
+  add(920, 'CurrentDefuser', 10)
+  add(920, 'CurrentDefuser', 0)
+  add(920, 'BombDefuseState', 1)
+  add(930, 'CurrentDefuser', 20)
+  pair(940, 10)
+  pair(950, 20, 92)
+  pair(960, 20)
+  add(970, 'BombDefuseState', 0)
+  add(980, 'BombDefuseState', 1)
+  add(990, 'BombDefuseState', 2)
+  add(990, 'CurrentDefuser', 10)
+  const result = await loadFiles([manifest(), table('movement', [move(10), move(20)]),
+    table('actors', [actor(40, '/TimedBomb', 800)]), table('fields', rows)])
+  assert.deepEqual(result.events.filter(e => e.kind === 'defusing').map(e => [e.t, e.end, e.p, e.outcome]), [
+    [900, 910, undefined, 'cancelled'], [920, 960, 2, 'cancelled'], [960, 970, 2, 'cancelled'], [980, 990, 1, 'completed'],
+  ])
+})
+
+test('bomb life, packet close and explicit zero or unknown snapshots survive both seek directions', async () => {
+  const events = table('events', [{ time1: 0, group: 'roundStarted', word0: 0 }, { time1: 100, group: 'spikePlanted' },
+    { time1: 1000, group: 'roundStarted', word0: 1 }, { time1: 1100, group: 'spikePlanted' }])
+  const actors = table('actors', [actor(40, '/TimedBomb', 100), { ...close(40, 500), packet_id: 60 },
+    actor(41, '/TimedBomb', 1110)])
+  const rows = [field(500, 40, 'TimeRemainingToExplode', 9, { packet_id: 59 }),
+    field(500, 40, 'TimeRemainingToExplode', 8, { packet_id: 60 }),
+    field(1120, 41, 'TimeRemainingToExplode', 10), field(1130, 40, 'TimeRemainingToExplode', 2),
+    field(1130, 40, 'PlantedAtSite', 1), field(1130, 40, 'CurrentDefuseSection', 1), field(1130, 40, 'BombDefuseState', 1),
+    field(1140, 41, 'CurrentDefuseSection', 1), field(1150, 41, 'CurrentDefuseSection', 0),
+    field(1160, 41, 'BombDefuseState', 1), field(1170, 41, 'DefuseProgress', 0),
+    field(1180, 41, 'DefuseProgress', undefined), field(1180, 41, 'TimeRemainingToExplode', 5, { compatible_checksum: 1 }),
+    field(1190, 41, 'CurrentDefuseSection', 1), field(1200, 41, 'CurrentDefuseSection', undefined)]
+  const base = [manifest(), events, table('movement', [move(10)])]
+  const data = await loadFiles([...base, actors, table('fields', rows)])
+  const replay = new Replay(data)
+  assert.deepEqual(data.events.filter(e => e.kind === 'fuse').map(e => e.seconds), [9, 10, null])
+  assert.deepEqual(data.events.filter(e => e.kind === 'defusing').map(e => e.t), [1160])
+  for (const t of [1130, 1140, 1160, 1170, 1180, 1200, 1190, 1170, 1150, 1140, 1130]) {
+    const spike = replay.frame(t).spike
+    assert.deepEqual(spike, new Replay(structuredClone(data)).frame(t).spike)
+    assert.equal(spike.site, undefined)
+    assert.equal(spike.section, t === 1140 || t === 1190 ? 1 : undefined)
+    assert.equal(spike.progress, t === 1170 ? 0 : undefined)
+    assert.equal(spike.seconds, t < 1180 ? 10 : undefined)
+  }
+  const orphan = await loadFiles([...base, table('actors', [actor(40, '/TimedBomb', 100)]), table('fields', rows)])
+  assert.equal(orphan.events.some(e => e.t >= 1100 && e.kind === 'fuse'), false)
+  const legacy = await loadFiles([...base, table('fields', [field(1130, 40, 'TimeRemainingToExplode', 0)])])
+  assert.equal(new Replay(legacy).frame(1130).spike.seconds, 0)
+})
+
+test('JSONL, Valplay and a v1 round trip agree on zero, interruption and invalidated timer evidence', async () => {
+  const ticks = [
+    [120, { CurrentDefuser: 10, BombDefuseState: 1, TimeRemainingToExplode: 11 }],
+    [130, { CurrentDefuseSection: 1, DefuseProgress: 4 }],
+    [140, { BombDefuseState: 0 }], [145, { CurrentDefuseSection: 0 }],
+    [150, { BombDefuseState: 1, DefuseProgress: 0, TimeRemainingToExplode: 0 }],
+    [160, { DefuseProgress: null, TimeRemainingToExplode: null }], [170, { CurrentDefuseSection: null }],
+  ]
+  const typed = await loadFiles([manifest(), table('movement', [move(10)]), table('actors', [actor(40, '/TimedBomb', 110)]),
+    table('events', [{ time1: 100, group: 'spikePlanted' }]), table('fields', ticks.flatMap(([t, values]) =>
+      Object.entries(values).map(([k, v]) => field(t, 40, k, v, { packet_id: t }))))])
+  const grouped = await loadFiles([manifest(), ndjson('movement', [{ time_ms: 0, shooter_character_net_guid: 10,
+    position: { x: 0, y: 200, z: 5 }, yaw: 135, pitch: 0 }]), ndjson('events', [
+    { type: 'server_timeline_event', time_ms: 100, event_group: 'spikePlanted' },
+    { type: 'actor_spawned', time_ms: 110, actor_net_guid: 40, replication_class_path: '/TimedBomb' },
+    ...ticks.map(([time_ms, payload]) => ({ type: 'export_group_received', actor_net_guid: 40, time_ms, payload })),
+  ])])
+  const packed = await loadFiles([new File([JSON.stringify(typed)], 'review.json')])
+  for (const data of [typed, grouped, packed]) {
+    const replay = new Replay(data)
+    assert.deepEqual([130, 140, 145, 150, 160, 170, 150, 130].map(t => {
+      const { defuser, section, progress, seconds } = replay.frame(t).spike
+      return [defuser, section, progress, seconds].map(v => v ?? '-').join('/')
+    }), ['1/1/4/11', '-/1/-/11', '-/-/-/11', '-/-/0/0', '-/-/-/-', '-/-/-/-', '-/-/0/0', '1/1/4/11'])
+  }
 })

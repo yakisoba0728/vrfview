@@ -7,8 +7,8 @@ import struct
 from typing import NamedTuple
 
 from .lifetimes import path_at
+from .source import BOMB_FIELDS, WALL_RPCS, finite, timestamp
 from .source import CLASSES as _CLASSES
-from .source import WALL_RPCS, finite, timestamp
 
 CHECKSUMS = _CLASSES["checksums"]
 ACTOR_ONLY = set(_CLASSES["actorOnly"])
@@ -224,7 +224,9 @@ def event_groups(export, inventory, views=()):
         if check in CHECKSUMS and row.get("compatible_checksum") not in (None, CHECKSUMS[check]):
             if field != "SpawnedCharacter":  # Already counted while building the roster.
                 export.diag["unverifiedFieldLayout"] += 1
-            continue
+            if field not in BOMB_FIELDS:
+                continue
+            value = None
         if field in ("ItemSlots", "Contents"):
             if payload:
                 yield call()

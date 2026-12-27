@@ -47,7 +47,8 @@ export class Fields {
     if (checksum && (k === 'RuntimeRadius' || row.compatible_checksum != null) && row.compatible_checksum !== checksum) {
       this.flush()
       this.diag.unverifiedFieldLayout++
-      return
+      if (!classes.bombFields.includes(k)) return
+      value = undefined
     }
     if (properties.has(k) || k.startsWith('RoundResults[')) {
       if (component && classes.actorOnly.includes(k)) return

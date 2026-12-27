@@ -24,8 +24,7 @@ const scalars = { Money: 'credits', NumUltimatePoints: 'ult', AggregateAssists: 
 const forms = new Set(['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'])
 const actorProperties = new Set(['Owner', 'Instigator', 'ReplicatedMovement', 'WallActivated', 'IsAlive_0', 'Multicast Destroy Smoke',
   'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
-const spikeProperties = new Set(['Owner', 'PlantedAtSite', 'BombDefuseState', 'CurrentDefuser', 'CurrentDefuseSection',
-  'TimeRemainingToExplode', 'DefuseProgress'])
+const spikeProperties = new Set(['Owner', ...classes.bombFields])
 
 export class Projection {
   private spawn = new Map<number, number>()
@@ -105,6 +104,7 @@ export class Projection {
     const group = str(r.event_group) ?? str(r.group) ?? ''
     if (group === 'roundStarted') this.rounds.timeline.push({ t, number: time(r.word0) ? r.word0 : undefined })
     else if (Object.hasOwn(groups, group)) {
+      if (group === 'spikePlanted') this.spike.planted(t)
       if (group === 'characterUltimateUsed') this.diagnostics.ultimateMarkers++
       const invalid = group === 'characterDeath' && 'payload_name' in r && !r.payload_name
       if (invalid) this.diagnostics.unverifiedEventLayout++

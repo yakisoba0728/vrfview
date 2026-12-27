@@ -149,8 +149,10 @@ class SpikeTests(unittest.TestCase):
         self.assertEqual(
             self.events,
             [
+                {"t": 500, "kind": "progress", "section": None},
                 {"t": 500, "kind": "progress", "section": 1},
                 {"t": 500, "kind": "progress", "seconds": 3.5},
+                {"t": 500, "kind": "fuse", "seconds": None},
                 {"t": 620, "end": 1100, "p": 2, "kind": "defusing", "section": 1, "outcome": "cancelled"},
             ],
         )

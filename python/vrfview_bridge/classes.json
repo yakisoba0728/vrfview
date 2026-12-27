@@ -41,6 +41,14 @@
     "MulticastNotifySetLife.NewLife": 483411744,
     "MulticastNotifySetLife.bNewAlive": 3653658445
   },
+  "bombFields": [
+    "BombDefuseState",
+    "CurrentDefuseSection",
+    "CurrentDefuser",
+    "DefuseProgress",
+    "PlantedAtSite",
+    "TimeRemainingToExplode"
+  ],
   "actorOnly": [
     "Subject",
     "BombDefuseState",

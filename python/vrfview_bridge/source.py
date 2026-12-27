@@ -16,6 +16,7 @@ from .lifetimes import ActorClasses
 
 CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes())
 WALL_RPCS = CLASSES["wallRpcs"]
+BOMB_FIELDS = set(CLASSES["bombFields"])
 WALL_FIELDS = "|".join(
     re.escape(f"{name}.{key}") for name, (_, fields, *_) in WALL_RPCS.items() for key in fields
 )
@@ -263,7 +264,9 @@ class Export:
             )
             if type(value) in (float, int) and not finite(value):
                 self.diag["nonFinite"] += 1
-                continue
+                if row["field_name"] not in BOMB_FIELDS:
+                    continue
+                value = None
             yield row, value
 
     def tracks(

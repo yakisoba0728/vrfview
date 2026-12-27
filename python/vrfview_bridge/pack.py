@@ -50,7 +50,8 @@ class Projection:
         self.ammo = []
         self.rounds = RoundLog(source, views, self.pawns)
         self.inventory = Inventory()
-        self.spike = SpikeLog(self.effects, views, self.players, self.pawns)
+        plants = (r["time1"] for r in source.timeline if r["group"] == "spikePlanted")
+        self.spike = SpikeLog(self.effects, views, self.players, self.pawns, plants)
         self.teams = defaultdict(set)
         self.last_t = 0
 
