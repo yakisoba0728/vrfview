@@ -1,6 +1,7 @@
 import classes from './classes.js'
 import type { ActorHistory } from './interchange-actors.js'
 import type { Gear } from './interchange-gear.js'
+import { wallField, wallRpc } from './interchange-walls.js'
 import { num, str, vector, weapon } from './interchange.js'
 import type { Row } from './interchange.js'
 import { record, timestamp } from './model.js'
@@ -14,7 +15,7 @@ type Packet = { t: number, actor: number, component: number, name: string, packe
 /** Preserve individual calls when a packet repeats a function or parameter. */
 export class Fields {
   private pending?: Packet
-  constructor(private gear: Gear, private diag: Record<string, number>, private call: Call,
+  constructor(private actors: ActorHistory, private gear: Gear, private diag: Record<string, number>, private call: Call,
     private property: (t: number, actor: number, name: string, value: unknown, group?: string, component?: number) => void) {}
 
   flush() {
@@ -27,7 +28,7 @@ export class Fields {
   receive(t: number, actor: number, row: Row) {
     const k = str(row.field_name)
     if (!k) return
-    const value = row.value_i64 ?? row.value_f64 ?? row.value_bool ?? row.value_str
+    let value = row.value_i64 ?? row.value_f64 ?? row.value_bool ?? row.value_str
     const component = num(row.object_net_guid) ?? 0
     if (k === 'AbilityCastsThisRound') {
       this.flush()
@@ -54,8 +55,12 @@ export class Fields {
       return
     }
     const dot = k.indexOf('.'), name = dot === -1 ? k : k.slice(0, dot)
-    if (!rpc.test(name)) return
+    if (!rpc.test(name) && !wallRpc(name)) return
     let member = dot === -1 ? '' : k.slice(dot + 1)
+    if (wallRpc(name)) {
+      if (!Object.hasOwn(classes.wallRpcs[name][1], member)) return
+      value = wallField(this.actors.path(actor, t), name, member, row, value)
+    }
     if (name.startsWith('MulticastReceivePlayerTemporaryDeathEvent') && member !== 'DownedPlayer' && member !== 'bRecoversInstantly') return
     if (name.startsWith('AbilityCastsThisRound[')) {
       member = member.split('_', 1)[0]
@@ -69,7 +74,7 @@ export class Fields {
   }
 }
 
-function fieldsOf(manifest: Row, path: string): Row[] {
+export function fieldsOf(manifest: Row, path: string): Row[] {
   const groups = manifest.net_field_export_groups
   if (!Array.isArray(groups)) return []
   const rows = groups.filter(g => record(g) && g.path === path)

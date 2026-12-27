@@ -78,6 +78,7 @@ export type ReplayEvent = {
   referenceRadius?: number
   fadeAt?: number
   segments?: { t: number, end?: number, points: [Point, Point] }[]
+  wallPath?: 'centerline' | 'planned'
   site?: string
   weapon?: string
   amount?: number
@@ -286,6 +287,10 @@ export function validate(value: unknown): Bundle {
         check(e.points === undefined || (Array.isArray(e.points) && e.points.every(v => point(v, 2))), 'geometry')
         check(e.times === undefined || (Array.isArray(e.times) && Array.isArray(e.points) &&
           e.points.length === e.times.length && e.times.every(timestamp)), 'geometry clocks')
+        if (e.wallPath !== undefined) {
+          check(e.kind === 'wall' && e.estimate === true && Array.isArray(e.points) &&
+            (e.wallPath === 'centerline' || e.wallPath === 'planned' && e.points.length === 2), 'wall path')
+        }
         for (const k of ['active', 'lethal', 'head', 'wallbang', 'estimate']) {
           check(e[k] === undefined || typeof e[k] === 'boolean', k)
         }

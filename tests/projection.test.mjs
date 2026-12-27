@@ -279,7 +279,8 @@ test('screen activation windows, independently broken sections and paired tripwi
     field(11, 51, 'Owner', 50), field(12, 60, 'Instigator', 10),
     field(20, 30, 'WallActivated', true), field(50, 30, 'WallActivated', false),
     field(80, 60, 'ReplicatedMovement', JSON.stringify({ location: { x: 150, y: 200, z: 5 } })),
-    field(85, 60, 'ReplicatedMovement', 'unavailable'),
+    field(85, 60, 'ReplicatedMovement', 'unavailable'), field(90, 51, 'IsAlive_0', false, { compatible_checksum: 42 }),
+    field(95, 51, 'IsAlive_0', false, { compatible_checksum: 445799890 }),
     field(120, 30, 'WallActivated', true), field(145, 30, 'MulticastBeginDissipate', 0),
     field(200, 30, 'WallActivated', false), field(220, 60, 'MulticastBeginDissipate', 0),
   ])
@@ -289,9 +290,72 @@ test('screen activation windows, independently broken sections and paired tripwi
   assert.deepEqual(screens[0].times, [1, 4])
   const wire = doc.events.find(e => e.kind === 'trap')
   assert.deepEqual([wire.p, wire.end, wire.points], [2, 90, [[100, 200], [300, 200]]])
-  assert.deepEqual(doc.events.find(e => e.segments).segments, [{ t: 11, end: 120, points: [[100, 330], [100, 70]] }])
+  assert.deepEqual(doc.events.find(e => e.segments).segments, [{ t: 11, end: 95, points: [[100, 330], [100, 70]] }])
   const smoke = doc.events.find(e => e.kind === 'smoke')
   assert.deepEqual([smoke.p, smoke.motion, smoke.fadeAt, smoke.end, smoke.referenceRadius], [1, [80, 150, 200, 5], 220, 300, 450])
+})
+
+test('wall points require exact layouts and matching actors in both interchange formats', async () => {
+  const path = '/Characters/Sprinter/GameObject_Sprinter_4_Tunnel'
+  const name = 'MulticastAddTunnelPoint'
+  const checksum = 1558103964
+  const bytes = x => {
+    const data = Buffer.alloc(24)
+    data.writeDoubleLE(x)
+    data.writeDoubleLE(200, 8)
+    data.writeDoubleLE(10, 16)
+    return data
+  }
+  const point = (t, x, extra = {}) => ({ time_ms: t, actor_net_guid: 30, field_name: name + '.Translation',
+    group_path: path + '_ClassNetCache', compatible_checksum: checksum, bit_count: 192, raw_bits: bytes(x).toString('hex'), ...extra })
+  const fields = table('fields', [
+    point(10, 225), point(12, 100), point(14, 225, { compatible_checksum: 10 }), point(15, 225, { bit_count: 191 }),
+    point(16, 225, { raw_bits: '00' }), point(18, 225, { group_path: 'mismatch' }), point(20, 225, { object_net_guid: 35 }),
+    point(22, 225), point(23, 100), point(24, 355), point(25, NaN), point(26, 475),
+  ])
+  const actors = table('actors', [{ ...actor(30, path, 10), spawn_yaw: 0 }, close(30, 400)])
+  const jsonl = await loadFiles([fields, actors, table('movement', [move(10)]), manifest()])
+  const wall = jsonl.events.find(e => e.kind === 'wall')
+  assert.equal(wall.wallPath, 'centerline')
+  assert.deepEqual(wall.times, [12, 22, 26])
+  assert.deepEqual(wall.points, [[100, 200], [225, 200], [475, 200]])
+
+  const events = ndjson('events', [
+    { type: 'actor_spawned', time_ms: 10, actor_net_guid: 30, replication_class_path: path, location: [100, 200, 5], rotation: { yaw: 0 } },
+    ...[100, 225, 475].map((x, i) => ({ type: 'rpc_received', function_name: name, time_ms: 20 + i, actor_net_guid: 30,
+      payload: { Translation: { BitCount: 192, Data: bytes(x).toString('base64') } } })),
+  ])
+  for (const compatible_checksum of [checksum, 50]) {
+    const declaration = path + '.GameObject_Sprinter_4_Tunnel_C:' + name
+    const meta = manifest({ net_field_export_groups: [{ path: declaration, fields: [{ name: 'Translation', compatible_checksum }] }] })
+    const valplay = await loadFiles([events, ndjson('movement', [move(10)]), meta])
+    const span = valplay.events.find(e => e.kind === 'wall')
+    assert.deepEqual(span.points, compatible_checksum === checksum ? wall.points : undefined)
+  }
+})
+
+test('mesh and barrier endpoints come from one complete call and a scan pulse is not a new deployable', async () => {
+  const vyse = '/Characters/Nox/GameObject_Nox_Wall'
+  const mesh = '/Characters/Cable/GameObject_CableJam_CableDeployer_Precomputed'
+  const actors = table('actors', [actor(30, vyse), actor(40, mesh),
+    actor(50, '/Characters/Hunter/GameObject_Hunter_Q_SonarBolt'), actor(51, '/Characters/Hunter/GameObject_Hunter_Q_SonarPing'),
+    close(50, 110), close(51, 130)])
+  const row = (id, name, value, compatible_checksum, packet_id) => field(0, id, name, value, {
+    group_path: (id === 30 ? vyse : mesh) + '_ClassNetCache', bit_count: 192, compatible_checksum, packet_id,
+  })
+  const end = 'MulticastInitializeWall.WallEndLocation', start = 'MulticastInitializeWall.WallStartLocation'
+  const fields = table('fields', [
+    row(30, start, '(100,200,5)', 3658850132, 1), row(30, end, '(130,300,5)', 2667605947, 2),
+    row(30, start, '(100,200,5)', 3658850132, 3), row(30, end, '(100,820,5)', 2667605947, 3),
+    row(40, 'MulticastInitialize.Destination', '(500,200,5)', 609036911, 4),
+    row(40, 'MulticastInitialize.RootLocation', '(100,200,5)', 2734685560, 4),
+  ])
+  const doc = await loadFiles([fields, actors, table('movement', [move(10)]), manifest()])
+  const [wall, net] = doc.events.filter(e => e.kind === 'wall')
+  assert.deepEqual(wall.points, [[100, 200], [100, 820]])
+  assert.deepEqual(net.points, [[100, 200], [500, 200]])
+  assert.equal(net.wallPath, 'planned')
+  assert.deepEqual(doc.events.filter(e => e.summon).map(e => [e.t, e.end, e.slot]), [[0, 110, 5]])
 })
 
 test('slot transfer follows same-tick shield state, regeneration and the observed defuse state', async () => {

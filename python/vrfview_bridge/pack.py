@@ -27,7 +27,7 @@ from .observations import (
     xyz,
 )
 from .rounds import Cast, CastArrays, RoundLog
-from .source import Export, finite, public, timestamp, version_text
+from .source import WALL_RPCS, Export, finite, public, timestamp, version_text
 from .spike import SpikeLog
 from .targeting import map_targets
 from .views import collect
@@ -51,7 +51,6 @@ class Projection:
         self.rounds = RoundLog(source, views, self.pawns)
         self.inventory = Inventory()
         self.spike = SpikeLog(self.effects, views, self.players, self.pawns)
-        self.walls = defaultdict(list)
         self.teams = defaultdict(set)
         self.last_t = 0
 
@@ -129,10 +128,12 @@ class Projection:
                 casts.observe(t, actor, component, name, values)
             elif self.shields and name in ("MulticastNotifySetLife", "CurrentRegenPool"):
                 self.shields.observe(t, actor, component, name, values, ordinal)
+            elif name in WALL_RPCS:
+                self.effects.wall_call(actor, t, name, values)
             elif name == "MulticastAddSmokeScreenPoint":
                 point = xyz(values.get("Translation"), self.diag)
                 if point:
-                    self.walls[actor].append((t, point))
+                    self.effects.walls[actor].append((t, point))
             else:
                 self.spike.observe(t, actor, component, name, values, self.events)
             if body and name.startswith("Multicast"):
@@ -296,11 +297,6 @@ class Projection:
                         end=(row["end"] or {}).get("time_ms"),
                     )
                 )
-        self.geometry()
-
-    def geometry(self):
-        for guid, points in self.walls.items():
-            self.effects.wall(guid, points)
         self.effects.attribute(self.pawns, self.players)
         self.events.extend(self.effects.zones)
         self.events.extend(self.effects.footprints(self.views))

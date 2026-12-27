@@ -1,12 +1,13 @@
 import classes from './classes.js'
 import { ViewerError } from './i18n.js'
 import { ActorHistory } from './interchange-actors.js'
-import { componentLayouts, Fields, firingTags, firingWeapon, shot } from './interchange-fields.js'
+import { componentLayouts, Fields, fieldsOf, firingTags, firingWeapon, shot } from './interchange-fields.js'
 import { Gear } from './interchange-gear.js'
 import { MotionReader, resetPose } from './interchange-motion.js'
 import type { Reset } from './interchange-motion.js'
 import { RoundObservations } from './interchange-rounds.js'
 import { SpikeObservations } from './interchange-spike.js'
+import { wallDeclaration, wallPayload, wallRpc } from './interchange-walls.js'
 import { actorName, agentCode, damageLabel, groups, mergeTracks, metrics, num, publicBuild, publicMap, publicWeapon, str, vector } from './interchange.js'
 import type { Resolve, Row, Update } from './interchange.js'
 import { KINDS, STRIDE, finite, record, timestamp as time, validate } from './model.js'
@@ -20,7 +21,7 @@ type Ref = {
 }
 const scalars = { Money: 'credits', NumUltimatePoints: 'ult', AggregateAssists: 'assists' } as const
 const forms = new Set(['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'])
-const actorProperties = new Set(['Owner', 'Instigator', 'ReplicatedMovement', 'WallActivated', 'Multicast Destroy Smoke',
+const actorProperties = new Set(['Owner', 'Instigator', 'ReplicatedMovement', 'WallActivated', 'IsAlive_0', 'Multicast Destroy Smoke',
   'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
 const spikeProperties = new Set(['Owner', 'PlantedAtSite', 'BombDefuseState', 'CurrentDefuser', 'CurrentDefuseSection',
   'TimeRemainingToExplode', 'DefuseProgress'])
@@ -50,7 +51,7 @@ export class Projection {
   private rounds = new RoundObservations()
   private gear = new Gear(this.actors, this.updates)
   private spike = new SpikeObservations(this.actors)
-  private fields = new Fields(this.gear, this.diagnostics, this.rpc.bind(this), this.prop.bind(this))
+  private fields = new Fields(this.actors, this.gear, this.diagnostics, this.rpc.bind(this), this.prop.bind(this))
   private tags: Map<number, string>
   private layouts: Map<string, Row>
   private motion?: MotionReader
@@ -156,7 +157,8 @@ export class Projection {
   }
 
   private rpc(t: number, id: number, component: number, name: string, payload: Row) {
-    if (name.startsWith('Bomb')) this.spike.rpc(t, id, component, name, payload)
+    if (wallRpc(name)) this.actors.wall(t, id, name, payload)
+    else if (name.startsWith('Bomb')) this.spike.rpc(t, id, component, name, payload)
     else if (name === 'MulticastSetPhase' && time(payload.NewPhase)) this.rounds.phases.push([t, payload.NewPhase])
     else if (name === 'MulticastResetForRespawn') {
       const pose = resetPose(t, payload)
@@ -238,7 +240,13 @@ export class Projection {
         weapon: equipped ?? resolved, ammo: num(s.ammo_remaining),
         burst: num(s.burst_shot_number) } })
     } else if (r.type === 'rpc_received' && typeof r.function_name === 'string') {
-      this.rpc(t, id, num(r.object_net_guid) ?? 0, r.function_name, record(r.payload) ? r.payload : {})
+      const name = r.function_name, payload = record(r.payload) ? r.payload : {}
+      if (wallRpc(name)) {
+        if (r.object_net_guid && r.object_net_guid !== id) return
+        const path = this.actors.path(id, t)
+        const coords = wallPayload(path, name, fieldsOf(this.manifest, wallDeclaration(path, name)), payload)
+        if (coords) this.actors.wall(t, id, name, coords)
+      } else this.rpc(t, id, num(r.object_net_guid) ?? 0, name, payload)
     }
   }
 

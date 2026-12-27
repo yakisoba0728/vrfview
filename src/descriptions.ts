@@ -11,6 +11,8 @@ import type { KillTags } from './tactics.js'
 import { escapeHTML as esc, image } from './ui.js'
 
 export const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
+export const lifeStatus = ({ temporary }: Pick<State, 'temporary'>) =>
+  temporary && t(temporary === 'down' ? 'downed' : 'returned')
 
 export function roundCaption(r: Round) {
   const winner = side(r.winner, r)
@@ -149,6 +151,8 @@ export class Descriptions {
       e.fadeAt !== undefined && t('fading', preciseTime(e.fadeAt - r.start)),
       e.radius ? t(e.kind === 'ground' ? 'outerRadius' : 'measuredRadius', number(e.radius / 100)) :
         e.referenceRadius && t('referenceRadius', number(e.referenceRadius / 100)),
+      e.summon && (e.radius || e.referenceRadius) && t('rangeNote'),
+      e.wallPath && t(e.wallPath === 'planned' ? 'wallPlanned' : 'wallCenter'),
       e.segments && t('segmentCount', e.segments.length), e.kind === 'trap' && e.points?.length === 2 && t('endpointLine'),
     )
     return join(preciseTime(e.t - r.start), this.describe(e), ...badgeText(kill && kill.tags || undefined),

@@ -68,9 +68,13 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   if (e.summon) {
     if (!q || !layers.summon) return
     if (layers.spike && frame.spike?.carrierProxy && frame.spike.carrier === e.p && e.slot === 4) return
-    if (e.radius) {
+    const range = e.radius ?? e.referenceRadius
+    if (range) {
       const player = frame.players.find(p => p.id === e.p)
-      ring(ctx, q, e.radius * camera.scale, 1, color(side(player?.team, frame.round)) + '90', 1.4)
+      ctx.save()
+      if (!e.radius) ctx.setLineDash([5, 4])
+      ring(ctx, q, range * camera.scale, 1, color(side(player?.team, frame.round)) + '90', 1.4)
+      ctx.restore()
     }
     if (!skillIcon(board, e, frame, q, 16, '#cbdcff')) disc(ctx, q, 4, '#cbdcff', '#161e2c')
     return
@@ -146,14 +150,15 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     const lines = segments?.map(s => s.points.map(pt => apply(m, ...pt))) ?? (points?.length ? [points] : [])
     for (const line of lines) {
       ctx.beginPath(); polyline(ctx, line)
-      ctx.strokeStyle = '#72edd2a6'; ctx.lineWidth = segments ? clamp(150 * camera.scale, 2.5, 30) : 7; ctx.stroke()
-      if (e.estimate) ctx.setLineDash([4, 3])
+      if (e.wallPath) ctx.setLineDash(e.wallPath === 'planned' ? [6, 5] : [3, 4])
+      ctx.strokeStyle = '#72edd2a6'; ctx.lineWidth = segments ? clamp(150 * camera.scale, 2.5, 30) : e.wallPath ? 3 : 7; ctx.stroke()
+      if (e.estimate && !e.wallPath) ctx.setLineDash([4, 3])
       ctx.strokeStyle = '#e0fff5'; ctx.lineWidth = 1.5; ctx.stroke()
       ctx.setLineDash([])
     }
     if (!lines.length && q && !segments) disc(ctx, q, 5, '#80f0d9', '#fff')
     const middle = lines[Math.floor(lines.length / 2)]
-    const center: Point | undefined = segments ? middle && [(middle[0][0] + middle[1][0]) / 2,
+    const center: Point | undefined = segments || middle?.length === 2 ? middle && [(middle[0][0] + middle[1][0]) / 2,
       (middle[0][1] + middle[1][1]) / 2] : points?.[Math.floor(points.length / 2)] ?? q
     if (center) skillIcon(board, e, frame, center, 16, '#72edd2')
   } else if (e.kind === 'patch' && e.points && layers.cells) {

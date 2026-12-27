@@ -8,6 +8,7 @@ declare const classes: {
   damageTypes: Record<string, string>
   summons: Record<string, [agent: string, slot: 3 | 4 | 5 | 9]>
   runtimeRadii: string[]
+  wallRpcs: Record<string, [actor: string, fields: Record<string, number>, path?: 'centerline' | 'planned']>
   placements: Record<string, Placement>
 }
 export default classes

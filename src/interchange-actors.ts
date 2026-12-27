@@ -1,6 +1,7 @@
 import classes from './classes.js'
 import { actorName, agentCode, placed, vector } from './interchange.js'
 import type { Resolve } from './interchange.js'
+import { wallPoints } from './interchange-walls.js'
 import { sampleAfter } from './motion.js'
 import { record, STRIDE, timestamp } from './model.js'
 import type { Player, ReplayEvent, Vec } from './model.js'
@@ -9,7 +10,8 @@ import { lastAt } from './time.js'
 type Binding = { t: number, value: number }
 type Life = {
   t: number, end?: number, path: string, at?: Vec, yaw?: number
-  Owner: Binding[], Instigator: Binding[], fadeAt?: number, radius?: number | null
+  Owner: Binding[], Instigator: Binding[], fadeAt?: number, radius?: number | null, broken?: number
+  wallPath?: ReplayEvent['wallPath']
   vertices: { t: number, at: Vec }[], switches: { t: number, active: boolean }[]
 }
 
@@ -77,6 +79,10 @@ export class ActorHistory {
     life.radius = life.radius === undefined || life.radius === value ? value : null
   }
 
+  wall(t: number, id: number, name: string, payload: Record<string, unknown>) {
+    wallPoints(this.life(id, t), t, name, payload)
+  }
+
   observe(t: number, id: number, k: string, v: unknown) {
     const life = this.life(id, t)
     if (!life) return
@@ -95,6 +101,7 @@ export class ActorHistory {
     }
     if ((k === 'Instigator' || k === 'Owner') && timestamp(v)) life[k].push({ t, value: v })
     if (dissipation.includes(k)) life.fadeAt ??= t
+    if (k === 'IsAlive_0' && v === false && actorName(life.path) === 'GameObject_Thorne_E_Wall_Segment_Fortifying') life.broken ??= t
     if (k === 'WallActivated' && typeof v === 'boolean' && actorName(life.path) === screen) life.switches.push({ t, active: v })
     if (k === 'MulticastAddSmokeScreenPoint') {
       const at = vector(v)
@@ -165,6 +172,7 @@ export class ActorHistory {
         if (vertices.length && e.kind === 'wall') {
           e.points = vertices.map(({ at }) => [at[0], at[1]])
           e.times = vertices.map(v => v.t)
+          if (life.wallPath) { e.wallPath = life.wallPath; e.estimate = true }
         }
         events.push(e)
       }
@@ -192,6 +200,7 @@ export class ActorHistory {
         const start = life.at ? t : vertices[0]?.t ?? t
         const position = this.position(id, start, end)
         position.at ??= vertices[0]?.at
+        if (leaf === 'Patch_Deadeye_E_Slow_Large' && !position.motion && position.at?.every(v => v === 0)) continue
         if (position.at) add({ ...shape, t: start, end, ...position, ...(shape.kind === 'ability' && { summon: true as const }) })
       }
     }
@@ -204,13 +213,13 @@ export class ActorHistory {
       const stop = matches[0].end
       if (stop !== undefined) event.end = Math.min(stop, event.end ?? Infinity)
     }
-    for (const { Owner, at, yaw, t, end } of sections) {
+    for (const { Owner, at, yaw, t, end, broken } of sections) {
       const barrier = barriers.get(unique(Owner) ?? 0)?.find(e => t >= e.t && t < (e.end ?? Infinity))
       if (!barrier || !at || yaw === undefined) continue
       const dx = 130 * Math.sin(yaw * Math.PI / 180), dy = -130 * Math.cos(yaw * Math.PI / 180)
       barrier.estimate = true
       barrier.segments ??= []
-      barrier.segments.push({ t, end, points: [[at[0] - dx, at[1] - dy], [at[0] + dx, at[1] + dy]] })
+      barrier.segments.push({ t, end: broken ?? end, points: [[at[0] - dx, at[1] - dy], [at[0] + dx, at[1] + dy]] })
     }
     for (const event of events) {
       if (event.end !== undefined && event.fadeAt !== undefined && event.fadeAt >= event.end) delete event.fadeAt

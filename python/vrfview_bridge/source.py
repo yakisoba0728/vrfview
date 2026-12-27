@@ -12,6 +12,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes())
+WALL_RPCS = CLASSES["wallRpcs"]
+WALL_FIELDS = "|".join(
+    re.escape(f"{name}.{key}") for name, (_, fields, *_) in WALL_RPCS.items() for key in fields
+)
 MOVEMENT = ("time_ms", "pos_x", "pos_y", "pos_z", "yaw", "pitch", "character_net_guid")
 COLUMNS = (
     "time_ms",
@@ -40,7 +45,7 @@ FIELDS = (
     r"Multicast(NotifyDamage_(Point|Base)|SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
     r"MulticastEndDownedTimer|MulticastRecoverWhileDowned\.RecoveredByPlayer|"
-    r"MulticastAddSmokeScreenPoint\.Translation|WallActivated|RuntimeRadius|Multicast Destroy Smoke|"
+    rf"{WALL_FIELDS}|IsAlive_0|MulticastAddSmokeScreenPoint\.Translation|WallActivated|RuntimeRadius|Multicast Destroy Smoke|"
     r"MulticastBeginDissipate|MulticastStartEndTelegraphAndDestroySmoke"
 )
 DIRECT = {

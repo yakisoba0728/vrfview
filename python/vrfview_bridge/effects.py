@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections import defaultdict
-from math import cos, radians, sin
+from math import cos, dist, radians, sin
 
 from .actors import Actors
 from .observations import RUNTIME_RADII, agent, class_name, coords, item, placement, summon_slot
-from .source import finite
+from .source import WALL_RPCS, finite
 
 FAMILY = {"smoke": "smoke", "trap": "trap", "slow": "ground", "damage_zone": "ground", "wall": "wall"}
 SCREEN = "GameObject_Pandemic_E_SmokeScreenManager"
@@ -24,6 +24,8 @@ class Effects(Actors):
         self.zones = []
         self.toggles = defaultdict(list)
         self.fades = defaultdict(list)
+        self.broken = {}
+        self.walls = defaultdict(list)
         self.parts = []
         self.pawn_tracks = {}
         self.radii = defaultdict(set)
@@ -105,6 +107,13 @@ class Effects(Actors):
             self.diag["invalidEffectInterval"] += 1
             return
         pose = self.moving(guid, start, end, coords(row, "spawn", self.diag))
+        if (
+            class_name(row.get("class_path")) == "Patch_Deadeye_E_Slow_Large"
+            and pose.get("at") == [0, 0, 0]
+            and not pose.get("motion")
+        ):
+            # The empty slow patch opens at world zero with zero scale and no fragments.
+            pose = {}
         if not pose:
             self.diag["noEffectPosition"] += 1
             return
@@ -113,7 +122,11 @@ class Effects(Actors):
         self.placed[guid].append((event, row.get("class_path")))
 
     def observe(self, guid, time, name, value):
-        if name == "RuntimeRadius":
+        if name == "IsAlive_0" and value is False:
+            life = self.current(guid, time)
+            if life and class_name(life.row.get("class_path")) == SECTION:
+                self.broken.setdefault((guid, life.start), time)
+        elif name == "RuntimeRadius":
             life = self.current(guid, time)
             if life and life.start == time and finite(value) and value > 0:
                 path = life.row.get("class_path")
@@ -152,6 +165,8 @@ class Effects(Actors):
                 event["slot"] = 3
 
     def attribute(self, pawns, players):
+        for guid, points in self.walls.items():
+            self.wall(guid, points)
         wires = defaultdict(list)
         for guid, entries in self.placed.items():
             for event, path in entries:
@@ -195,9 +210,8 @@ class Effects(Actors):
                     # The segment spans 260 cm perpendicular to its measured facing.
                     dx, dy = 130 * sin(radians(angle)), -130 * cos(radians(angle))
                     endpoints = [[at[0] - dx, at[1] - dy], [at[0] + dx, at[1] + dy]]
-                    event.setdefault("segments", []).append(
-                        item(t=life.start, end=life.end, points=endpoints)
-                    )
+                    end = self.broken.get((guid, life.start), life.end)
+                    event.setdefault("segments", []).append(item(t=life.start, end=end, points=endpoints))
                     event["estimate"] = True
             else:
                 key = self._wire_key(guid, life.start, life.end, leaf.removesuffix("_SecondWire"))
@@ -268,6 +282,27 @@ class Effects(Actors):
                     )
                     yield pending[key]
 
+    def wall_call(self, guid, time, name, payload):
+        life = self.current(guid, time)
+        if not life:
+            return
+        leaf, fields, *mode = WALL_RPCS[name]
+        points = [payload.get(field) for field in fields]
+        if class_name(life.row.get("class_path")) != leaf or not all(points):
+            return
+        samples = self.walls[guid]
+        if len(points) == 2 and (time != life.start or not 0 < dist(points[0][:2], points[1][:2]) <= 1250):
+            return
+        if len(points) == 2 or mode == ["centerline"]:
+            last = samples[-1][1] if samples and samples[-1][0] >= life.start else None
+            if last is None:
+                origin = coords(life.row, "spawn", self.diag)
+                if not origin or dist(origin[:2], points[0][:2]) > 1:
+                    return
+            elif len(points) == 2 or not _tunnel_step(last, points[0], life.row.get("spawn_yaw")):
+                return
+        samples.extend((time, point) for point in points)
+
     def wall(self, guid, samples):
         by_life = defaultdict(list)
         for t, point in samples:
@@ -300,7 +335,20 @@ class Effects(Actors):
             self.placed[guid].append((event, None))
         event["points"] = [pt[:2] for _, pt in vertices]
         event["times"] = [time for time, _ in vertices]
+        for leaf, _, *mode in WALL_RPCS.values():
+            if mode and leaf == class_name(self.classes.get(guid)):
+                event.update(wallPath=mode[0], estimate=True)
         return event
+
+
+def _tunnel_step(previous, point, yaw):
+    # Neon sends points on the centerline at multiples of 125 cm along the spawn heading.
+    if not finite(yaw):
+        return False
+    dx, dy = point[0] - previous[0], point[1] - previous[1]
+    length = dx * cos(radians(yaw)) + dy * sin(radians(yaw))
+    lateral = dy * cos(radians(yaw)) - dx * sin(radians(yaw))
+    return 124 <= length <= 4500 and abs(lateral) < 1 and abs(length - round(length / 125) * 125) < 1
 
 
 def _points(pts, minimum):

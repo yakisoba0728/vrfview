@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 import math
 import re
+import struct
 from collections import Counter
-from pathlib import Path
 
-from .source import finite, timestamp
+from .source import CLASSES as _CLASSES
+from .source import WALL_RPCS, finite, timestamp
 
-_CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes())
 CHECKSUMS = _CLASSES["checksums"]
 ACTOR_ONLY = set(_CLASSES["actorOnly"])
 RUNTIME_RADII = set(_CLASSES["runtimeRadii"])
@@ -153,6 +153,28 @@ def team_code(row, value):
     return {0: "Red", 1: "Blue"}.get(value) if type(value) is int else None
 
 
+def _wall_point(export, row, name, member, value):
+    leaf, fields, *_ = WALL_RPCS[name]
+    path = export.classes.get(row["actor_net_guid"])
+    if (
+        not path
+        or class_name(path) != leaf
+        or not placement(path)
+        or row.get("object_net_guid")
+        or row.get("group_path") != path + "_ClassNetCache"
+        or row.get("compatible_checksum") != fields.get(member)
+        or row.get("bit_count") != 192
+    ):
+        return None
+    if value is not None:
+        return xyz(value, export.diag)
+    # Only the exact actor RPC layouts above carry an untyped VectorDouble here.
+    raw = row.get("raw_bits")
+    if isinstance(raw, bytes) and len(raw) == 24:
+        return xyz(struct.unpack("<3d", raw), export.diag)
+    return None
+
+
 def event_groups(export, inventory, views=()):
     """Group adjacent selected RPC parameters. A repeated parameter starts a new call."""
     key = None
@@ -195,6 +217,8 @@ def event_groups(export, inventory, views=()):
             payload = {}
         if field == "241":
             value = team_code(row, value)
+        elif name in WALL_RPCS:
+            value = _wall_point(export, row, name, member, value)
         elif field == "AbilityCastsThisRound":
             value = row.get("bit_count") == 16
         key = current

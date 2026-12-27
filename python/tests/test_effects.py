@@ -1,6 +1,7 @@
 """Synthetic actor lifetimes and typed placements."""
 
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -86,6 +87,12 @@ class EffectsTests(unittest.TestCase):
         for invalid in (event(dict(row, radius=0)), event(row, dict(row, radius=520))):
             self.assertNotIn("radius", invalid)
             self.assertNotIn("referenceRadius", invalid)
+
+    def test_unplaced_chamber_slow_is_distinct_from_a_real_point_on_an_axis(self):
+        slow = actor(11, "Patch_Deadeye_E_Slow_Large", "Deadeye")
+        self.assertEqual(len(scene(slow).zones), 1)
+        slow[0].update(spawn_y=0, spawn_z=0)
+        self.assertEqual(scene(slow).zones, [])
 
     def test_patch_geometry_reuses_ground_rows_and_rejects_inconsistent_scales(self):
         opening = actor(11, "Patch_Phoenix_MolotovFire", "Phoenix")[0]
@@ -277,12 +284,82 @@ class EffectsTests(unittest.TestCase):
         )
         for guid in (12, 13):
             effects.observe(guid, 100, "Owner", 11)
+        effects.observe(12, 95, "IsAlive_0", False)
+        effects.observe(12, 240, "IsAlive_0", False)
+        effects.observe(12, 241, "IsAlive_0", False)
+        effects.observe(13, 205, "IsAlive_0", True)
         effects.attribute({}, [])
         self.assertEqual(len(effects.zones), 1)
         first, second = effects.zones[0]["segments"]
-        self.assertEqual(first, {"t": 100, "end": 450, "points": [[0, 230], [0, -30]]})
+        self.assertEqual(first, {"t": 100, "end": 240, "points": [[0, 230], [0, -30]]})
         self.assertEqual(second["end"], 600)
         self.assertAlmostEqual(second["points"][0][0], 130)
+
+    def test_wall_vectors_are_scoped_to_the_actor_layout_and_progress_from_spawn(self):
+        tunnel = actor(11, "GameObject_Sprinter_4_Tunnel", "Sprinter")
+        effects = scene(tunnel)
+        base = {
+            "actor_net_guid": 11,
+            "field_name": "MulticastAddTunnelPoint.Translation",
+            "compatible_checksum": 1558103964,
+            "bit_count": 192,
+            "group_path": tunnel[0]["class_path"] + "_ClassNetCache",
+        }
+        rows = []
+
+        def point(t, x, y=100, **changes):
+            raw = struct.pack("<3d", x, y, 7)
+            rows.append(({**base, "time_ms": t, "raw_bits": raw, **changes}, None))
+
+        point(100, 125)
+        point(105, 0)
+        point(110, 125, compatible_checksum=0)
+        point(111, 125, bit_count=191)
+        point(112, 125, object_net_guid=33)
+        point(113, 125, group_path="other")
+        point(114, 125, raw_bits=b"")
+        point(115, 100)
+        point(116, 125, 1000)
+        point(120, 125)
+        point(125, 375)
+        source = SimpleNamespace(fields=lambda _: rows, classes=effects.classes, diag=Counter())
+        for t, guid, _, name, payload, _ in event_groups(source, None):
+            effects.wall_call(guid, t, name, payload)
+        effects.attribute({}, [])
+        wall = effects.zones[0]
+        self.assertEqual(wall["wallPath"], "centerline")
+        self.assertEqual(wall["times"], [105, 120, 125])
+        self.assertEqual(wall["points"], [[0, 100], [125, 100], [375, 100]])
+
+    def test_mesh_destinations_and_wall_endpoints_require_both_points_at_spawn(self):
+        effects = scene(
+            actor(11, "GameObject_Nox_Wall", "Nox"),
+            actor(12, "GameObject_CableJam_CableDeployer_Precomputed", "Cable"),
+            actor(13, "GameObject_Mage_Q_WallManager", "Mage"),
+        )
+        at, end = [0, 100, 0], [500, 100, 2]
+        name = "MulticastInitializeWall"
+        effects.wall_call(11, 100, name, {"WallStartLocation": at})
+        effects.wall_call(11, 100, name, {"WallStartLocation": end, "WallEndLocation": at})
+        effects.wall_call(11, 100, name, {"WallEndLocation": end, "WallStartLocation": at})
+        effects.wall_call(11, 110, name, {"WallEndLocation": end, "WallStartLocation": at})
+        effects.wall_call(12, 100, "MulticastInitialize", {"Destination": end, "RootLocation": at})
+        effects.wall_call(13, 135, "MulticastAddAnchor", {"Translation": end})
+        effects.attribute({}, [])
+        wall, mesh, tide = effects.zones
+        self.assertEqual(wall["points"], [at[:2], end[:2]])
+        self.assertEqual(mesh["points"], wall["points"])
+        self.assertEqual(mesh["wallPath"], "planned")
+        self.assertEqual(tide["times"], [135])
+
+    def test_deployables_do_not_count_as_casts_or_repeated_scan_pulses(self):
+        bolt = actor(21, "GameObject_Hunter_Q_SonarBolt", "Hunter")
+        scan = actor(22, "GameObject_Hunter_Q_SonarPing", "Hunter")
+        eye = actor(23, "GameObject_BountyHunter_E_LoSReveal_Source_Reactivate", "BountyHunter")
+        incomplete = actor(24, "GameObject_Deadeye_E_Teleporter_Tether", "Deadeye")[:1]
+        effects = scene(bolt, scan, eye, incomplete)
+        self.assertEqual([e["slot"] for e in effects.zones], [5, 5])
+        self.assertTrue(all(e["summon"] and e["referenceRadius"] == 3000 for e in effects.zones))
 
     def test_motion_uses_latest_observation_without_crossing_actor_reopens(self):
         samples = [
