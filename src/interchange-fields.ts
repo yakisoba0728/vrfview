@@ -2,7 +2,7 @@ import classes from './classes.js'
 import type { ActorHistory } from './interchange-actors.js'
 import type { Gear } from './interchange-gear.js'
 import { wallField, wallRpc } from './interchange-walls.js'
-import { num, str, vector, weapon } from './interchange.js'
+import { num, shotDirections, str, vector, weapon } from './interchange.js'
 import type { Row } from './interchange.js'
 import { record, timestamp } from './model.js'
 
@@ -120,7 +120,8 @@ export function shot(t: number, payload: Row, tags: Map<number, string>, actors:
   }
   const state = num(data.get('FiringPlayerState')), firing = num(data.get('FiringState'))
   if (!state) return
-  return { state, event: { t, kind: 'shot' as const, at: vector(payload['248']), vector: vector(data.get('AttackVector.1')),
+  const rays = Array.from({ length: 15 }, (_, i) => data.get('AttackVector.' + (i + 1)))
+  return { state, event: { t, kind: 'shot' as const, at: vector(payload['248']), ...shotDirections(rays),
     weapon: firingWeapon(actors, firing, t), ammo: num(data.get('AmmoRemaining')), burst: num(data.get('BurstShotNumber')) } }
 }
 

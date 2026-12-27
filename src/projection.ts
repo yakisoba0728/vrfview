@@ -8,7 +8,7 @@ import type { Reset } from './interchange-motion.js'
 import { RoundObservations } from './interchange-rounds.js'
 import { SpikeObservations } from './interchange-spike.js'
 import { exportedClass, wallPayload, wallRpc } from './interchange-walls.js'
-import { actorName, agentCode, damageLabel, groups, hitFlags, mergeTracks, metrics, num, publicBuild, publicMap, publicWeapon, str, vector } from './interchange.js'
+import { actorName, agentCode, damageLabel, groups, hitFlags, mergeTracks, metrics, num, publicBuild, publicMap, publicWeapon, shotDirections, str, vector } from './interchange.js'
 import type { Resolve, Row, Update } from './interchange.js'
 import { KINDS, STRIDE, finite, record, timestamp as time, validate } from './model.js'
 import type { Bundle, Player, ReplayEvent, Round, State, Status, Team, Track } from './model.js'
@@ -233,7 +233,7 @@ export class Projection {
       const resolved = firingWeapon(this.actors, num(s.firing_state), t)
       if (equipped && resolved && equipped !== resolved) throw new ViewerError('registryError')
       this.references.push({ state: s.firing_player_state, event: { t, kind: 'shot',
-        at: vector(s.location), vector: Array.isArray(s.attack_vectors) ? vector(s.attack_vectors[0]) : undefined,
+        at: vector(s.location), ...shotDirections(s.attack_vectors),
         weapon: equipped ?? resolved, ammo: num(s.ammo_remaining),
         burst: num(s.burst_shot_number) } })
     } else if (r.type === 'rpc_received' && typeof r.function_name === 'string') {

@@ -30,6 +30,14 @@ export function vector(v: unknown): Vec | undefined {
   return undefined
 }
 
+export function shotDirections(values: unknown) {
+  if (!Array.isArray(values)) return {}
+  const first = vector(values[0])
+  if (!first) return {}
+  const extra = values.slice(1, 15).map(vector).filter(v => v !== undefined)
+  return { vector: first, extraVectors: extra.length ? extra : undefined }
+}
+
 const { weapons, abilities, damageTypes, placements } = classes
 // A package and its exported class can differ in case, including Chamber's ultimate.
 const abilityWeapons = new Map(Object.entries(abilities).map(([k, v]) => [k.toLowerCase(), v]))

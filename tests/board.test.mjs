@@ -104,6 +104,16 @@ test('Wingman carries the Spike on its own track using the official skill when a
   assert.ok(b.paint.some(([k, img, x, y]) => k === 'drawImage' && img === image && x === 140 && y === 230))
 })
 
+test('a single trigger pull draws every recorded ray through the same rotated view', () => {
+  const b = scene()
+  b.layers.shots = true
+  const shot = { kind: 'shot', t: 80, at: [50, 70, 6], vector: [1, 0, 0], extraVectors: [[0.8, 0.6, 0], [0.8, -0.6, 0]] }
+  combat(b, shot, { t: 100 }, [0, -0.1, 0.1, 0, 200, 350])
+  assert.deepEqual(b.paint.filter(([k]) => k === 'moveTo'), Array(3).fill(['moveTo', 207, 345]))
+  assert.deepEqual(b.paint.filter(([k]) => k === 'lineTo').map(([, x, y]) => [Math.round(x), Math.round(y)]),
+    [[207, 185], [303, 217], [111, 217]])
+})
+
 test('ability kills use the resolved skill on the map, with distance only while spotlighted', () => {
   const e = { t: 800, kind: 'kill', weapon: 'Blade Storm', p: 1, target: 2 }
   const frame = { t: 800, round: { attack: 'Red' }, players: [{ id: 2, death: e }] }

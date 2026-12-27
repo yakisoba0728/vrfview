@@ -57,6 +57,7 @@ def fixture(folder):
                 "fields": [
                     {"handle": 13, "name": "FiringState.FiringPlayerState"},
                     {"handle": 14, "name": "FiringState.AttackVector.1"},
+                    {"handle": 15, "name": "FiringState.AttackVector.2"},
                 ],
             }
         ],
@@ -157,7 +158,7 @@ def fixture(folder):
     for name, value in (
         ("248", "(20,40,50)"),
         ("ObjectValues", '[{"tag":13,"value":2}]'),
-        ("VectorValues", '[{"tag":14,"value":{"x":1,"y":0,"z":0}}]'),
+        ("VectorValues", '[{"tag":15,"value":[0.8,0.6,0]},{"tag":14,"value":{"x":1,"y":0,"z":0}}]'),
     ):
         field(530, 88, "ReplayPlayContinuousEffectAtLocation." + name, value)
     for name, value in (
@@ -230,6 +231,7 @@ class BridgeTests(unittest.TestCase):
             events["kill"], {"t": 600, "kind": "kill", "p": 1, "target": 2, "head": True, "weapon": "Vandal"}
         )
         self.assertEqual(events["shot"]["vector"], [1, 0, 0])
+        self.assertEqual(events["shot"]["extraVectors"], [[0.8, 0.6, 0]])
         self.assertEqual(events["plant"]["site"], "B")
         self.assertEqual(events["plant"]["at"], [4.1, 2, 5])
         self.assertEqual([e["end"] for e in doc["events"] if e["kind"] == "smoke"], [700, 3100])

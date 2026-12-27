@@ -31,6 +31,19 @@ test('contact metadata stays on hits and must agree with legacy flags', async ()
   }
 })
 
+test('shot directions are bounded and require a primary direction', async () => {
+  const data = JSON.parse(example)
+  const read = () => parseBundle(new Blob([JSON.stringify(data)]))
+  const shot = { kind: 'shot', t: 50, vector: [1, 0, 0], extraVectors: Array(14).fill([0, 1, 0]) }
+  data.events = [shot]
+  assert.deepEqual((await read()).events, [shot])
+  for (const change of [{ kind: 'damage' }, { vector: undefined }, { extraVectors: [[1]] },
+    { extraVectors: Array(15).fill([0, 0, 1]) }]) {
+    data.events = [{ ...shot, ...change }]
+    await assert.rejects(read, /additional shot directions/)
+  }
+})
+
 test('all three documented calibrations yield equivalent normalized UVs', () => {
   assert.equal(calibrations.length, 3)
   for (const input of calibrations) {

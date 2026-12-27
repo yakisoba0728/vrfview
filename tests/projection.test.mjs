@@ -50,7 +50,7 @@ test('regional damage overrules ambiguous neck and head bones across numeric and
 })
 
 test('compressed arbitrary JSONL names resolve typed components, repeated calls, firing tags and slots in either order', async () => {
-  const tags = ['FiringPlayerState', 'FiringState', 'AttackVector.1', 'AmmoRemaining']
+  const tags = ['FiringPlayerState', 'FiringState', 'AttackVector.1', 'AmmoRemaining', 'AttackVector.2', 'AttackVector.3']
   const metadata = manifest({ net_field_export_groups: [{ path: 'NetworkGameplayTagNodeIndex',
     fields: tags.map((key, handle) => ({ name: 'FiringState.' + key, handle })) }] })
   const actors = table('actors', [actor(10, '/Characters/Wushu/Wushu_PC'), actor(20, '/Characters/Hunter/Hunter_PC'),
@@ -85,7 +85,8 @@ test('compressed arbitrary JSONL names resolve typed components, repeated calls,
     field(200, 10, 'CurrentEquippable', 31),
     ...rpc(500, 30, 'ReplayPlayContinuousEffectAtLocation', { 248: '(1,2,3)',
       ObjectValues: JSON.stringify([{ tag: 0, value: 1 }, { tag: 1, value: 110 }]),
-      VectorValues: JSON.stringify([{ tag: 2, value: [1, 0, 0] }]), FloatValues: JSON.stringify([{ tag: 3, value: 16 }]) }),
+      VectorValues: JSON.stringify([{ tag: 5, value: [0, 0, 1] }, { tag: 2, value: [1, 0, 0] }, { tag: 4, value: [0, 1, 0] }]),
+      FloatValues: JSON.stringify([{ tag: 3, value: 16 }]) }),
     ...hit(40, false), ...hit(0, true),
     field(660, 10, 'NewCurrentEquippable', 31),
     ...rpc(680, 10, 'AbilityCastsThisRound[0]', { Player_1: 'local-test', Slot: 4, Round: 1, RoundPhase: 4, CastTime: 0.55 }),
@@ -105,6 +106,7 @@ test('compressed arbitrary JSONL names resolve typed components, repeated calls,
   assert.equal(player(replay, 599, 2).hp, undefined)
   assert.deepEqual(doc.events.filter(e => e.kind === 'damage').map(e => e.taken), [40, 40])
   assert.deepEqual(doc.events.find(e => e.kind === 'shot').vector, [1, 0, 0])
+  assert.deepEqual(doc.events.find(e => e.kind === 'shot').extraVectors, [[0, 1, 0], [0, 0, 1]])
   assert.equal(doc.events.find(e => e.kind === 'ability').t, 650)
   const kill = replay.killList[0]
   assert.deepEqual([kill.hitRegion, kill.zoomed], ['head', true])

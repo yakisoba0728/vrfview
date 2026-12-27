@@ -90,7 +90,7 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `kill` | `p?`, `target?`, `at?`, `weapon?`, `head?`, `wallbang?`, `assists?`, `postPlant?` and `tradeMs?` (1–5000). A missing or self killer earns no kill. A self-attributed Spike death ends the life without adding a scoreboard death. |
 | `revive` | `p?` is the revived player and `caster?` identifies the rescuer. A new round also clears the death marker. |
 | `damage` | `p?` dealt `amount?` to `target?`, who lost `taken?`. A separate `credit?` can identify the credited killer. Also `at?`, `lethal?`, `head?`, `wallbang?`, `weapon?` and `estimate?`. Never derive health by subtraction. |
-| `shot` | `p?`, `at?`, `vector?`, `weapon?`, `ammo?` and `burst?`. A tracer uses observed direction when supplied. |
+| `shot` | `p?`, `at?`, `vector?`, `weapon?`, `ammo?` and `burst?`. `vector` holds the first direction. Optional `extraVectors` holds up to 14 additional XYZ directions from the same shot in projectile order. One firing record stays one event. |
 | `smoke`, `ground`, `trap` | `at?`, `motion?`, `radius?`, `referenceRadius?`, `fadeAt?` and `end?`. Paired wire anchors can supply `points`. A ground radius is an outer extent. |
 | `wall` | `at?`, `points?`, `times?`, `segments?`, `wallPath?`, `estimate?` and `end?`. A polyline grows as vertices arrive. An actor without geometry can appear as a point. |
 | `patch`, `cells` | `points?` holds the observed hull or projected cell centers. `active?` and `estimate?` qualify the evidence. Geometry does not establish a damage result. |

@@ -31,7 +31,8 @@ test('Valplay actor, property, RPC, shot and server timeline rows resolve with n
       payload: { 241: { BitCount: 8, Data: 'AA==' } } },
     { type: 'server_timeline_event', time_ms: 10, event_group: 'roundStarted', word0: 0 },
     { type: 'rpc_received', time_ms: 400, function_name: 'MulticastSetPhase', payload: { NewPhase: 4 } },
-    { type: 'valorant_shot_received', time_ms: 500, shot: { firing_player_state: 10, equippable: { name: 'Ghost' } } },
+    { type: 'valorant_shot_received', time_ms: 500, shot: { firing_player_state: 10, equippable: { name: 'Ghost' },
+      attack_vectors: [{ x: 1, y: 0, z: 0 }, { x: 0.8, y: 0.6, z: 0 }] } },
     { type: 'server_timeline_event', time_ms: 700, event_group: 'characterDeath', word0: 30, word1: 30 },
     { type: 'rpc_received', time_ms: 1200, function_name: 'BombPlantedRPC', payload: { BombPlanter: 30, PlantLocation: '(1,2,3)' } },
     { type: 'server_timeline_event', time_ms: 1204, event_group: 'spikePlanted' },
@@ -48,6 +49,7 @@ test('Valplay actor, property, RPC, shot and server timeline rows resolve with n
   assert.equal(b.rounds[0].live, 400)
   assert.equal(b.rounds[0].attack, 'Blue')
   assert.equal(b.events[0].weapon, 'Ghost')
+  assert.deepEqual(b.events[0].extraVectors, [[0.8, 0.6, 0]])
   assert.equal(b.events[1].target, 1)
   assert.deepEqual(b.events[2].at, [1, 2, 3])
   assert.equal(b.events[2].site, 'A')

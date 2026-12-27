@@ -252,6 +252,13 @@ def quantity(value):
     return value if finite(value) else None
 
 
+def shot_directions(vectors, diag):
+    if not vectors or not (first := xyz(vectors[0], diag)):
+        return {}
+    extra = [v for value in vectors[1:15] if (v := xyz(value, diag))]
+    return item(vector=first, extraVectors=extra or None)
+
+
 def shot(export, t, raw, tags, states):
     values = {}
     try:
@@ -267,13 +274,14 @@ def shot(export, t, raw, tags, states):
     if not p:
         return None
     instance = export.registry.get(values.get("FiringState.FiringState"), (None, None))[1]
+    vectors = [values.get(f"FiringState.AttackVector.{i}") for i in range(1, 16)]
     return item(
         t=t,
         kind="shot",
         p=p,
         at=xyz(raw.get("248"), export.diag),
-        vector=xyz(values.get("FiringState.AttackVector.1"), export.diag),
         weapon=weapon(export.classes.get(instance)),
         ammo=quantity(values.get("FiringState.AmmoRemaining")),
         burst=quantity(values.get("FiringState.BurstShotNumber")),
+        **shot_directions(vectors, export.diag),
     )
