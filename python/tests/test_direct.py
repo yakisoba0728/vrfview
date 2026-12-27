@@ -263,6 +263,89 @@ class DirectTests(unittest.TestCase):
             changes, [{"t": 100, "p": 1, "temporary": "down"}, {"t": 150, "p": 1, "temporary": None}]
         )
 
+    def test_overheal_aliases_and_decay_pair_only_matching_components_and_results(self):
+        base = list(self.rows)
+        for alias in ("OverhealDamageSection", "DamageSection_Vampire_Q_BloodArmor"):
+            entries = [
+                (300, "HealthDamageSection", 10),
+                (301, alias, 10),
+                (302, alias, 12),
+                (303, "Other", 10),
+            ]
+            registry = [{"net_guid": n, "path": path, "outer_net_guid": owner} for n, path, owner in entries]
+            pq.write_table(pa.Table.from_pylist(registry), self.root / "net_guids.parquet")
+            for first in (True, False):
+                self.rows = list(base)
+
+                def change(t, component, life, index=0):
+                    name = "MulticastNotifyOverhealDecay" if 20 <= t < 50 else "MulticastNotifyHeal"
+                    self.field(t, 10, name + ".LifeChangeBySection[0].ChangedComponent", component)
+                    self.field(t, 10, f"{name}.LifeChangeBySection[{index}].LifeResult", float(life))
+
+                def temporary():
+                    self.rpc(
+                        60,
+                        10,
+                        "MulticastReceivePlayerTemporaryDeathEvent_Base",
+                        DownedPlayer=2,
+                        bRecoversInstantly=True,
+                    )
+
+                change(15, 300, 88)
+                change(18, 301, 30)
+                change(20, 301, 12)
+                change(21, 302, 77)
+                change(22, 303, 77)
+                change(23, 301, 77, 1)
+                change(30, 301, 0)
+                self.rpc(50, 10, "MulticastReceivePlayerResurrectEvent", ResurrectedPlayer=2)
+                change(50, 301, 17)
+                if first:
+                    temporary()
+                change(60, 301, 8)
+                if not first:
+                    temporary()
+                doc = self.project()
+                rows = [s for s in doc["states"] if s["p"] == 1]
+                self.assertEqual(
+                    [(s["t"], s["overheal"]) for s in rows if "overheal" in s],
+                    [(18, 30), (20, 12), (30, 0), (50, 17), (60, 8)],
+                )
+                self.assertEqual([s["hp"] for s in rows if "hp" in s], [88])
+                self.assertFalse(any("armor" in s for s in rows))
+                self.assertIn({"p": 1, "t": 60, "temporary": "instant"}, rows)
+                self.assertEqual(doc["provenance"]["counts"]["overheal"], 5)
+                self.assertIn({"p": 1, "t": 50, "kind": "revive"}, doc["events"])
+
+    def test_timer_reference_matches_browser_inputs(self):
+        path = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "spike-clock.json"
+        case = json.loads(path.read_text(encoding="utf-8"))
+        self.rows = [r for r in self.rows if r["field_name"] != "TimeRemainingToExplode"]
+        for t, fields in case["ticks"]:
+            for key, value in fields.items():
+                if value is None:
+                    self.field(t + 700, 40, key, 0, value_i64=None)
+                elif key in ("DefuseProgress", "TimeRemainingToExplode"):
+                    self.field(t + 700, 40, key, float(value))
+                else:
+                    self.field(t + 700, 40, key, value)
+        doc = self.project()
+
+        def normalized(rows):
+            return sorted(rows, key=lambda e: (e["t"], e["kind"]))
+
+        observed = []
+        for event in doc["events"]:
+            if event["kind"] not in ("defusing", "progress", "fuse"):
+                continue
+            observed.append(
+                {key: value - 700 if key in ("t", "end") else value for key, value in event.items()}
+            )
+        self.assertEqual(normalized(observed), normalized(case["events"]))
+        self.assertEqual(
+            [doc["provenance"]["counts"][k] for k in ("progress", "fuse", "defusing")], [6, 3, 2]
+        )
+
     def test_registry_binds_ammunition_and_same_tick_shield_life(self):
         path = self.root / "net_guids.parquet"
         registry = pq.read_table(path).to_pylist()

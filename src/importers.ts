@@ -98,10 +98,15 @@ class FieldCompanion {
   }
 
   field(row: Row) {
+    const { value_i64: integer, value_f64: decimal, value_bool: flag, value_str: text } = row
     if (!timestamp(row.time_ms) || !timestamp(row.packet_id) || !timestamp(row.channel_index) ||
         !('actor_net_guid' in row && 'object_net_guid' in row && 'group_path' in row && 'field_name' in row &&
-          'bit_count' in row && 'handle' in row && 'compatible_checksum' in row && 'raw_bits' in row &&
-          'value_i64' in row && 'value_f64' in row && 'value_bool' in row && 'value_str' in row)) throw new ViewerError('fieldCompanionError')
+          'bit_count' in row && 'handle' in row && 'compatible_checksum' in row && 'raw_bits' in row) ||
+        integer !== null && !Number.isInteger(integer) || decimal !== null && !Number.isFinite(decimal) ||
+        flag !== null && typeof flag !== 'boolean' || text !== null && typeof text !== 'string' ||
+        Number(integer !== null) + Number(decimal !== null) + Number(flag !== null) + Number(text !== null) > 1) {
+      throw new ViewerError('fieldCompanionError')
+    }
     const key = row.field_name
     if (key !== 'PlayerState' && key !== 'NewCurrentEquippable') return
     if (this.remaining.delete([row.time_ms, row.actor_net_guid, key, row.value_i64].join('/'))) this.matched = true

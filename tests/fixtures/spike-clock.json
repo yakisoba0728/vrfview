@@ -1,0 +1,24 @@
+{
+  "ticks": [
+    [120, {"CurrentDefuser": 10, "BombDefuseState": 1, "TimeRemainingToExplode": 11}],
+    [130, {"CurrentDefuseSection": 1, "DefuseProgress": 4}],
+    [140, {"BombDefuseState": 0}],
+    [145, {"CurrentDefuseSection": 0}],
+    [150, {"BombDefuseState": 1, "DefuseProgress": 0, "TimeRemainingToExplode": 0}],
+    [160, {"DefuseProgress": null, "TimeRemainingToExplode": null}],
+    [170, {"CurrentDefuseSection": null}]
+  ],
+  "events": [
+    {"t": 120, "kind": "defusing", "p": 1, "end": 140, "outcome": "cancelled"},
+    {"t": 120, "kind": "fuse", "seconds": 11},
+    {"t": 130, "kind": "progress", "section": 1},
+    {"t": 130, "kind": "progress", "seconds": 4},
+    {"t": 145, "kind": "progress", "section": 0},
+    {"t": 150, "kind": "defusing", "outcome": "open_at_end"},
+    {"t": 150, "kind": "progress", "seconds": 0},
+    {"t": 150, "kind": "fuse", "seconds": 0},
+    {"t": 160, "kind": "progress", "seconds": null},
+    {"t": 160, "kind": "fuse", "seconds": null},
+    {"t": 170, "kind": "progress", "section": null}
+  ]
+}

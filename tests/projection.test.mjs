@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { loadFiles } from '../dist/importers.js'
 import { Replay } from '../dist/playback.js'
@@ -25,7 +26,9 @@ const close = (actor_net_guid, time_ms) => ({ actor_net_guid, time_ms, event: 'c
 const move = (character_net_guid, time_ms = 0, pos_x = 0) =>
   ({ character_net_guid, time_ms, pos_x, pos_y: 200, pos_z: 5, yaw: 135, pitch: 0 })
 const field = (time_ms, actor_net_guid, field_name, value, extra) => {
-  const key = typeof value === 'string' ? 'value_str' : typeof value === 'boolean' ? 'value_bool' : 'value_i64'
+  const decimal = /(?:^|\.)(?:CastTime|LifeResult|NewLife|CurrentRegenPool|DamageDealt|DamageTaken|TimeRemainingToExplode|DefuseProgress)$/
+  const key = typeof value === 'string' ? 'value_str' : typeof value === 'boolean' ? 'value_bool' :
+    decimal.test(field_name) || typeof value === 'number' && !Number.isInteger(value) ? 'value_f64' : 'value_i64'
   return { time_ms, actor_net_guid, field_name, [key]: value, ...extra }
 }
 const rpc = (time, actor, name, payload, packet_id = time) => Object.entries(payload)
@@ -260,7 +263,7 @@ test('matching typed fields restore grouped life writes without duplicating valp
     field(10, 1, 'Subject', 'local-actor', { compatible_checksum: 739601100 }),
     ...rpc(30, 60, 'MulticastSetPhase', { NewPhase: 4 }),
     ...rpc(80, 10, 'AbilityCastsThisRound[0]', { Player: 'local-actor', Round: 0, Slot: 5, CastTime: 0.05, RoundPhase: 4 }),
-    field(100, 20, 'MulticastNotifyDamage_Base.DamageDealt', null, { value_f64: 28.5 }),
+    field(100, 20, 'MulticastNotifyDamage_Base.DamageDealt', 28.5),
     ...rpc(100, 20, 'MulticastNotifyDamage_Base', { DamagerPlayerState: 1,
       'LifeChangeEvents[0].ChangedComponent': 101, 'LifeChangeEvents[0].LifeResult': 72 }),
   ]
@@ -270,6 +273,7 @@ test('matching typed fields restore grouped life writes without duplicating valp
   const fields = table('fields', rows.map(fullRow), true, fieldSchema)
   const doc = await loadFiles([movement, fields, events, registry, source()])
   assert.deepEqual(doc.events.map(e => e.kind), ['ability', 'shot', 'damage'])
+  assert.deepEqual([doc.events[0].t, doc.events[0].slot], [80, 5])
   assert.equal(doc.events.at(-1).amount, 28.5)
   assert.equal((await loadFiles([movement, events, source()])).events.at(-1).amount, 28.5)
   assert.equal(JSON.stringify(doc).includes('local-actor'), false)
@@ -283,10 +287,12 @@ test('matching typed fields restore grouped life writes without duplicating valp
     const partial = table('fields', rows.map(fullRow), false, schema)
     await assert.rejects(loadFiles([movement, events, source(), registry, partial]), e => e.notice.key === 'fieldCompanionError')
   }
-  const omitted = rows.map(fullRow)
-  delete omitted.at(-1).value_f64
-  await assert.rejects(loadFiles([movement, events, source(), registry, table('fields', omitted, false, fieldSchema)]),
-    e => e.notice.key === 'fieldCompanionError')
+  for (const invalid of [{ value_f64: undefined }, { value_f64: null, value_i64: 72.5 }, { value_i64: 1 }]) {
+    const broken = rows.map(fullRow)
+    Object.assign(broken.at(-1), invalid)
+    await assert.rejects(loadFiles([movement, events, source(), registry, table('fields', broken, false, fieldSchema)]),
+      e => e.notice.key === 'fieldCompanionError')
+  }
 })
 
 test('valplay accepts a matching registry and verifies ammo layouts and explicit weapon evidence', async () => {
@@ -910,6 +916,37 @@ test('Plasma reserve ends with its item and requires an unambiguous attached sec
   }
 })
 
+test('typed heal and decay members keep both overheal aliases independent through revive and temporary death', async () => {
+  for (const path of ['OverhealDamageSection', 'DamageSection_Vampire_Q_BloodArmor']) for (const first of [true, false]) {
+    const registry = table('net_guids', [
+      { net_guid: 300, path: 'HealthDamageSection', outer_net_guid: 10 }, { net_guid: 301, path, outer_net_guid: 10 },
+      { net_guid: 302, path, outer_net_guid: 20 }, { net_guid: 303, path: 'Other', outer_net_guid: 10 },
+    ])
+    const change = (t, component, life, index = 0) => rpc(t, 10, t < 20 || t >= 50 ? 'MulticastNotifyHeal' : 'MulticastNotifyOverhealDecay',
+      { 'LifeChangeBySection[0].ChangedComponent': component, ['LifeChangeBySection[' + index + '].LifeResult']: life })
+    const effect = rpc(60, 10, 'MulticastReceivePlayerTemporaryDeathEvent_Base', { DownedPlayer: 1, bRecoversInstantly: true })
+    const rows = [field(0, 10, 'PlayerState', 1), ...change(5, 300, 88), ...change(10, 301, 30),
+      ...change(20, 301, 12), ...change(21, 302, 77), ...change(22, 303, 77), ...change(23, 301, 77, 1),
+      ...change(30, 301, 0), ...rpc(50, 10, 'MulticastReceivePlayerResurrectEvent', { ResurrectedPlayer: 1 }),
+      ...change(50, 301, 17), ...(first ? effect : []), ...change(60, 301, 8), ...(!first ? effect : [])]
+    const source = manifest({ adapter: { net_guid_rows_read: 4, field_rows_read: rows.length } })
+    const fields = table('fields', rows.map(fullRow), false, fieldSchema)
+    const direct = await loadFiles([source, registry, fields, table('movement', [move(10)])])
+    const paired = await loadFiles([source, registry, fields, ndjson('events', [
+      { type: 'export_group_received', actor_net_guid: 10, time_ms: 0, payload: { PlayerState: 1 } },
+    ]), ndjson('movement', [move(10)])])
+    for (const data of [direct, paired]) {
+      assert.deepEqual(data.states.filter(s => Object.hasOwn(s, 'overheal')).map(s => [s.t, s.overheal]),
+        [[10, 30], [20, 12], [30, 0], [50, 17], [60, 8]])
+      const m = new Replay(data)
+      for (const [t, bonus] of [[60, 8], [9, undefined], [30, 0], [50, 17], [20, 12], [49, 0], [23, 12], [60, 8]]) {
+        const { hp, armor, overheal, temporary } = player(m, t)
+        assert.deepEqual([hp, armor, overheal, temporary], [t < 50 ? 88 : undefined, undefined, bonus, t === 60 ? 'instant' : undefined])
+      }
+    }
+  }
+})
+
 test('reopened shield items keep their own class and a closed gap supplies no class', async () => {
   const heavy = '/Equippables/Armor/HeavyArmorItem', light = '/Equippables/Armor/LightArmorItem'
   const actors = table('actors', [actor(30, heavy, 1), actor(30, heavy, 3), close(30, 5), actor(30, light, 8)])
@@ -1014,13 +1051,7 @@ test('bomb life, packet close and explicit zero or unknown snapshots survive bot
 })
 
 test('JSONL, Valplay and a v1 round trip agree on zero, interruption and invalidated timer evidence', async () => {
-  const ticks = [
-    [120, { CurrentDefuser: 10, BombDefuseState: 1, TimeRemainingToExplode: 11 }],
-    [130, { CurrentDefuseSection: 1, DefuseProgress: 4 }],
-    [140, { BombDefuseState: 0 }], [145, { CurrentDefuseSection: 0 }],
-    [150, { BombDefuseState: 1, DefuseProgress: 0, TimeRemainingToExplode: 0 }],
-    [160, { DefuseProgress: null, TimeRemainingToExplode: null }], [170, { CurrentDefuseSection: null }],
-  ]
+  const { ticks, events } = JSON.parse(readFileSync(new URL('./fixtures/spike-clock.json', import.meta.url), 'utf8'))
   const typed = await loadFiles([manifest(), table('movement', [move(10)]), table('actors', [actor(40, '/TimedBomb', 110)]),
     table('events', [{ time1: 100, group: 'spikePlanted' }]), table('fields', ticks.flatMap(([t, values]) =>
       Object.entries(values).map(([k, v]) => field(t, 40, k, v, { packet_id: t }))))])
@@ -1030,14 +1061,31 @@ test('JSONL, Valplay and a v1 round trip agree on zero, interruption and invalid
     { type: 'actor_spawned', time_ms: 110, actor_net_guid: 40, replication_class_path: '/TimedBomb' },
     ...ticks.map(([time_ms, payload]) => ({ type: 'export_group_received', actor_net_guid: 40, time_ms, payload })),
   ])])
-  const packed = await loadFiles([new File([JSON.stringify(typed)], 'review.json')])
-  for (const data of [typed, grouped, packed]) {
+  const read = doc => loadFiles([new File([JSON.stringify(doc)], 'review.json')])
+  const reference = { ...typed, events: [{ kind: 'plant', t: 100 }, ...events] }
+  const expected = t => [
+    t >= 120 && t < 140 || t >= 150 ? 'defusing' : 'planted',
+    t >= 120 && t < 140 ? 1 : undefined,
+    t >= 130 && t < 145 ? 1 : undefined,
+    t >= 130 && t < 140 ? 4 : t >= 150 && t < 160 ? 0 : undefined,
+    t >= 120 && t < 150 ? 11 : t >= 150 && t < 160 ? 0 : undefined,
+  ]
+  const times = ticks.flatMap(([t]) => [t - 1, t, t + 1])
+  for (const data of [typed, grouped, await read(typed), await read(reference)]) {
+    assert.deepEqual(JSON.parse(JSON.stringify(data.events)), reference.events)
+    const { counts } = data.provenance
+    assert.deepEqual([counts.progress, counts.fuse, counts.defusing], [6, 3, 2])
     const replay = new Replay(data)
-    assert.deepEqual([130, 140, 145, 150, 160, 170, 150, 130].map(t => {
-      const { defuser, section, progress, seconds } = replay.frame(t).spike
-      return [defuser, section, progress, seconds].map(v => v ?? '-').join('/')
-    }), ['1/1/4/11', '-/1/-/11', '-/-/-/11', '-/-/0/0', '-/-/-/-', '-/-/-/-', '-/-/0/0', '1/1/4/11'])
+    const inspect = (m, t) => {
+      const { status, defuser, section, progress, seconds } = m.frame(t).spike
+      return [status, defuser, section, progress, seconds]
+    }
+    for (const t of [...times, ...times.toReversed(), 145, 170, 120, 160, 150]) {
+      assert.deepEqual(inspect(replay, t), expected(t))
+      assert.deepEqual(inspect(new Replay(data), t), expected(t))
+    }
   }
+
 })
 
 test('motion-only anchors start at their first point and screen activations cannot borrow later positions or owners', async () => {
