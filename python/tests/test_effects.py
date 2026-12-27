@@ -261,6 +261,51 @@ class EffectsTests(unittest.TestCase):
         self.assertTrue(anchor["summon"])
         self.assertEqual(anchor["slot"], 5)
 
+    def test_screen_scope_and_agreement_survive_reopen_and_reject_orphans(self):
+        screen = actor(11, SCREEN, "Pandemic", end=200)
+        flame = actor(11, "GameObject_Phoenix_Q_FlameWallManager_Production", "Phoenix", start=200)
+        screen[1]["packet_id"], flame[0]["packet_id"] = 200, 202
+        body = actor(12, "Phoenix_PC", "Phoenix")
+        effects = scene(screen, flame, body)
+        effects.observe(11, 190, "WallActivated", True)
+        rows = []
+
+        def point(t, value, wall=screen, **changes):
+            row = {
+                "time_ms": t,
+                "packet_id": t,
+                "actor_net_guid": wall[0]["actor_net_guid"],
+                "field_name": "MulticastAddSmokeScreenPoint.Translation",
+                "compatible_checksum": 2794273677,
+                "bit_count": 192,
+                "group_path": wall[0]["class_path"] + "_ClassNetCache",
+            }
+            rows.append(({**row, **changes}, value))
+
+        raw = struct.pack("<3d", 50, 0, 0)
+        point(110, "(1,2,3)")
+        point(120, "(50,0,0)", raw_bits=raw)
+        point(130, "malformed", raw_bits=raw)
+        point(131, "(48,0,0)", raw_bits=raw)
+        point(132, "(50,0,0)", object_net_guid=75)
+        point(133, "(50,0,0)", compatible_checksum=None)
+        point(134, "(50,0,0)", raw_bits=b"")
+        point(135, "(50,0,0)", body)
+        point(136, "(50,0,0)", body)
+        point(200, "(55,0,0)", flame, packet_id=201)
+        point(200, "(60,0,0)", flame, packet_id=202)
+        point(220, None, flame, raw_bits=raw)
+        point(601, "(50,0,0)", flame)
+        source = SimpleNamespace(fields=lambda _: rows, classes=effects.history, diag=Counter())
+        for t, guid, _, name, payload, _ in event_groups(source, None):
+            effects.wall_call(guid, t, name, payload)
+        effects.attribute({}, [])
+        self.assertEqual(source.diag["rejectedWallPoint"], 9)
+        self.assertEqual(
+            sorted((e["t"], e["end"], e["points"]) for e in effects.zones),
+            [(190, 200, [[1, 2], [50, 0]]), (200, 600, [[60, 0], [50, 0]])],
+        )
+
     def test_viper_screen_needs_observed_activations_and_can_restart(self):
         points = [(150, [10, 0, 0]), (160, [20, 0, 0])]
         off = scene(actor(11, SCREEN, "Pandemic"))

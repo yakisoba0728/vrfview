@@ -1,5 +1,5 @@
 import classes from './classes.js'
-import { actorName, placed, vector } from './interchange.js'
+import { actorName, agentCode, placed, vector } from './interchange.js'
 import type { Row } from './interchange.js'
 import { record } from './model.js'
 import type { Vec } from './model.js'
@@ -19,21 +19,25 @@ export function exportedClass(path: string | undefined) {
 }
 
 function matches(path: string | undefined, name: string): path is string {
-  return !!path && actorName(path) === classes.wallRpcs[name][0] && placed(path)?.kind === 'wall'
+  return !!path && classes.wallRpcs[name][0].includes(actorName(path)) &&
+    (placed(path)?.kind === 'wall' || actorName(path) === 'GameObject_Pandemic_E_SmokeScreenManager' && agentCode(path) === 'Pandemic')
 }
 
 function point(value: unknown, raw?: unknown) {
   const typed = vector(value)
-  if (typed) return typed
+  const packed = record(value) && value.BitCount === 192 && typeof value.Data === 'string' &&
+    /^[A-Za-z0-9+/]{32}$/.test(value.Data)
+  if (raw == null && !packed) return typed
   let bytes: Uint8Array
-  if (typeof raw === 'string' && /^[a-f0-9]{48}$/i.test(raw)) {
+  if (raw == null && packed) {
+    bytes = Uint8Array.from(atob(value.Data as string), v => v.charCodeAt(0))
+  } else if (typeof raw === 'string' && /^[a-f0-9]{48}$/i.test(raw)) {
     bytes = Uint8Array.from(raw.match(/../g)!, v => parseInt(v, 16))
-  } else if (record(value) && value.BitCount === 192 && typeof value.Data === 'string' &&
-    /^[A-Za-z0-9+/]{32}$/.test(value.Data)) {
-    bytes = Uint8Array.from(atob(value.Data), v => v.charCodeAt(0))
   } else return
   const view = new DataView(bytes.buffer)
-  return vector([0, 8, 16].map(i => view.getFloat64(i, true)))
+  const encoded = vector([0, 8, 16].map(i => view.getFloat64(i, true)))
+  if (value == null || raw == null && packed || typed?.every((v, i) => v === encoded?.[i])) return encoded
+  return
 }
 
 export function wallField(path: string | undefined, name: string, key: string, row: Row, value: unknown) {
@@ -51,6 +55,7 @@ export function wallPayload(path: string | undefined, name: string, fields: Row[
     const rows = fields.filter(row => row.name === key)
     if (rows.length !== 1 || rows[0].compatible_checksum !== checksum) return
     result[key] = point(payload[key])
+    if (!result[key]) return
   }
   return result
 }

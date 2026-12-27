@@ -5,11 +5,20 @@ from collections import defaultdict
 from math import cos, dist, radians, sin
 
 from .actors import Actors
-from .observations import RUNTIME_RADII, agent, class_name, coords, fragment_key, item, placement, summon_slot
+from .observations import (
+    RUNTIME_RADII,
+    SCREEN,
+    agent,
+    class_name,
+    coords,
+    fragment_key,
+    item,
+    placement,
+    summon_slot,
+)
 from .source import WALL_RPCS, finite
 
 FAMILY = {"smoke": "smoke", "trap": "trap", "slow": "ground", "damage_zone": "ground", "wall": "wall"}
-SCREEN = "GameObject_Pandemic_E_SmokeScreenManager"
 BARRIER = "GameObject_Thorne_E_Wall_Fortifying"
 SECTION = "GameObject_Thorne_E_Wall_Segment_Fortifying"
 TRIPWIRES = {"GameObject_Gumshoe_4_TripWire", "GameObject_Gumshoe_E_TripWire"}
@@ -317,9 +326,9 @@ class Effects(Actors):
         life = self.current(guid, time)
         if not life:
             return
-        leaf, fields, *mode = WALL_RPCS[name]
+        leaves, fields, *mode = WALL_RPCS[name]
         points = [payload.get(field) for field in fields]
-        if class_name(life.row.get("class_path")) != leaf or not all(points):
+        if class_name(life.row.get("class_path")) not in leaves or not all(points):
             return
         samples = self.walls[guid]
         if len(points) == 2 and (time != life.start or not 0 < dist(points[0][:2], points[1][:2]) <= 1250):
@@ -338,7 +347,8 @@ class Effects(Actors):
         by_life = defaultdict(list)
         for t, point in samples:
             life = self.current(guid, t)
-            by_life[life.start if life else None].append((t, point))
+            if life:
+                by_life[life.start].append((t, point))
         for start, vertices in by_life.items():
             t = vertices[0][0]
             end = self.end(guid, t)
@@ -347,13 +357,15 @@ class Effects(Actors):
                 # A deployed row of valves can activate repeatedly or never.
                 active = None
                 for time, enabled in self.toggles[guid]:
-                    if start is not None and time < start or end is not None and time > end:
+                    if time < start or end is not None and time >= end:
                         continue
                     if enabled and active is None:
                         active = self._wall(guid, time, end, vertices, slot=5)
                     elif not enabled and active is not None:
                         active["end"] = time
                         active = None
+                continue
+            if (placement(path) or {}).get("kind") != "wall":
                 continue
             event = next((e for e, _ in self.placed[guid] if e["kind"] == "wall" and _active(e, t)), None)
             self._wall(guid, t, end, vertices, existing=event)
@@ -368,8 +380,8 @@ class Effects(Actors):
             self.placed[guid].append((event, None))
         event["points"] = [pt[:2] for _, pt in vertices]
         event["times"] = [time for time, _ in vertices]
-        for leaf, _, *mode in WALL_RPCS.values():
-            if mode and leaf == class_name(self.path(guid, t)):
+        for leaves, _, *mode in WALL_RPCS.values():
+            if mode and class_name(self.path(guid, t)) in leaves:
                 event.update(wallPath=mode[0], estimate=True)
         return event
 

@@ -140,10 +140,6 @@ class Projection:
                 self.shields.observe(t, actor, component, name, values, ordinal)
             elif name in WALL_RPCS:
                 self.effects.wall_call(actor, t, name, values)
-            elif name == "MulticastAddSmokeScreenPoint":
-                point = xyz(values.get("Translation"), self.diag)
-                if point:
-                    self.effects.walls[actor].append((t, point))
             else:
                 self.spike.observe(t, actor, component, name, values, self.events, order)
             if body and name.startswith("Multicast"):

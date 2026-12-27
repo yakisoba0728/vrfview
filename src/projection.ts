@@ -44,7 +44,7 @@ export class Projection {
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
     legacyDeathLayout: 0, ambiguousShotOrigin: 0, ambiguousRounds: 0, ambiguousCastClock: 0,
-    sparseCastArrays: 0, invalidCastArrays: 0,
+    sparseCastArrays: 0, invalidCastArrays: 0, rejectedWallPoint: 0,
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
     ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,
@@ -230,7 +230,7 @@ export class Projection {
     } else if (name === 'MulticastNotifySetLife') this.gear.record(t, () => this.gear.balance(t, id, component, payload))
     else if (name === 'MulticastNotifyHeal' || name === 'MulticastSectionLifeChange' || name === 'MulticastNotifyOverhealDecay') {
       this.gear.record(t, () => this.gear.life(t, id, payload))
-    } else if (name === 'MulticastAddSmokeScreenPoint' || actorProperties.has(name)) this.actors.observe(t, id, name, payload.Translation)
+    } else if (actorProperties.has(name)) this.actors.observe(t, id, name, payload.Translation)
   }
 
   receive(r: Row, table: string) {
@@ -296,10 +296,11 @@ export class Projection {
     } else if (r.type === 'rpc_received' && typeof r.function_name === 'string') {
       const name = r.function_name, payload = record(r.payload) ? r.payload : {}
       if (wallRpc(name)) {
-        if (r.object_net_guid && r.object_net_guid !== id) return
-        const path = this.actors.path(id, t)
-        const coords = wallPayload(path, name, fieldsOf(this.manifest, exportedClass(path) + ':' + name), payload)
+        const path = this.actors.life(id, t, num(r.packet_id))?.path
+        const coords = (!r.object_net_guid || r.object_net_guid === id) &&
+          wallPayload(path, name, fieldsOf(this.manifest, exportedClass(path) + ':' + name), payload)
         if (coords) this.actors.wall(t, id, name, coords)
+        else this.diagnostics.rejectedWallPoint++
       } else this.rpc(t, id, num(r.object_net_guid) ?? 0, name, payload,
         { packet: r.packet_id, channel: undefined, group: r.export_group_path })
     }

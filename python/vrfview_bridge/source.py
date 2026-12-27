@@ -49,7 +49,7 @@ FIELDS = (
     r"MulticastNotifyDamage_(Point|Base)\..+|Multicast(SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
     r"MulticastEndDownedTimer|MulticastRecoverWhileDowned\.RecoveredByPlayer|"
-    rf"{WALL_FIELDS}|IsAlive_0|MulticastAddSmokeScreenPoint\.Translation|WallActivated|RuntimeRadius|Multicast Destroy Smoke|"
+    rf"{WALL_FIELDS}|IsAlive_0|WallActivated|RuntimeRadius|Multicast Destroy Smoke|"
     r"MulticastBeginDissipate|MulticastStartEndTelegraphAndDestroySmoke"
 )
 DIRECT = {

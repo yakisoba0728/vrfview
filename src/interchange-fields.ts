@@ -6,7 +6,7 @@ import { num, shotDirections, str, vector, weapon } from './interchange.js'
 import type { Row } from './interchange.js'
 import { record, timestamp } from './model.js'
 
-const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|RecoverWhileDowned|EndDownedTimer|ResetForRespawn|ReceivePlayerResurrectEvent|ReceivePlayerTemporaryDeathEvent(?:_Point|_Base)?|AddSmokeScreenPoint|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel|DefuseStart|DefuseStop|DefuseCheckpointReached)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
+const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|RecoverWhileDowned|EndDownedTimer|ResetForRespawn|ReceivePlayerResurrectEvent|ReceivePlayerTemporaryDeathEvent(?:_Point|_Base)?|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel|DefuseStart|DefuseStop|DefuseCheckpointReached)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
 const properties = new Set([...Object.keys(classes.checksums).filter(k => !k.includes('.')), '241', 'Multicast Destroy Smoke',
   'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
 export type FieldOrder = { packet: unknown, channel: unknown, group: unknown }
@@ -82,7 +82,9 @@ export class Fields {
     let member = dot === -1 ? '' : k.slice(dot + 1)
     if (wallRpc(name)) {
       if (!Object.hasOwn(classes.wallRpcs[name][1], member)) return
-      value = wallField(this.actors.path(actor, t), name, member, row, value)
+      const life = this.actors.life(actor, t, num(row.packet_id))
+      value = life && life.end !== t ? wallField(life.path, name, member, row, value) : undefined
+      if (!value) this.diag.rejectedWallPoint++
     }
     if (name.startsWith('MulticastReceivePlayerTemporaryDeathEvent') && member !== 'DownedPlayer' && member !== 'bRecoversInstantly') return
     if (name.startsWith('AbilityCastsThisRound[')) {

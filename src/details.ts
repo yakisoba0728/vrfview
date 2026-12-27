@@ -83,4 +83,5 @@ const diagnostics: Record<string, MessageKey> = {
   unplacedMotion: 'unplacedMotion', unverifiedEventLayout: 'unverifiedLayout', unverifiedFieldLayout: 'unverifiedField',
   unverifiedClutches: 'unverifiedClutches', verifiedKillCredit: 'verifiedKillCredit',
   unplacedTarget: 'unplacedTarget', offMapCursor: 'offMapCursor',
+  rejectedWallPoint: 'rejectedWallPoint', unverifiedFragment: 'unverifiedFragment',
 }

@@ -6,7 +6,7 @@ import re
 import struct
 from typing import NamedTuple
 
-from .lifetimes import path_at
+from .lifetimes import ActorClasses, path_at
 from .source import BOMB_FIELDS, WALL_RPCS, finite, timestamp
 from .source import CLASSES as _CLASSES
 
@@ -166,26 +166,37 @@ def team_code(row, value):
     return {0: "Red", 1: "Blue"}.get(value) if type(value) is int else None
 
 
+SCREEN = "GameObject_Pandemic_E_SmokeScreenManager"
+
+
 def _wall_point(export, row, name, member, value):
-    leaf, fields, *_ = WALL_RPCS[name]
-    path = path_at(export.classes, row["actor_net_guid"], row["time_ms"])
+    leaves, fields, *_ = WALL_RPCS[name]
+    actor, t = row["actor_net_guid"], row["time_ms"]
+    if isinstance(export.classes, ActorClasses):
+        life = export.classes.current(actor, t, row.get("packet_id"))
+        if not life or life.end == t:
+            return None
+    path = path_at(export.classes, actor, t)
+    leaf = class_name(path)
     if (
         not path
-        or class_name(path) != leaf
-        or not placement(path)
+        or leaf not in leaves
+        or not (leaf == SCREEN and agent(path) == "Pandemic" or placement(path))
         or row.get("object_net_guid")
         or row.get("group_path") != path + "_ClassNetCache"
-        or row.get("compatible_checksum") != fields.get(member)
+        or member not in fields
+        or row.get("compatible_checksum") != fields[member]
         or row.get("bit_count") != 192
     ):
         return None
-    if value is not None:
-        return xyz(value, export.diag)
-    # Only the exact actor RPC layouts above carry an untyped VectorDouble here.
+    typed = xyz(value, export.diag)
     raw = row.get("raw_bits")
-    if isinstance(raw, bytes) and len(raw) == 24:
-        return xyz(struct.unpack("<3d", raw), export.diag)
-    return None
+    if raw is None:
+        return typed
+    if not isinstance(raw, bytes) or len(raw) != 24:
+        return None
+    encoded = xyz(struct.unpack("<3d", raw), export.diag)
+    return encoded if value is None or typed == encoded else None
 
 
 class FieldOrder(NamedTuple):
@@ -304,6 +315,8 @@ def event_groups(export, inventory, views=()):
             value = team_code(row, value)
         elif name in WALL_RPCS:
             value = _wall_point(export, row, name, member, value)
+            if not value:
+                export.diag["rejectedWallPoint"] += 1
         elif field == "AbilityCastsThisRound":
             value = cast_capacity(row)
         key = current

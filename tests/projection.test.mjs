@@ -30,6 +30,9 @@ const field = (time_ms, actor_net_guid, field_name, value, extra) => {
 }
 const rpc = (time, actor, name, payload, packet_id = time) => Object.entries(payload)
   .map(([key, v]) => field(time, actor, name + '.' + key, v, { packet_id }))
+const screenPath = '/Characters/Pandemic/GameObject_Pandemic_E_SmokeScreenManager'
+const screenPoint = (t, value, extra = {}) => field(t, 30, 'MulticastAddSmokeScreenPoint.Translation', value,
+  { packet_id: t, group_path: screenPath + '_ClassNetCache', compatible_checksum: 2794273677, bit_count: 192, ...extra })
 const manifest = (extra = {}) => new File([JSON.stringify({
   duration_ms: 9000, players: [{ actor_net_guid: 1, character_net_guid: 10, subject: 'local-test' },
     { actor_net_guid: 2, character_net_guid: 20 }], ...extra,
@@ -341,6 +344,42 @@ test('radius components belong to a single deployed anchor or cage at its openin
   }
 })
 
+test('screen translations require a verified actor layout and agreeing representations in the current lifetime', async () => {
+  const flame = '/Characters/Phoenix/GameObject_Phoenix_Q_FlameWallManager_Production'
+  const other = '/Characters/Phoenix/Phoenix_PC', actors = table('actors', [
+    actor(30, screenPath), actor(40, other), { ...close(30, 100), packet_id: 100 },
+    { ...actor(30, flame, 100), packet_id: 102 }, close(30, 300),
+  ])
+  const bytes = Buffer.alloc(24)
+  bytes.writeDoubleLE(50)
+  const raw_bits = bytes.toString('hex'), group_path = flame + '_ClassNetCache'
+  const rows = [screenPoint(10, '(1,2,3)'), screenPoint(20, '(50,0,0)', { raw_bits }),
+    screenPoint(30, 'malformed', { raw_bits }), screenPoint(31, '(48,0,0)', { raw_bits }),
+    screenPoint(32, '(50,0,0)', { object_net_guid: 75 }), screenPoint(33, '(50,0,0)', { compatible_checksum: null }),
+    screenPoint(34, '(50,0,0)', { raw_bits: '00' }),
+    ...[35, 36].map(t => screenPoint(t, '(50,0,0)', { actor_net_guid: 40, group_path: other + '_ClassNetCache' })),
+    field(40, 30, 'WallActivated', true), screenPoint(100, '(55,0,0)', { group_path, packet_id: 101 }),
+    screenPoint(100, '(60,0,0)', { group_path, packet_id: 102 }), screenPoint(120, undefined, { group_path, raw_bits }),
+    screenPoint(301, '(50,0,0)', { group_path })]
+  const doc = await loadFiles([manifest(), actors, table('fields', rows), table('movement', [move(10)])])
+  assert.equal(doc.provenance.diagnostics.rejectedWallPoint, 9)
+  assert.deepEqual(doc.events.filter(e => e.kind === 'wall').map(e => [e.t, e.end, e.points]),
+    [[40, 100, [[1, 2], [50, 0]]], [100, 300, [[60, 0], [50, 0]]]])
+  const name = 'MulticastAddSmokeScreenPoint'
+  const events = ndjson('events', [
+    { type: 'actor_spawned', time_ms: 0, actor_net_guid: 30, replication_class_path: screenPath },
+    ...[10, 20, 30].map(t => ({ type: 'rpc_received', function_name: name, time_ms: t, actor_net_guid: 30,
+      object_net_guid: t === 30 ? 70 : undefined, payload: { Translation: [t, 2, 3] } })),
+    { type: 'export_group_received', time_ms: 40, actor_net_guid: 30, payload: { WallActivated: true } },
+  ])
+  for (const compatible_checksum of [undefined, 2794273677]) {
+    const path = screenPath + '.GameObject_Pandemic_E_SmokeScreenManager_C:' + name
+    const meta = manifest({ net_field_export_groups: [{ path, fields: [{ name: 'Translation', compatible_checksum }] }] })
+    const data = await loadFiles([meta, events, ndjson('movement', [move(10)])])
+    assert.deepEqual(data.events.find(e => e.kind === 'wall')?.times, compatible_checksum ? [10, 20] : undefined)
+  }
+})
+
 test('screen activation windows, independently broken sections and paired tripwires respect observed lifetimes', async () => {
   const actors = table('actors', [actor(10, '/Characters/Pandemic/Pandemic_PC'), actor(20, '/Characters/Gumshoe/Gumshoe_PC'),
     actor(30, '/Characters/Pandemic/GameObject_Pandemic_E_SmokeScreenManager'),
@@ -352,8 +391,8 @@ test('screen activation windows, independently broken sections and paired tripwi
     close(41, 90), close(40, 100), close(51, 120), close(50, 200), close(30, 270), close(60, 300)])
   const fields = table('fields', [
     field(0, 30, 'Instigator', 10),
-    ...rpc(1, 30, 'MulticastAddSmokeScreenPoint', { Translation: '(25,55,0)' }),
-    ...rpc(4, 30, 'MulticastAddSmokeScreenPoint', { Translation: '(50,100,0)' }),
+    screenPoint(1, '(25,55,0)'),
+    screenPoint(4, '(50,100,0)'),
     ...[40, 41].flatMap(id => [field(10, id, 'Owner', 90), field(10, id, 'Instigator', 20)]),
     field(11, 51, 'Owner', 50), field(12, 60, 'Instigator', 10),
     field(20, 30, 'WallActivated', true), field(50, 30, 'WallActivated', false),
@@ -914,7 +953,7 @@ test('motion-only anchors start at their first point and screen activations cann
       group_path: '/Script/ShooterGame.AbilityRadiusComponent' }),
     field(100, 50, 'Instigator', 20), field(110, 30, 'WallActivated', true), field(120, 30, 'WallActivated', false),
     field(130, 30, 'WallActivated', true), field(140, 50, 'Instigator', 0),
-    ...rpc(150, 30, 'MulticastAddSmokeScreenPoint', { Translation: '(25,55,0)' }),
+    screenPoint(150, '(25,55,0)'),
     ...[150, 180].map(t => field(t, 40, 'ReplicatedMovement', JSON.stringify({ location: [t, 2, 3] }))),
     field(200, 51, 'Owner', 50), field(250, 30, 'Instigator', 10), field(300, 30, 'WallActivated', false),
     field(350, 30, 'WallActivated', true), field(400, 30, 'Instigator', 0),

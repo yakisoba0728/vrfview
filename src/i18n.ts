@@ -140,6 +140,8 @@ export const messages = {
   aimNote: ['The cursor shows where the player aimed.', '커서는 플레이어가 조준한 위치를 보여 줍니다.'],
   clickNote: ['A map click records a selected point. The effect can appear later.', '전술 지도에서 선택한 지점입니다. 실제 효과는 나중에 나타날 수 있습니다.'],
   unplacedTarget: ['Unverified targeting records', '확인되지 않은 조준 기록'],
+  rejectedWallPoint: ['Unverified wall points', '확인되지 않은 벽 좌표'],
+  unverifiedFragment: ['Unverified ground fragments', '확인되지 않은 지면 조각'],
   offMapCursor: ['Excluded cursor positions', '제외한 커서 위치'],
   objective: ['Spike', '스파이크'], noSpike: ['No Spike activity yet', '아직 스파이크 기록이 없습니다'],
   spikeUnknown: ['Spike data unavailable', '스파이크 정보 없음'], untilExplosion: ['Detonation in {0}s', '폭발까지 {0}초'],

@@ -121,10 +121,6 @@ export class ActorHistory {
     if (dissipation.includes(k)) life.fadeAt ??= t
     if (k === 'IsAlive_0' && v === false && actorName(life.path) === 'GameObject_Thorne_E_Wall_Segment_Fortifying') life.broken ??= t
     if (k === 'WallActivated' && typeof v === 'boolean' && actorName(life.path) === screen) life.switches.push({ t, active: v })
-    if (k === 'MulticastAddSmokeScreenPoint') {
-      const at = vector(v)
-      if (at) life.vertices.push({ t, at })
-    }
   }
 
   caster(life: Life, t: number, resolve: Resolve) {
@@ -228,7 +224,7 @@ export class ActorHistory {
           }
         }
       } else {
-        const shape = placed(path) ?? (vertices.length ? { kind: 'wall' as const, effectAgent: agentCode(path) } : undefined)
+        const shape = placed(path)
         if (!shape || shape.kind === 'ability' && end === undefined) continue
         const first = samples?.[sampleAfter(samples, t - 1)]
         const start = life.at ? t : vertices[0]?.t ?? (first !== undefined && first < (end ?? Infinity) ? first : t)

@@ -12,7 +12,6 @@
     "WallActivated": 1405358241,
     "RuntimeRadius": 3152283665,
     "IsAlive_0": 445799890,
-    "MulticastAddSmokeScreenPoint.Translation": 2794273677,
     "MulticastNotifyDamage_Point.RegionalDamage": 4009348978,
     "MulticastNotifyDamage_Base.RegionalDamage": 1857516780,
     "MulticastNotifyDamage_Point.bEquippableUsedZoomed": 1364725577,
@@ -163,10 +162,11 @@
   },
   "runtimeRadii": ["GameObject_Deadeye_E_Teleporter_Tether", "Zone_Gumshoe_Q_Cage"],
   "wallRpcs": {
-    "MulticastAddAnchor": ["GameObject_Mage_Q_WallManager", {"Translation": 2794273677}],
-    "MulticastAddTunnelPoint": ["GameObject_Sprinter_4_Tunnel", {"Translation": 1558103964}, "centerline"],
-    "MulticastInitializeWall": ["GameObject_Nox_Wall", {"WallStartLocation": 3658850132, "WallEndLocation": 2667605947}],
-    "MulticastInitialize": ["GameObject_CableJam_CableDeployer_Precomputed", {"RootLocation": 2734685560, "Destination": 609036911}, "planned"]
+    "MulticastAddSmokeScreenPoint": [["GameObject_Pandemic_E_SmokeScreenManager", "GameObject_Phoenix_Q_FlameWallManager_Production"], {"Translation": 2794273677}],
+    "MulticastAddAnchor": [["GameObject_Mage_Q_WallManager"], {"Translation": 2794273677}],
+    "MulticastAddTunnelPoint": [["GameObject_Sprinter_4_Tunnel"], {"Translation": 1558103964}, "centerline"],
+    "MulticastInitializeWall": [["GameObject_Nox_Wall"], {"WallStartLocation": 3658850132, "WallEndLocation": 2667605947}],
+    "MulticastInitialize": [["GameObject_CableJam_CableDeployer_Precomputed"], {"RootLocation": 2734685560, "Destination": 609036911}, "planned"]
   },
   "placements": {
     "GameObject_BountyHunter_E_LoSReveal_Source_Reactivate": ["BountyHunter", "ability", 5, 3000],
