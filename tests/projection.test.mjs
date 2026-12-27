@@ -332,6 +332,17 @@ test('wall points require exact layouts and matching actors in both interchange 
     const span = valplay.events.find(e => e.kind === 'wall')
     assert.deepEqual(span.points, compatible_checksum === checksum ? wall.points : undefined)
   }
+
+  const metadata = manifest({ adapter: { field_rows_read: 3, net_guid_rows_read: 1 } })
+  const registry = table('net_guids', [{ net_guid: 70, path: 'MagazineAmmo', outer_net_guid: 75 }])
+  const eventsWithOwner = ndjson('events', [
+    { type: 'actor_spawned', time_ms: 10, actor_net_guid: 30, replication_class_path: path, location: [100, 200, 5], rotation: { yaw: 0 } },
+    { type: 'export_group_received', time_ms: 10, actor_net_guid: 10, payload: { PlayerState: 1 } },
+  ])
+  const group_path = path + '.GameObject_Sprinter_4_Tunnel_C_ClassNetCache'
+  const companion = table('fields', [field(10, 10, 'PlayerState', 1), point(12, 100, { group_path }), point(22, 225, { group_path })])
+  const paired = await loadFiles([metadata, registry, eventsWithOwner, ndjson('movement', [move(10)]), companion])
+  assert.deepEqual(paired.events.find(e => e.kind === 'wall').times, [12, 22])
 })
 
 test('mesh and barrier endpoints come from one complete call and a scan pulse is not a new deployable', async () => {

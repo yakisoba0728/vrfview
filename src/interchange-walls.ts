@@ -11,11 +11,11 @@ type Wall = {
 
 export const wallRpc = (name: string) => Object.hasOwn(classes.wallRpcs, name)
 
-export function wallDeclaration(path: string | undefined, name: string) {
+export function exportedClass(path: string | undefined) {
   if (!path) return ''
-  // valplay spawns name the package. Its field declarations use the exported class.
+  // valplay spawns name the package, while companion rows and RPCs name its exported class.
   const leaf = actorName(path)
-  return (path.endsWith('/' + leaf) ? path + '.' + leaf + '_C' : path) + ':' + name
+  return path.endsWith('/' + leaf) ? path + '.' + leaf + '_C' : path
 }
 
 function matches(path: string | undefined, name: string): path is string {
@@ -38,7 +38,8 @@ function point(value: unknown, raw?: unknown) {
 
 export function wallField(path: string | undefined, name: string, key: string, row: Row, value: unknown) {
   const fields = classes.wallRpcs[name][1]
-  if (!matches(path, name) || row.object_net_guid || row.group_path !== path + '_ClassNetCache' ||
+  if (!matches(path, name) || row.object_net_guid ||
+    (row.group_path !== path + '_ClassNetCache' && row.group_path !== exportedClass(path) + '_ClassNetCache') ||
     !Object.hasOwn(fields, key) || fields[key] !== row.compatible_checksum || row.bit_count !== 192) return
   return point(value, row.raw_bits)
 }

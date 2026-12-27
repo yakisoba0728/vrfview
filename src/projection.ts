@@ -7,7 +7,7 @@ import { MotionReader, resetPose } from './interchange-motion.js'
 import type { Reset } from './interchange-motion.js'
 import { RoundObservations } from './interchange-rounds.js'
 import { SpikeObservations } from './interchange-spike.js'
-import { wallDeclaration, wallPayload, wallRpc } from './interchange-walls.js'
+import { exportedClass, wallPayload, wallRpc } from './interchange-walls.js'
 import { actorName, agentCode, damageLabel, groups, mergeTracks, metrics, num, publicBuild, publicMap, publicWeapon, str, vector } from './interchange.js'
 import type { Resolve, Row, Update } from './interchange.js'
 import { KINDS, STRIDE, finite, record, timestamp as time, validate } from './model.js'
@@ -244,7 +244,7 @@ export class Projection {
       if (wallRpc(name)) {
         if (r.object_net_guid && r.object_net_guid !== id) return
         const path = this.actors.path(id, t)
-        const coords = wallPayload(path, name, fieldsOf(this.manifest, wallDeclaration(path, name)), payload)
+        const coords = wallPayload(path, name, fieldsOf(this.manifest, exportedClass(path) + ':' + name), payload)
         if (coords) this.actors.wall(t, id, name, coords)
       } else this.rpc(t, id, num(r.object_net_guid) ?? 0, name, payload)
     }
