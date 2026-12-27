@@ -1,6 +1,8 @@
 """Synthetic actor lifetimes and typed placements."""
 
+import json
 import sys
+import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -10,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge.effects import BARRIER, SCREEN, SECTION, Effects
 from vrfview_bridge.observations import placement
 from vrfview_bridge.targeting import map_targets
+from vrfview_bridge.views import collect
 
 
 def actor(guid, name, agent, start=100, end=600, x=0, yaw=0):
@@ -29,13 +32,91 @@ def actor(guid, name, agent, start=100, end=600, x=0, yaw=0):
     ]
 
 
-def scene(*actors, views=None):
+def scene(*actors, views=None, registry=None):
     rows = sorted([row for pair in actors for row in pair], key=lambda r: r["time_ms"])
     classes = {r["actor_net_guid"]: r["class_path"] for r in rows if "class_path" in r}
-    return Effects(SimpleNamespace(actors=rows, classes=classes, diag=Counter()), views or {})
+    return Effects(
+        SimpleNamespace(actors=rows, classes=classes, diag=Counter(), registry=registry or {}), views or {}
+    )
 
 
 class EffectsTests(unittest.TestCase):
+    def test_ground_radius_needs_a_matched_component_and_opening(self):
+        fire = actor(11, "Patch_Phoenix_MolotovFire", "Phoenix")
+        row = {
+            "actor_net_guid": 11,
+            "object_net_guid": 21,
+            "time_ms": 100,
+            "class_path": fire[0]["class_path"],
+            "radius": 420,
+        }
+
+        def event(*rows, parent=11):
+            effects = scene(fire, views={"patch_geometry": rows}, registry={21: ("PatchVolume", parent)})
+            effects.attribute({}, [])
+            return effects.zones[0]
+
+        measured = event(row)
+        self.assertEqual(measured["radius"], 420)
+        self.assertNotIn("referenceRadius", measured)
+        for changed in (dict(row, class_path="other"), dict(row, time_ms=101), dict(row, object_net_guid=1)):
+            self.assertEqual(event(changed)["referenceRadius"], 440)
+        self.assertEqual(event(row, parent=1)["referenceRadius"], 440)
+        for invalid in (event(dict(row, radius=0)), event(row, dict(row, radius=520))):
+            self.assertNotIn("radius", invalid)
+            self.assertNotIn("referenceRadius", invalid)
+
+    def test_patch_geometry_reuses_ground_rows_and_rejects_inconsistent_scales(self):
+        opening = actor(11, "Patch_Phoenix_MolotovFire", "Phoenix")[0]
+
+        def component(xyz, t=100, **kwargs):
+            return {
+                "open": opening,
+                "patch_net_guid": 11,
+                "component_net_guid": 21,
+                "patch_class": opening["class_path"],
+                "status": "decoded",
+                "prefix": {"RelativeScale3D": {"time_ms": t, "value": xyz}},
+                **kwargs,
+            }
+
+        xyz = [440] * 3
+        rows = [
+            component(xyz),
+            component(xyz, 120),
+            component([440, 100, 100]),
+            component([-2] * 3),
+            component(xyz, patch_net_guid=12),
+            component(xyz, child_matches_shape=False),
+            component(xyz, status="unobserved"),
+        ]
+        data = "".join(json.dumps(row) + "\n" for row in rows)
+        with tempfile.TemporaryDirectory() as folder:
+            tools = Path(folder)
+            (tools / "checkpoint_fields.parquet").touch()
+            script = tools / "extract_patch_geometry.py"
+            script.write_text(
+                "import sys\nfrom pathlib import Path\nd=Path(sys.argv[-1])\nd.mkdir()\n"
+                "(d/'receipt.json').write_text('{\"schema_version\":1}')\n"
+                f"(d/'components.ndjson').write_text({data!r})\n"
+                "(d/'ground').mkdir()\n(d/'ground/items.ndjson').touch()\n",
+                encoding="utf-8",
+            )
+            provenance = {"extractors": {}, "notes": []}
+            views = collect(tools, tools, provenance)
+            self.assertEqual([r["radius"] for r in views["patch_geometry"]], [440])
+            self.assertEqual(views["ground_volumes"], [])
+            self.assertEqual(provenance["extractors"]["ground_volumes"]["status"], "ok")
+            script.write_text("raise SystemExit(2)\n", encoding="utf-8")
+            (tools / "extract_ground_volumes.py").write_text(
+                "import sys\nfrom pathlib import Path\nd=Path(sys.argv[-1])\nd.mkdir()\n"
+                "(d/'items.ndjson').touch()\n",
+                encoding="utf-8",
+            )
+            views = collect(tools, tools, provenance)
+            self.assertNotIn("patch_geometry", views)
+            self.assertEqual(views["ground_volumes"], [])
+
     def test_pawn_motion_is_distinct_from_the_caster_and_limited_to_the_actor_life(self):
         effects = scene(
             actor(5, "Pawn_Aggrobot_SeekerNade", "AggroBot"),

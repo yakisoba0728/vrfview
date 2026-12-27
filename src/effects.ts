@@ -130,7 +130,8 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     const trap = e.kind === 'trap'
     const radius = extent * camera.scale
     const tint = trap ? '#ff98d7' : '#ff9855'
-    disc(ctx, q, radius, tint + (trap ? '17' : '40'), tint, 1.5)
+    // The outer radius can cross solid cover. Leave the interior to recorded cells.
+    disc(ctx, q, radius, tint + (trap ? '17' : e.radius ? '0c' : '28'), tint, 1.5)
     ctx.setLineDash([])
     if (duration && remaining) ring(ctx, q, radius + 3, remaining / duration, tint, 1.4)
     skillIcon(board, e, frame, q, clamp(radius * 1.25, 13, 20), tint)
@@ -153,7 +154,7 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     if (center) skillIcon(board, e, frame, center, 16, '#72edd2')
   } else if (e.kind === 'patch' && e.points && layers.cells) {
     ctx.beginPath(); polyline(ctx, e.points.map(v => apply(m, ...v)), true)
-    ctx.fillStyle = e.active ? '#ff8e3675' : '#ff8e3622'; ctx.fill()
+    ctx.fillStyle = '#ff8e365c'; ctx.fill()
     ctx.lineWidth = 0.75; ctx.strokeStyle = '#ffb25c99'; ctx.stroke()
   } else if (e.kind === 'cells' && layers.cells) {
     for (const point of e.points ?? []) disc(ctx, apply(m, ...point), camera.scale * 92, '#76cfdf69', '#acf6ff9f')

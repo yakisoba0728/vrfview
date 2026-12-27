@@ -14,7 +14,7 @@ const reports: Record<string, MessageKey> = {
   rounds: 'rounds', engagements: 'reportEngagements', ability_resources: 'reportAbilities', map_targeting: 'reportTargeting',
   lives: 'reportLives', spike_carrier: 'reportCarrier', spike_interactions: 'reportAttempts', active_effects: 'reportEffects',
   armor: 'reportArmor', damage_events: 'reportDamage', firing: 'reportFiring', blinds: 'reportBlinds',
-  ground_volumes: 'reportGround', cellular_patches: 'reportCells',
+  patch_geometry: 'reportGeometry', ground_volumes: 'reportGround', cellular_patches: 'reportCells',
 }
 const statuses: Record<string, MessageKey> = {
   ok: 'reportReady', missing: 'reportMissing', 'requires checkpoints': 'reportCheckpoints',

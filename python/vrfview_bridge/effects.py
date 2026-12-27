@@ -26,6 +26,11 @@ class Effects(Actors):
         self.fades = defaultdict(list)
         self.parts = []
         self.pawn_tracks = {}
+        self.radii = defaultdict(set)
+        for row in views.get("patch_geometry", ()):
+            guid, path = row["actor_net_guid"], row["class_path"]
+            if source.registry.get(row["object_net_guid"]) == ("PatchVolume", guid):
+                self.radii[guid, row["time_ms"], path].add(row["radius"])
         seen = set()
         for row in views.get("active_effects", ()):
             if row["actor_kind"] not in ("zone", "patch", "game_object", "pawn"):
@@ -143,6 +148,12 @@ class Effects(Actors):
         for guid, entries in self.placed.items():
             for event, path in entries:
                 self.hint(guid, event, pawns, players, path)
+                sizes = self.radii.get((guid, event["t"], path))
+                if sizes and event.get("referenceRadius") and class_name(path).startswith("Patch_"):
+                    # A zero scale is an observed empty patch. Never fill it from an estimate.
+                    del event["referenceRadius"]
+                    if len(sizes) == 1 and (size := next(iter(sizes))) > 0:
+                        event["radius"] = size
                 if class_name(path) in TRIPWIRES and event.get("at"):
                     key = self._wire_key(guid, event["t"], event.get("end"), class_name(path))
                     if key:

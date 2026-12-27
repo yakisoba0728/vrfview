@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 
 from .combat import read_engagements
 from .firearms import firearm_states
-from .source import counters, timestamp
+from .source import counters, finite, timestamp
 from .targeting import readings
 
 # Each report is produced in isolation and removed before the next one starts.
@@ -31,6 +31,7 @@ REPORTS = {
     "damage_events": None,
     "firing": "shots",
     "blinds": "entries",
+    "patch_geometry": "components",
     "ground_volumes": "items",
     "cellular_patches": "grids",
 }
@@ -54,13 +55,15 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
         PYTHONDONTWRITEBYTECODE="1",
     )
     for name, report in REPORTS.items():
+        if name in views:
+            continue
         status = provenance["extractors"][name] = {}
         script = tools / f"extract_{name}.py"
         if not script.is_file():
             status["status"] = "missing"
             continue
         if (
-            name in ("ground_volumes", "cellular_patches", "armor")
+            name in ("patch_geometry", "ground_volumes", "cellular_patches", "armor")
             and not (root / "checkpoint_fields.parquet").is_file()
         ):
             status["status"] = "requires checkpoints"
@@ -93,9 +96,11 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
                 if result.returncode:
                     status["status"] = "rejected"
                     continue
-                # Publish all rows atomically so a partial report cannot mask
-                # direct damage, firing, or objective evidence.
                 views.update(_read(name, report, destination, tracks, status))
+                # The geometry tool already ran the ground reader on this export.
+                if name == "patch_geometry" and (destination / "ground").is_dir():
+                    status = provenance["extractors"]["ground_volumes"] = {}
+                    views.update(_read("ground_volumes", "items", destination / "ground", tracks, status))
             except (
                 OSError,
                 ValueError,
@@ -219,6 +224,7 @@ def _check_view(name, row):
 
 def _read(name, report, destination, tracks, status):
     receipt = destination / "receipt.json"
+    data = {}
     if receipt.exists():
         data = json.loads(receipt.read_bytes())
         status["counts"] = counters(data.get("counts", {}))
@@ -231,6 +237,14 @@ def _read(name, report, destination, tracks, status):
             return {}
         status["counts"] = counters(data.get("counts", {}))
         result[name] = _attempts(data) if name == "spike_interactions" else list(readings(data))
+    elif name == "patch_geometry":
+        if data.get("schema_version") != 1:
+            status["status"] = "unsupported"
+            return {}
+        if status["rejections"] or data.get("ground_rejection_reasons"):
+            status["status"] = "rejected"
+            return {}
+        result[name] = list(_patch_radii(destination / "components.ndjson"))
     elif name == "armor":
         result[name] = _armor(destination)
     elif name == "engagements":
@@ -255,6 +269,36 @@ def _read(name, report, destination, tracks, status):
             _check_view(view, row)
     status.update(status="ok", rows=len(result[name]))
     return result
+
+
+def _patch_radii(path):
+    with path.open(encoding="utf-8") as rows:
+        for line in rows:
+            row = json.loads(line)
+            if row["status"] != "decoded" or row.get("child_matches_shape") is False:
+                continue
+            opening = row["open"]
+            scale = row["prefix"].get("RelativeScale3D")
+            if not scale:
+                continue
+            xyz = scale["value"]
+            if (
+                opening["event"] == "open"
+                and opening["actor_net_guid"] == row["patch_net_guid"]
+                and opening["class_path"] == row["patch_class"]
+                and opening["time_ms"] == scale["time_ms"]
+                and isinstance(xyz, list)
+                and len(xyz) == 3
+                and all(finite(v) for v in xyz)
+                and 0 <= xyz[0] == xyz[1] == xyz[2]
+            ):
+                yield {
+                    "time_ms": opening["time_ms"],
+                    "actor_net_guid": row["patch_net_guid"],
+                    "class_path": row["patch_class"],
+                    "object_net_guid": row["component_net_guid"],
+                    "radius": xyz[0],
+                }
 
 
 def _attempts(data):

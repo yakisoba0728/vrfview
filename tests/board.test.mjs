@@ -168,6 +168,15 @@ test('reference sizes follow the camera scale and carry an inspectable dashed ou
   }
 })
 
+test('measured ground radii take precedence over class estimates without a dashed outline', () => {
+  const b = scene()
+  b.layers.ability = false
+  const area = { t: 100, end: 1000, kind: 'ground', at: [120, 80, 0], radius: 415, referenceRadius: 450 }
+  effect(b, area, { t: 350, players: [] }, m)
+  assert.ok(!b.paint.some(([k, dash]) => k === 'setLineDash' && dash.length))
+  assert.ok(b.paint.some(([k, , , radius]) => k === 'arc' && radius === b.camera.scale * 415))
+})
+
 test('a broken barrier leaves a gap and a trap line joins measured endpoints only', () => {
   const b = scene()
   b.layers.ability = false

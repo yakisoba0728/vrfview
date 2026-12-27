@@ -147,7 +147,8 @@ export class Descriptions {
       team !== 'unknown' && t(team), e.end !== undefined ? t('duration', number((e.end - e.t) / 1000)) : t('missingEnd'),
       e.kind === 'blind' && e.seconds !== undefined && t('initialBlind', number(e.seconds)),
       e.fadeAt !== undefined && t('fading', preciseTime(e.fadeAt - r.start)),
-      e.radius ? t('measuredRadius', number(e.radius / 100)) : e.referenceRadius && t('referenceRadius', number(e.referenceRadius / 100)),
+      e.radius ? t(e.kind === 'ground' ? 'outerRadius' : 'measuredRadius', number(e.radius / 100)) :
+        e.referenceRadius && t('referenceRadius', number(e.referenceRadius / 100)),
       e.segments && t('segmentCount', e.segments.length), e.kind === 'trap' && e.points?.length === 2 && t('endpointLine'),
     )
     return join(preciseTime(e.t - r.start), this.describe(e), ...badgeText(kill && kill.tags || undefined),
