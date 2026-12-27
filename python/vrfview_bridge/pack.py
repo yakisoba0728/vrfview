@@ -330,6 +330,7 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
         "notes": [],
     }
     views = collect(source.root, Path(tools).resolve() if tools else None, provenance)
+    provenance["projection"] = "enriched" if views else "parquet"
     projection = Projection(source, views, redact)
     projection.read()
     tracks = projection.tracks(hz)

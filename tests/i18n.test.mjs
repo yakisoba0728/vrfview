@@ -107,6 +107,29 @@ test('replay details translate extractor labels, outcomes and diagnostic counter
   }
 })
 
+test('coverage distinguishes producer, sampling, zero, unavailable and unknown layers in both languages', () => {
+  const source = { source: 'vrfkit', layers: { ultReady: 'present', futureKey: 'partial', blind: 'empty', armor: 'unavailable' },
+    counts: { ultReady: 1, blind: 0, futureKey: 8 }, diagnostics: { projectiles: 13, ultimateMarkers: 1 },
+    notes: ['Main stream only.'], manifest: { packets: 3, frames: 2, replay_data_chunks: 1, decode_errors: 0 } }
+  for (const lang of ['en', 'ko', 'en']) {
+    setLanguage(lang)
+    const visible = props => details({ ...source, ...props }).split('<pre>')[0]
+    const html = visible()
+    for (const key of ['directNative', 'readinessLayer', 'moreLayers', 'unreported', 'recordedProjectiles',
+      'noProblems', 'ultimateMarkers', 'unavailable']) assert.ok(html.includes(t(key)), key)
+    assert.ok(html.includes(t('empty') + ' · 0'))
+    assert.ok(!html.includes(t('originalTimes')) && !html.includes(t('otherIssues')))
+    assert.doesNotMatch(html, /futureKey|ultReady|Main stream only/)
+    assert.match(details(source), /futureKey/)
+    assert.ok(visible({ sampleHz: 0 }).includes(t('originalTimes')))
+    assert.ok(visible({ sampleHz: 7.5 }).includes('7.5 Hz'))
+    for (const [props, key] of [[{ projection: 'parquet' }, 'directParquet'], [{ projection: 'native' }, 'directNative'],
+      [{ projection: 'enriched' }, 'enrichedParquet'], [{ source: 'valplay' }, 'directValplay'],
+      [{ source: 'valplay', tables: { fields: 0 } }, 'pairedValplay'], [{ source: 'jsonl' }, 'directJSONL'],
+      [{ source: 'futureMode' }, 'otherSource']]) assert.ok(visible(props).includes(t(key)), key)
+  }
+})
+
 test('display defaults emphasize players, abilities and callouts before enabling overlays', () => {
   const defaults = defaultLayers()
   assert.deepEqual(Object.keys(defaults).sort(), [...Object.keys(displayOptions), 'heat'].sort())

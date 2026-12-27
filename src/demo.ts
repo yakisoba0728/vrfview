@@ -1,6 +1,7 @@
 /** Deterministic fictional scenarios for the demo and browser checks. */
 import { bindPosition, bindSite, bindWorld } from './bind.js'
-import { KINDS, validate } from './model.js'
+import { coverage } from './coverage.js'
+import { validate } from './model.js'
 import type { ArmorType, Loadout, Player, Point, ReplayEvent, Round, State, Team, Track, Vec } from './model.js'
 
 const identities = [
@@ -252,25 +253,13 @@ export function demo(map: DemoMap = 'Foundry') {
     }
     start = end
   }
-  const counts: Record<string, number> = {
-    players: players.length, teams: players.length, rounds: rounds.length, loadouts: players.length * rounds.length,
-    movement: tracks.reduce((n, tr) => n + tr.samples.length / 6, 0),
-  }
-  for (const s of states) for (const key of Object.keys(s)) {
-    if (key !== 't' && key !== 'p') counts[key] = (counts[key] ?? 0) + 1
-  }
-  for (const e of events) {
-    const key = e.targeting === 'cursor' ? 'mapCursor' : e.targeting ? 'mapClicks' : e.kind
-    counts[key] = (counts[key] ?? 0) + 1 + (e.targeting === 'cursor' ? (e.motion?.length ?? 0) / 4 : 0)
-  }
   return validate({ format: 'vrfview', version: 1, map: bind ? { name: 'Bind', url: '/Game/Maps/Duality/Duality' } : { name: 'Foundry' }, players, rounds, tracks,
     events: events.sort((a, b) => a.t - b.t), states: states.sort((a, b) => a.t - b.t),
     provenance: {
       source: 'synthetic', redacted: true, vrfkitVersion: null, build: 'Demo 1.0',
       notes: ['Generated locally. Callsigns, movement and events are fictional.',
         'Two regulation halves and two overtime rounds.'],
-      counts, diagnostics: { nonFinite: 0 }, manifest: { duration_ms: start },
-      layers: Object.fromEntries([...KINDS, 'movement', 'teams', 'players', 'rounds', 'loadouts', 'credits', 'weapon', 'armor', 'armorType', 'hp', 'ult', 'assists', 'mapCursor', 'mapClicks']
-        .map(k => [k, KINDS.includes(k as ReplayEvent['kind']) && !counts[k] ? 'empty' : 'present'])),
+      ...coverage({ players, rounds, tracks, events, states }, true),
+      sampleHz: 0, diagnostics: { nonFinite: 0 }, manifest: { duration_ms: start },
     } })
 }

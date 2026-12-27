@@ -143,7 +143,9 @@ Site evidence comes from the rounds report, `PlantedAtSite` and `BombPlantedRPC.
 
 Required fields are `source` (for example `vrfkit`, `valplay`, `jsonl` or `synthetic`), `build` and `vrfkitVersion` (string or null), `redacted` (boolean), `notes` (string array), `counts` and `diagnostics` (numeric dictionaries), `layers` and `manifest`. Optional `sampleHz`, `tables` and `extractors` record sampling, input row counts, tool exits and report coverage.
 
-`layers` maps a layer to one of four states.
+Python writes `projection: "parquet"` for direct conversion and `"enriched"` when at least one trusted report contributed a view. The viewer also understands `"native"` and recognizes older native vrfkit files from their main-stream note and counters. JSONL and Valplay imports identify the browser projection through `source` and any companion fields through `tables`. Omitted `sampleHz` means sampling is unknown. Zero means original timestamps.
+
+`layers` maps a layer to one of four states. Omitted keys remain unreported for legacy bundles. The viewer lists unknown layer names only in the expandable original metadata.
 
 | State | Meaning |
 | --- | --- |
@@ -152,7 +154,7 @@ Required fields are `source` (for example `vrfkit`, `valplay`, `jsonl` or `synth
 | `empty` | A relevant source was available and no matching records were found. |
 | `unavailable` | The source or required decoder was absent. |
 
-`counts` measures bundle observations. `tables` measures physical input rows. `diagnostics` separates discarded or unresolved observations, duplicate timestamps, parked coordinates, non-finite values and other quality checks. `manifest` retains an allow-list of numeric source metadata, safe version/build strings and quality counters. Original free text, local paths and account identifiers are excluded. A missing binary version stays `null` for exports that omit it.
+`counts` measures bundle observations. State counts include measured zeros and false values and exclude nulls. A zero count needs its layer status to distinguish an empty result from unavailable data. `tables` measures physical input rows. `diagnostics` records discarded or unresolved observations, duplicate timestamps, parked coordinates and other quality checks. The viewer separates successful projectile, ultimate marker and verified kill counts from these issues. `manifest` retains numeric source metadata, safe version/build strings and quality counters. The packer excludes original free text, local paths and account identifiers. A missing binary version stays `null`.
 
 ### Source coverage
 

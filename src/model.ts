@@ -113,6 +113,7 @@ export type Track = { p: number, samples: number[], cuts?: number[], gaps?: numb
 export type Status = 'present' | 'partial' | 'empty' | 'unavailable'
 export type Provenance = {
   source: string
+  projection?: string
   build: string | null
   vrfkitVersion: string | null
   redacted: boolean

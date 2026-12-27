@@ -58,6 +58,7 @@ def coverage(bundle, export, views, direct_resets=()):
     if export.diag.get("ambiguousPawns"):
         layers["players"] = "partial"
     totals["loadouts"] = sum(len(r.get("loadouts", ())) for r in bundle["rounds"])
+    totals["respawnPoses"], layers["respawnPoses"] = 0, "unavailable"
     if "lives" in views or direct_resets:
         totals["respawnPoses"] = sum(bool(row.get("projected")) for row in views.get("lives", direct_resets))
         layers["respawnPoses"] = (
@@ -101,6 +102,7 @@ def coverage(bundle, export, views, direct_resets=()):
         "reserveAmmo",
         "reloading",
         "ult",
+        "ultReady",
         "assists",
     ):
         totals[key] = snapshots[key]

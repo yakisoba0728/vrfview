@@ -733,6 +733,36 @@ const bind = (t, body, slot, handle = 13, compatible_checksum = 1867528214) =>
 const put = (t, body, slot, item, compatible_checksum = 914122246) => field(t, body, 'Contents', item,
   { handle: 0, group_path: '/Script/ShooterGame.ItemSlot', object_net_guid: slot, compatible_checksum })
 
+test('packed, JSONL and paired Valplay preserve unknown shield life, measured zeros and coverage', async () => {
+  const path = '/Equippables/Armor/PlasmaArmorItem'
+  const rows = [field(0, 10, 'PlayerState', 1), bind(1, 10, 130), put(2, 10, 130, 30),
+    ...rpc(3, 30, 'MulticastNotifySetLife', { NewLife: 0, bNewAlive: true }).map(r => ({ ...r, object_net_guid: 300 })),
+    field(4, 30, 'CurrentRegenPool', 0), bind(5, 10, 131)].map(fullRow)
+  const fields = table('fields', rows, false, fieldSchema)
+  const registry = table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }])
+  const source = manifest({ adapter: { net_guid_rows_read: 1, field_rows_read: rows.length } })
+  const jsonl = await loadFiles([source, registry, fields, table('actors', [actor(30, path)]),
+    table('movement', [move(10), move(20)])])
+  const valplay = await loadFiles([source, registry, fields, ndjson('events', [
+    { type: 'actor_spawned', time_ms: 0, actor_net_guid: 30, replication_class_path: path },
+    { type: 'export_group_received', actor_net_guid: 10, time_ms: 0, payload: { PlayerState: 1 } },
+  ]), ndjson('movement', [move(10), move(20)])])
+  const packed = await loadFiles([new File([JSON.stringify(jsonl)], 'bundle.json')])
+  for (const data of [packed, jsonl, valplay]) {
+    const { counts, layers } = data.provenance
+    assert.deepEqual([counts.armor, counts.regenPool, counts.ultReady, layers.ultReady], [1, 1, 0, 'unavailable'])
+    assert.equal(Object.keys(layers).length, Object.keys(counts).length)
+    const game = new Replay(data)
+    const shield = (t, m = game) => {
+      const p = player(m, t)
+      return [p.armorType, p.armor, p.regenPool]
+    }
+    assert.deepEqual([5, 2, 4, 3, 4, 2].map(t => shield(t)), [[null, null, undefined], ['Plasma', null, undefined],
+      ['Plasma', 0, 0], ['Plasma', 0, undefined], ['Plasma', 0, 0], ['Plasma', null, undefined]])
+    assert.deepEqual(shield(4), shield(4, new Replay(data)))
+  }
+})
+
 test('shield ownership is reciprocal through repeat, reassignment, transfer and return', async () => {
   const actors = table('actors', [actor(30, '/Equippables/Armor/PlasmaArmorItem')])
   const registry = table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }])

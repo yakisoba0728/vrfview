@@ -1,4 +1,5 @@
 import classes from './classes.js'
+import { coverage } from './coverage.js'
 import { ViewerError } from './i18n.js'
 import { ActorHistory } from './interchange-actors.js'
 import { componentLayouts, Fields, fieldsOf, firingTags, firingWeapon, shot } from './interchange-fields.js'
@@ -11,8 +12,8 @@ import { SpikeObservations } from './interchange-spike.js'
 import { exportedClass, wallPayload, wallRpc } from './interchange-walls.js'
 import { actorName, agentCode, damageLabel, groups, hitFlags, mergeTracks, metrics, num, publicBuild, publicMap, publicWeapon, shotDirections, str, vector } from './interchange.js'
 import type { Resolve, Row, Update } from './interchange.js'
-import { KINDS, STRIDE, finite, record, timestamp as time, validate } from './model.js'
-import type { Bundle, Player, ReplayEvent, Round, State, Status, Team, Track } from './model.js'
+import { finite, record, timestamp as time, validate } from './model.js'
+import type { Bundle, Player, ReplayEvent, Round, State, Team, Track } from './model.js'
 import { lethalContacts } from './tactics.js'
 import { roundIndex } from './time.js'
 
@@ -384,27 +385,10 @@ export class Projection {
     states.sort((a, b) => a.t - b.t)
     last.end = Math.max(last.end, states.at(-1)?.t ?? 0)
     this.enrichKills(events, rounds, resolve)
-    const counts: Record<string, number> = { players: players.length, rounds: rounds.length,
-      movement: tracks.reduce((n, tr) => n + tr.samples.length / STRIDE, 0),
-      loadouts: rounds.reduce((total, r) => total + (r.loadouts?.length ?? 0), 0) }
-    for (const e of events) {
-      const key = e.summon ? 'summon' : e.kind
-      counts[key] = (counts[key] ?? 0) + 1
-      if (e.motion) counts.actorMotion = (counts.actorMotion ?? 0) + e.motion.length / 4
-    }
-    for (const s of states) for (const [k, v] of Object.entries(s)) {
-      if (k !== 'p' && k !== 't' && v != null) counts[k] = (counts[k] ?? 0) + 1
-    }
-    counts.teams = players.filter(p => p.team !== null).length
+    const { counts, layers } = coverage({ players, rounds, tracks, events, states })
     counts.respawnPoses = this.motion?.attachCuts(resolve, tracks) ?? 0
-    const partial = anonymous || !this.roster.size || this.partialRoster || this.ambiguous.size > 0
-    const layers: Record<string, Status> = { movement: tracks.length === players.length ? 'present' : 'partial',
-      rounds: 'partial', players: partial ? 'partial' : 'present',
-      teams: counts.teams === players.length ? 'present' : counts.teams ? 'partial' : 'unavailable' }
-    for (const key of [...KINDS, 'hp', 'overheal', 'armor', 'armorType', 'credits', 'weapon', 'ult', 'assists', 'loadouts',
-      'equippedSlot', 'magazineAmmo', 'reserveAmmo', 'reloading', 'regenPool', 'summon', 'actorMotion',
-      'respawnPoses', 'temporary']) layers[key] = counts[key] ? 'partial' : 'unavailable'
-    counts.identifiedDeaths = events.filter(e => e.kind === 'kill' && e.target).length
+    if (counts.respawnPoses) layers.respawnPoses = 'partial'
+    layers.players = anonymous || !this.roster.size || this.partialRoster || this.ambiguous.size ? 'partial' : 'present'
     if (this.tables.events !== undefined && this.strictDeaths) {
       layers.kill = !counts.kill ? 'empty' : counts.identifiedDeaths < counts.kill ? 'partial' : 'present'
     }
