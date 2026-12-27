@@ -58,6 +58,25 @@ test('explicit floor contact reports the vertical gap without widening or loweri
   assert.equal(findSiteNearPlantFloor(map, [0, 0, 0], Infinity), undefined)
 })
 
+test('sloped floors use the local supporting plane, including where the global Z range overlaps', () => {
+  const f = fixture()
+  const cornersUeCm = []
+  for (const x of [-100, 100]) for (const y of [-50, 50]) for (const z of [0, 100]) {
+    cornersUeCm.push([0.8 * x - 0.6 * z, y, 0.6 * x + 0.8 * z])
+  }
+  const box = { min: [-140, -50, -60], max: [80, 50, 140] }
+  Object.assign(f.maps[0].sites[0], { plantBoundsCm: box,
+    plantZones: [{ name: 'ramp', ueBoundsCm: box, cornersUeCm }] })
+  const map = parseMapCalibration(f).maps[0]
+  for (const [x, floor] of [[-40, -30], [0, 0], [40, 30], [80, 60]]) {
+    const p = [x, 0, floor - 4]
+    assert.equal(findSiteForPlant(map, p), undefined)
+    assert.equal(findSiteForPlant(map, [x, 0, floor]).site, 'B')
+    assert.ok(Math.abs(findSiteNearPlantFloor(map, p, 4).riseCm - 4) < 1e-7)
+  }
+  assert.equal(findSiteNearPlantFloor(map, [81, 0, 58], 20), undefined)
+})
+
 test('pack lookup honors map URL and exact codes before localized aliases, with no default map', () => {
   const f = fixture()
   for (const [mapCode, displayName] of [['Range', 'The Range'], ['RangeV2', 'The Range (V2)'], ['Skirmish_A', 'Skirmish A']]) {
