@@ -3,6 +3,7 @@ import { findGear, findWeapon } from './catalog.js'
 import type { AssetRecord } from './catalog.js'
 import type { Bundle, Loadout, State, Team } from './model.js'
 import { roundInfo } from './rounds.js'
+import { inRound } from './time.js'
 
 export type Buy = 'pistol' | 'eco' | 'half' | 'full'
 export type TeamBuy = { total: number, buy?: Buy, basis: 'inventory' | 'equipped' }
@@ -65,7 +66,7 @@ export function matchEconomy(data: Bundle, weapons: AssetRecord[], gear: AssetRe
   let cursor = 0
   return data.rounds.map((r, i) => {
     const result: Economy = {}
-    if (!known || r.live === undefined || !weapons.length) return result
+    if (!known || r.live === undefined || !inRound(data.rounds, i, r.live) || !weapons.length) return result
     const changes = new Map<number, State>()
     if (!inventory) {
       while (cursor < data.states.length && data.states[cursor].t <= r.live) {

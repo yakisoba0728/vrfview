@@ -5,7 +5,7 @@ from collections import Counter
 from fixtures import ExportCase, binding, contents, extractor
 from vrfview_bridge import pack
 from vrfview_bridge.firearms import firearm_states
-from vrfview_bridge.inventory import Inventory
+from vrfview_bridge.inventory import Inventory, _resets
 from vrfview_bridge.lifetimes import ActorClasses, path_at
 from vrfview_bridge.observations import weapon
 from vrfview_bridge.rounds import Cast
@@ -716,6 +716,28 @@ class ProjectionTests(ExportCase):
         bad = binding(105, 10, 55, 2, 0, 44)
         self.table("fields", sorted([*self.read("fields"), bad], key=lambda r: r["time_ms"]))
         self.assertEqual(pack(self.root)["rounds"][0]["loadouts"], [])
+
+    def test_exclusive_live_end_does_not_consume_the_next_purchase_or_grant(self):
+        classes = {20: "/Game/Equippables/Guns/Rifles/AK/Test", 21: "/Game/Objects/HeavyArmorItem"}
+        for start, expected in [(100, [False, True]), (110, [False, False]), (None, [True])]:
+            rounds = [{"start": 0, "live": 100, "end": 100}]
+            if start:
+                rounds.append({"start": start, "live": 200, "end": 500})
+            inv = Inventory()
+            items = [("primary", 20), ("sidearm", 0), ("armorType", 21)]
+            for slot, (name, item) in enumerate(items, start=1):
+                inv.writes.extend([(100, 10, name, slot, 1), (100, 10, slot, item, 2)])
+            inv.attach(rounds, {10: 1}, classes)
+            loadout = [{"p": 1, "primary": "Vandal", "sidearm": None, "armorType": "Heavy"}]
+            self.assertEqual(
+                [r.get("loadouts", []) for r in rounds], [loadout if v else [] for v in expected]
+            )
+            rounds[0].update(start=50, sourceNumber=1, attack="Blue")
+            rounds.insert(0, {"start": 0, "end": 50, "sourceNumber": 0, "attack": "Red"})
+            for t in (99, 100):
+                states = [{"t": t, "p": p, "credits": 5000} for p in (1, 2)]
+                resets = list(_resets(rounds, [{"t": 49, "kind": "switch"}], [1, 2], states))
+                self.assertEqual((50, 1, "reset") in resets, t == 99 or start is None)
 
     def test_equipment_cuts_require_a_new_hand_and_current_slot_evidence(self):
         inv = Inventory()

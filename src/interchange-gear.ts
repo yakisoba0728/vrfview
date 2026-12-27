@@ -5,6 +5,7 @@ import type { Resolve, Row, Update } from './interchange.js'
 import { finite, timestamp } from './model.js'
 import type { ArmorType, Loadout, Player, ReplayEvent, Round, State } from './model.js'
 import { indexLives } from './lives.js'
+import { inRound } from './time.js'
 
 type Slots = Partial<Record<typeof classes.slots[number][0], number>>
 type Ammo = Pick<State, 'magazineAmmo' | 'reserveAmmo' | 'reloading'>
@@ -127,8 +128,8 @@ export class Gear {
     const consume = (until: number) => {
       while (i < ordered.length && ordered[i].t <= until) ordered[i++].run()
     }
-    for (const round of rounds) {
-      if (round.live === undefined) continue
+    for (const [index, round] of rounds.entries()) {
+      if (round.live === undefined || !inRound(rounds, index, round.live)) continue
       consume(round.live)
       const candidates = new Map<number, Loadout | undefined>()
       for (const [body, inv] of this.inventories) {

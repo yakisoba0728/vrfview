@@ -12,13 +12,14 @@ export function knownRoster(p: Provenance) {
   return p.roster !== 'actors' && markers && !['partial', 'unavailable'].includes(layers.players)
 }
 
-function resetAt(prior: Round, next: Round, events: ReplayEvent[], credits: State[]) {
+function resetAt(rounds: Round[], i: number, events: ReplayEvent[], credits: State[]) {
+  const prior = rounds[i - 1], next = rounds[i]
   if (prior.sourceNumber === undefined || next.sourceNumber !== prior.sourceNumber + 1 ||
     !prior.attack || !next.attack || prior.attack === next.attack || next.live === undefined ||
     !events.some(e => e.kind === 'switch' && !e.estimate)) return false
   const seen = new Set<number>(), grants = new Set<string>()
   for (const { p, t, credits: value } of credits) {
-    if (t < next.start || t > next.live || seen.has(p)) continue
+    if (t > next.live || !inRound(rounds, i, t) || seen.has(p)) continue
     seen.add(p)
     if (value && value > 0) {
       const grant = t + '/' + value
@@ -98,7 +99,7 @@ export function indexLives({ players, rounds, events, states }: Pick<Bundle, 'pl
   const credits = states.filter(s => s.credits !== undefined)
   const boundaries = rounds.map((r, i) => {
     const prior = rounds[i - 1]
-    const economy = !!prior && resetAt(prior, r, byRound[i - 1], credits)
+    const economy = !!prior && resetAt(rounds, i, byRound[i - 1], credits)
     const gap = !prior || prior.end !== r.start || uncertainAt[i - 1] < Infinity ||
       prior.sourceNumber !== undefined && r.sourceNumber !== undefined && r.sourceNumber !== prior.sourceNumber + 1
     return { t: r.start, economy, respawn: economy || gap, revival: false }

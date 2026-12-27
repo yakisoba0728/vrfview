@@ -12,6 +12,11 @@ ITEMS = ("primary", "sidearm", "armorType")
 SIDEARMS = set(CLASSES["sidearms"])
 
 
+def _in_round(rounds, index, t):
+    row = rounds[index]
+    return row["start"] <= t and (t < row["end"] or index == len(rounds) - 1 and t == row["end"])
+
+
 def _resets(rounds, events, players, states):
     starts = [r["start"] for r in rounds]
     actions = defaultdict(set)
@@ -21,7 +26,7 @@ def _resets(rounds, events, players, states):
         if kind not in ("kill", "revive", "switch") or event.get("estimate"):
             continue
         i = bisect_right(starts, event["t"]) - 1
-        if i < 0 or event["t"] >= rounds[i]["end"] + (i == len(rounds) - 1):
+        if i < 0 or not _in_round(rounds, i, event["t"]):
             continue
         if kind == "switch":
             swaps.add(i)
@@ -45,7 +50,7 @@ def _resets(rounds, events, players, states):
     for row in states:
         if "credits" in row:
             i = bisect_right(starts, row["t"]) - 1
-            if i > 0 and row["t"] <= rounds[i].get("live", -1):
+            if i > 0 and row["t"] <= rounds[i].get("live", -1) and _in_round(rounds, i, row["t"]):
                 grants[i].setdefault(row["p"], (row["t"], row["credits"]))
     if starts and starts[0]:
         for p in players:
@@ -217,9 +222,9 @@ class Inventory:
                     }
                 )
 
-        for segment in rounds:
+        for index, segment in enumerate(rounds):
             live = segment.get("live")
-            if live is None:
+            if live is None or not _in_round(rounds, index, live):
                 continue
             consume(live)
             if not touched:

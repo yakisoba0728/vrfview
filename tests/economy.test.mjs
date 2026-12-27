@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { matchEconomy } from '../dist/economy.js'
 import { roundInfo } from '../dist/rounds.js'
+import { indexLives } from '../dist/lives.js'
+import { ActorHistory } from '../dist/interchange-actors.js'
+import { Gear } from '../dist/interchange-gear.js'
 
 const gun = (displayName, category, cost) =>
   ({ displayName, category: 'EEquippableCategory::' + category, shopData: { cost } })
@@ -18,6 +21,35 @@ const rounds = ['Red', 'Red', 'Blue', 'Blue', 'Red', 'Blue'].map((attack, i) => 
 }))
 const calculate = (data = {}, w = weapons, g = gear) => matchEconomy({ players, rounds, states: [], ...data }, w, g)
 const single = (loadouts, w, g) => calculate({ rounds: [{ ...rounds[0], loadouts }] }, w, g)[0].Red
+
+test('live snapshots and simultaneous grants belong only to the segment that contains the tick', () => {
+  for (const [next, expected] of [[100, [undefined, 3900]], [110, [undefined, undefined]], [null, [3900]]]) {
+    const segments = [{ number: 1, start: 0, live: 100, end: 100 }]
+    if (next) segments.push({ number: 2, start: next, live: 200, end: 500 })
+    const price = states => calculate({ players: [players[0]], rounds: segments, states }).map(r => r.Red?.total)
+    assert.deepEqual(price([{ t: 100, p: 1, weapon: 'Vandal', armorType: 'Heavy' }]), expected)
+    const actors = new ActorHistory(), gear = new Gear(actors, [], {})
+    actors.actor(0, 30, true, '/Equippables/Guns/Rifles/AK/Weapon')
+    actors.actor(0, 31, true, '/Equippables/Armor/HeavyArmorItem')
+    for (const [handle, compatible_checksum, item] of [[2, 3092365079, 30], [3, 15587442, 0], [13, 1867528214, 31]]) {
+      gear.slot(100, 10, { group_path: '/Script/ShooterGame.AresInventory', field_name: 'ItemSlots',
+        handle, compatible_checksum }, handle + 200)
+      gear.slot(100, 10, { group_path: '/Script/ShooterGame.ItemSlot', field_name: 'Contents', handle: 0,
+        compatible_checksum: 914122246, object_net_guid: handle + 200 }, item)
+    }
+    gear.finalize(segments, [players[0]], [], body => body === 10 ? 1 : undefined)
+    assert.deepEqual(segments.map(r => r.loadouts?.[0]), expected.map(v => v && buy(1, 'Vandal', null, 'Heavy')))
+    assert.deepEqual(price([]), expected)
+    const rounds = [{ number: 1, sourceNumber: 0, start: 0, end: 50, attack: 'Red' },
+      { ...segments[0], number: 2, sourceNumber: 1, start: 50, attack: 'Blue' }]
+    if (next) rounds.push({ ...segments[1], number: 3, sourceNumber: 2, attack: 'Blue' })
+    for (const t of [99, 100]) {
+      const states = [1, 2].map(p => ({ t, p, credits: 5000 }))
+      const lives = indexLives({ players, rounds, states, events: [{ t: 49, kind: 'switch' }] })
+      assert.equal(lives.resets.get(1).find(r => r.t === 50).economy, t === 99 || !next)
+    }
+  }
+})
 
 test('buy-end inventories sum known slots and classify sidearms only at observed half openings as pistol', () => {
   const values = calculate()
