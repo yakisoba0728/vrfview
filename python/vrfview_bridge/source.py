@@ -227,7 +227,20 @@ class Export:
         self.classes = ActorClasses(self.actors)
         self.timeline = sorted(
             self._clocked(
-                rows(root / "events.parquet", ("group", "time1", "word0", "word1", "payload_name")), "time1"
+                rows(
+                    root / "events.parquet",
+                    (
+                        "group",
+                        "time1",
+                        "time2",
+                        "word0",
+                        "word1",
+                        "payload_tag",
+                        "payload_name",
+                        "payload_seconds",
+                    ),
+                ),
+                "time1",
             ),
             key=lambda r: r["time1"],
         )

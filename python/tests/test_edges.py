@@ -33,6 +33,34 @@ class ProjectionTests(unittest.TestCase):
     def save_manifest(self):
         (self.root / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
 
+    def test_unverified_death_payloads_retain_only_the_marker(self):
+        valid = {
+            "group": "characterDeath",
+            "time1": 600,
+            "time2": 600,
+            "word0": 10,
+            "word1": 12,
+            "payload_tag": 8,
+            "payload_name": "EReplayEventGroup::CharacterDeath",
+            "payload_seconds": 0.6,
+        }
+        for changed in (
+            {"time2": 601},
+            {"payload_tag": 7},
+            {"payload_name": None},
+            {"payload_name": "wrong"},
+            {"payload_seconds": 0.602},
+            {"word1": None},
+            {},
+        ):
+            self.table("events", [dict(valid, **changed)])
+            doc = pack(self.root)
+            (kill,) = [e for e in doc["events"] if e["kind"] == "kill"]
+            self.assertEqual((kill.get("p"), kill.get("target")), (None, None) if changed else (1, 2))
+            self.assertEqual(
+                doc["provenance"]["diagnostics"].get("unverifiedEventLayout", 0), int(bool(changed))
+            )
+
     def test_no_cross_round_damage_and_no_phantom_rounds(self):
         self.table(
             "events",

@@ -867,3 +867,40 @@ test('motion-only anchors start at their first point and screen activations cann
   const carry = doc.events.find(e => e.kind === 'carry')
   assert.deepEqual([carry.viaProxy, carry.p], ['Wingman', undefined])
 })
+
+test('declared Valplay and typed death markers require a matching tuple and both clocks', async () => {
+  const tuple = { payload_name: 'EReplayEventGroup::CharacterDeath', payload_tag: 8, payload_seconds: 0.6 }
+  const words = { word0: 10, word1: 20 }
+  for (const change of [{ payload_name: undefined }, { payload_name: null }, { payload_name: 'wrong' },
+    { payload_tag: 7 }, { payload_seconds: 0.602 }, { word1: undefined }, { time2: 601, time2_ms: 601 }, {}]) {
+    const row = { ...words, ...tuple, ...change }
+    const grouped = { type: 'server_timeline_event', time_ms: 600, time2_ms: 600, event_group: 'characterDeath', ...row }
+    const raw = { time1: 600, time2: 600, group: 'characterDeath', ...row }
+    for (const inputs of [[manifest(), table('events', [raw]), table('movement', [move(10), move(20)])],
+      [manifest({ bundle_schema_version: 2 }), ndjson('events', [grouped]), ndjson('movement', [move(10), move(20)])]]) {
+      const doc = await loadFiles(inputs), [kill] = doc.events, valid = !Object.keys(change).length
+      assert.deepEqual([kill.p, kill.target], valid ? [1, 2] : [undefined, undefined])
+      assert.equal(doc.provenance.diagnostics.unverifiedEventLayout, Number(!valid))
+      const replay = new Replay(doc)
+      for (const t of [600, 599, 601]) assert.equal(!!player(replay, t, 2).death, valid && t >= 600)
+    }
+  }
+  for (const [meta, verified] of [[{}, true], [{ adapter: { schema_version: 2 } }, false]]) {
+    const doc = await loadFiles([manifest(meta), ndjson('movement', [move(10), move(20)]), ndjson('events', [
+      { type: 'server_timeline_event', event_group: 'characterDeath', time_ms: 600, ...words }])])
+    assert.equal(doc.events[0].target, verified ? 2 : undefined)
+    assert.equal(doc.provenance.diagnostics.legacyDeathLayout, Number(verified))
+  }
+})
+
+test('Valplay fabricated origins suppress ambiguous zero points while preserving rays and ammunition', async () => {
+  const shots = [[0, 0, 0], [0, 0, 5]].map((location, i) => ({ time_ms: 40 + i, type: 'valorant_shot_received',
+    shot: { location, firing_player_state: 1, ammo_remaining: 10, attack_vectors: [[1, 0, 0]] } }))
+  for (const count of [0, 1]) {
+    const meta = manifest({ adapter: { schema_version: 2, losses: { fabricated_shot_locations: count } } })
+    const doc = await loadFiles([meta, ndjson('events', shots), ndjson('movement', [move(10)])])
+    assert.deepEqual(doc.events.map(e => [e.at, e.ammo, e.vector]),
+      [[count ? undefined : [0, 0, 0], 10, [1, 0, 0]], [[0, 0, 5], 10, [1, 0, 0]]])
+    assert.equal(doc.provenance.diagnostics.ambiguousShotOrigin, count)
+  }
+})

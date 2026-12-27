@@ -34,6 +34,27 @@ class CombatTests(unittest.TestCase):
         self.assertEqual(damage_label("private-label", None, "DmgType_FallDamage_C"), "Fall damage")
         self.assertIsNone(damage_label("private-label", "unknown", "unknown"))
 
+    def test_self_contacts_and_next_round_contacts_cannot_be_packed_as_openers(self):
+        reports = [
+            {
+                "number": i,
+                "start": i * 1000,
+                "firstHit": (i * 1000 + 1, 10, 10),
+                "firstKill": ((i + 1) * 1000, 10, 12),
+                "windows": [],
+                "deaths": [],
+            }
+            for i in range(2)
+        ]
+        rounds = [{"sourceNumber": i, "start": i * 1000, "end": (i + 1) * 1000} for i in range(2)]
+        diag = Counter()
+        attach_engagements(reports, rounds, [], {10: 1, 12: 2}, diag)
+        self.assertEqual(rounds[0]["tactics"], {"clutches": []})
+        self.assertEqual(
+            rounds[1]["tactics"], {"clutches": [], "firstKill": {"t": 2000, "p": 1, "target": 2}}
+        )
+        self.assertEqual(diag["unverifiedContacts"], 3)
+
     def test_verified_contacts_replace_speculation_and_emit_only_local_players(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

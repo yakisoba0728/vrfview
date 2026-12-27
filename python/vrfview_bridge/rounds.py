@@ -26,6 +26,26 @@ TIMELINE = {
 }
 
 
+def death_layout(row, diag):
+    if not any(k in row for k in ("payload_name", "payload_tag", "payload_seconds")):
+        diag["legacyDeathLayout"] += 1
+        return True
+    seconds = row.get("payload_seconds")
+    if (
+        row.get("payload_name") == "EReplayEventGroup::CharacterDeath"
+        and type(row.get("payload_tag")) is int
+        and row["payload_tag"] == 8
+        and timestamp(row.get("time2"))
+        and row["time1"] == row["time2"]
+        and finite(seconds)
+        and abs(seconds * 1000 - row["time1"]) <= 1.001
+        and all(timestamp(row.get(k)) and row[k] <= 0xFFFFFFFF for k in ("word0", "word1"))
+    ):
+        return True
+    diag["unverifiedEventLayout"] += 1
+    return False
+
+
 class Cast(NamedTuple):
     player: int
     number: int
@@ -235,9 +255,7 @@ class RoundLog:
             checked = self.verified.get(segment.get("sourceNumber"))
             event = {"kind": kind, "t": t}
             if kind == "kill":
-                if "payload_name" in row and not row["payload_name"]:
-                    self.diag["unverifiedEventLayout"] += 1
-                else:
+                if death_layout(row, self.diag):
                     event.update(
                         item(p=self.pawns.get(row.get("word0")), target=self.pawns.get(row.get("word1")))
                     )

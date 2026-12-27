@@ -42,6 +42,7 @@ export class Projection {
   private increases = new Map<number, Map<number, number>>()
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
+    legacyDeathLayout: 0, ambiguousShotOrigin: 0,
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
     ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,
@@ -55,11 +56,18 @@ export class Projection {
   private tags: Map<number, string>
   private layouts: Map<string, Row>
   private motion?: MotionReader
+  private strictDeaths: boolean
+  private ambiguousOrigin: boolean
   private end = 0
   readonly tables: Record<string, number> = {}
   readonly notes = ['Partial projection. Use the Python packer for complete supported layers.']
 
   constructor(private manifest: Row, private mode: 'valplay' | 'jsonl', private fieldCompanion = false) {
+    const adapter = record(manifest.adapter) ? manifest.adapter : {}
+    this.strictDeaths = mode === 'valplay' &&
+      ((num(manifest.bundle_schema_version) ?? 0) >= 2 || (num(adapter.schema_version) ?? 0) >= 2)
+    const losses = record(adapter.losses) ? adapter.losses : {}
+    this.ambiguousOrigin = (num(losses.fabricated_shot_locations) ?? 0) > 0
     this.tags = firingTags(manifest)
     this.layouts = componentLayouts(manifest)
     if (Array.isArray(manifest.players)) for (const player of manifest.players) {
@@ -100,13 +108,28 @@ export class Projection {
     this.end = Math.max(this.end, this.motion.receive(r))
   }
 
+  timelineSchema(header: Row) {
+    if (Array.isArray(header.columns)) this.strictDeaths = true
+  }
+
+  private deathLayout(t: number, r: Row) {
+    if (!this.strictDeaths && !('time2_ms' in r || 'payload_name' in r || 'payload_tag' in r || 'payload_seconds' in r)) {
+      this.diagnostics.legacyDeathLayout++
+      return true
+    }
+    return r.payload_tag === 8 && r.payload_name === 'EReplayEventGroup::CharacterDeath' &&
+      (this.mode === 'valplay' ? r.time2_ms : r.time2) === t && finite(r.payload_seconds) &&
+      Math.abs(Math.fround(r.payload_seconds) * 1000 - t) <= 1.001 &&
+      time(r.word0) && r.word0 <= 0xffffffff && time(r.word1) && r.word1 <= 0xffffffff
+  }
+
   private server(t: number, r: Row) {
     const group = str(r.event_group) ?? str(r.group) ?? ''
     if (group === 'roundStarted') this.rounds.timeline.push({ t, number: time(r.word0) ? r.word0 : undefined })
     else if (Object.hasOwn(groups, group)) {
       if (group === 'spikePlanted') this.spike.planted(t)
       if (group === 'characterUltimateUsed') this.diagnostics.ultimateMarkers++
-      const invalid = group === 'characterDeath' && 'payload_name' in r && !r.payload_name
+      const invalid = group === 'characterDeath' && !this.deathLayout(t, r)
       if (invalid) this.diagnostics.unverifiedEventLayout++
       this.references.push({ event: { t, kind: groups[group] }, pawn: !invalid && group.startsWith('character') ? num(r.word0) : undefined,
         target: !invalid && group === 'characterDeath' ? num(r.word1) : undefined })
@@ -243,8 +266,11 @@ export class Projection {
       const equipped = record(s.equippable) ? publicWeapon(s.equippable.name) : undefined
       const resolved = firingWeapon(this.actors, num(s.firing_state), t)
       if (equipped && resolved && equipped !== resolved) throw new ViewerError('registryError')
+      const location = vector(s.location)
+      const ambiguous = this.ambiguousOrigin && location?.every(v => v === 0)
+      if (ambiguous) this.diagnostics.ambiguousShotOrigin++
       this.references.push({ state: s.firing_player_state, event: { t, kind: 'shot',
-        at: vector(s.location), ...shotDirections(s.attack_vectors),
+        at: ambiguous ? undefined : location, ...shotDirections(s.attack_vectors),
         weapon: equipped ?? resolved, ammo: num(s.ammo_remaining),
         burst: num(s.burst_shot_number) } })
     } else if (r.type === 'rpc_received' && typeof r.function_name === 'string') {

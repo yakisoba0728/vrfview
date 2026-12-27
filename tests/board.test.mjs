@@ -110,6 +110,8 @@ test('a single trigger pull draws every recorded ray through the same rotated vi
   const b = scene()
   b.layers.shots = true
   const shot = { kind: 'shot', t: 80, at: [50, 70, 6], vector: [1, 0, 0], extraVectors: [[0.8, 0.6, 0], [0.8, -0.6, 0]] }
+  combat(b, { ...shot, at: undefined, p: 1 }, { t: 100 }, m)
+  assert.ok(!b.paint.some(([k]) => k === 'moveTo'))
   combat(b, shot, { t: 100 }, [0, -0.1, 0.1, 0, 200, 350])
   assert.deepEqual(b.paint.filter(([k]) => k === 'moveTo'), Array(3).fill(['moveTo', 207, 345]))
   assert.deepEqual(b.paint.filter(([k]) => k === 'lineTo').map(([, x, y]) => [Math.round(x), Math.round(y)]),

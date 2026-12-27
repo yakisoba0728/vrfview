@@ -16,20 +16,18 @@ export function combat(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     return pose ? apply(m, pose.x, pose.y) : undefined
   }
   ctx.save()
-  if (e.kind === 'shot' && layers.shots && e.vector) {
-    const from = e.at ? project(m, e.at) : player(e.p)
-    if (from) {
-      const directions = [e.vector, ...e.extraVectors ?? []]
-      ctx.globalAlpha = (1 - elapsed / 160) / Math.sqrt(directions.length)
-      ctx.lineWidth = directions.length > 1 ? 1.3 : 2
-      for (const [dx, dy] of directions) {
-        const x = from[0] + (m[0] * dx + m[2] * dy) * 1600
-        const y = from[1] + (m[1] * dx + m[3] * dy) * 1600
-        const stroke = ctx.createLinearGradient(...from, x, y)
-        stroke.addColorStop(0, '#fff'); stroke.addColorStop(0.7, '#ffda8a'); stroke.addColorStop(1, '#ffca6100')
-        ctx.beginPath(); ctx.moveTo(...from); ctx.lineTo(x, y)
-        ctx.strokeStyle = stroke; ctx.stroke()
-      }
+  if (e.kind === 'shot' && layers.shots && e.vector && e.at) {
+    const from = project(m, e.at)
+    const directions = [e.vector, ...e.extraVectors ?? []]
+    ctx.globalAlpha = (1 - elapsed / 160) / Math.sqrt(directions.length)
+    ctx.lineWidth = directions.length > 1 ? 1.3 : 2
+    for (const [dx, dy] of directions) {
+      const x = from[0] + (m[0] * dx + m[2] * dy) * 1600
+      const y = from[1] + (m[1] * dx + m[3] * dy) * 1600
+      const stroke = ctx.createLinearGradient(...from, x, y)
+      stroke.addColorStop(0, '#fff'); stroke.addColorStop(0.7, '#ffda8a'); stroke.addColorStop(1, '#ffca6100')
+      ctx.beginPath(); ctx.moveTo(...from); ctx.lineTo(x, y)
+      ctx.strokeStyle = stroke; ctx.stroke()
     }
   } else if (e.kind === 'damage' && (layers.damage || board.preset === 'watch' && board.follow !== undefined &&
     (board.follow === e.p || board.follow === e.target))) {

@@ -136,6 +136,7 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
       }
       if (!i) {
         if (header(r) !== table) throw new ViewerError('schemaError')
+        if (table === 'events') projection.timelineSchema(r)
         expected = r.rows
         return
       }

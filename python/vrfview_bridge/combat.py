@@ -103,16 +103,27 @@ def attach_engagements(reports, rounds, events, states, diag):
     for event in events:
         if event["kind"] == "kill":
             kills[event["t"], event.get("target")].append(event)
-    for segment in rounds:
+    for index, segment in enumerate(rounds):
         row = reports.get(segment.get("sourceNumber"))
         start, stop = segment["start"], segment["end"]
         if not row or not timestamp(row["start"]) or not start <= row["start"] < stop:
             continue
         tactics = segment["tactics"] = {}
+        limit = stop + (index == len(rounds) - 1)
         for key in ("firstHit", "firstKill"):
             t, actor, victim = row[key]
-            if timestamp(t) and start <= t <= stop and actor in states and victim in states:
+            if t is None:
+                continue
+            if (
+                timestamp(t)
+                and start <= t < limit
+                and actor in states
+                and victim in states
+                and states[actor] != states[victim]
+            ):
                 tactics[key] = {"t": t, "p": states[actor], "target": states[victim]}
+            else:
+                diag["unverifiedContacts"] += 1
         windows = []
         for actor, t, end, against, won in row["windows"] or ():
             if (
@@ -134,7 +145,7 @@ def attach_engagements(reports, rounds, events, states, diag):
         for death in row["deaths"]:
             target = states.get(death["victim"])
             matches = kills.get((death["t"], target), ())
-            if not target or len(matches) != 1 or not start <= death["t"] <= stop:
+            if not target or len(matches) != 1 or not start <= death["t"] < limit:
                 continue
             event = matches[0]
             credited = states.get(death["killer"])
