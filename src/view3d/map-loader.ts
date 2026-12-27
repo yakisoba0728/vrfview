@@ -57,11 +57,14 @@ export class MapLoader {
 
   discover(directory?: string) {
     return this.load(async signal => {
-      let entries: MapEntry[]
+      let file: File
       try {
-        const file = await downloadMap(signal, undefined, directory)
-        entries = await readManifest(file)
-      } catch { return } // A local pack is optional.
+        file = await downloadMap(signal, undefined, directory)
+      } catch (reason) {
+        if (reason instanceof ViewerError && reason.notice.key !== 'map3dRead') throw reason
+        return // The optional local directory may be missing.
+      }
+      const entries = await readManifest(file)
       signal.throwIfAborted()
       const entry = mapEntry(entries, this.map)
       if (entry) {

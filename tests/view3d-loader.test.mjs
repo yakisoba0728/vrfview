@@ -39,6 +39,41 @@ test('same-origin downloader rejects excessive advertised or streamed data, neve
   await assert.rejects(downloadMap(signal), /large/)
 })
 
+test('optional discovery ignores missing packs, reports malformed manifests and handles stale selections', async t => {
+  globalThis.location = { href: base }
+  globalThis.Worker = class {
+    postMessage() { this.onmessage({ data: { scene: { triangles: 1 } } }) }
+    terminate() {}
+  }
+  t.after(() => { delete globalThis.location; delete globalThis.Worker })
+  const events = []
+  const loader = new MapLoader({ name: 'Bind' }, map => events.push(map?.file.name), s => events.push(s?.key))
+  const request = t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }))
+  await loader.discover()
+  request.mock.mockImplementation(async () => Response.json({ maps: [] }))
+  await loader.discover()
+  assert.deepEqual(events, [])
+  request.mock.mockImplementation(async () => new Response('{'))
+  await loader.discover()
+  assert.deepEqual(events, ['map3dManifest'])
+  const before = request.mock.callCount()
+  await loader.discover('https://elsewhere.invalid/models/')
+  assert.equal(request.mock.callCount(), before)
+  assert.equal(events.at(-1), 'map3dManifest')
+  const pending = Promise.withResolvers()
+  request.mock.mockImplementation(async url => url.pathname.endsWith('.glb') ? pending.promise : new Response(sidecar))
+  const discovery = loader.discover()
+  await new Promise(resolve => setImmediate(resolve))
+  await loader.open([other])
+  pending.resolve(new Response(small))
+  await discovery
+  assert.equal(loader.current.file, other)
+  assert.ok(!events.includes('small.glb'))
+  await loader.discover('/different')
+  assert.equal(loader.current.file.name, 'small.glb')
+  assert.equal(request.mock.calls.at(-1).arguments[0].pathname, '/different/a/small.glb')
+})
+
 test('clear, supersession and validation failures keep late replies out of the current map', async t => {
   const workers = [], installed = [], statuses = []
   globalThis.Worker = class {

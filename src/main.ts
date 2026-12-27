@@ -108,7 +108,8 @@ async function switchView(show: boolean, files?: File[]) {
     viewState(true)
     showStage()
     const pack = query.get('maps3d')
-    viewer.start(pack === 'off' || !assetsEnabled && !pack ? null : pack ?? '', map3d, files)
+    // Local map packs stay on the viewer origin even when external imagery is off.
+    viewer.start(pack === 'off' ? null : pack ?? '', map3d, files)
   } catch (reason) { if (request === viewRequest) viewFailed(reason) }
 }
 
