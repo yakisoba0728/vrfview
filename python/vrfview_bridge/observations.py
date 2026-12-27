@@ -201,6 +201,9 @@ def event_groups(export, inventory, views=()):
             export.diag["unverifiedFieldLayout"] += 1
             continue
         if field in ("ItemSlots", "Contents"):
+            if payload:
+                yield key[0], key[2], key[3], key[-1], payload, ordinal
+                payload = {}
             inventory.observe(row, value)
             continue
         actor = row["actor_net_guid"]

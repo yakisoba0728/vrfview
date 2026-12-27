@@ -474,6 +474,19 @@ try {
     interaction[lang] = await reviewChecks(input)
     await key('4')
     await verifyOverlays(input)
+    const shield = join(work, 'shield.json')
+    const start = sample.rounds[0].start
+    writeFileSync(shield, JSON.stringify({ ...sample, map: { name: 'Shield test' }, events: [],
+      states: [{ p: 1, t: start + 100, armor: 0 }, { p: 1, t: start + 200, armorType: null, armor: 0 }] }))
+    await file('#file', [shield])
+    await check('document.getElementById("map-name").textContent==="Shield test"')
+    await js('window.shieldCard = document.querySelector(\'.player[data-player="1"]\')')
+    for (const offset of [100, 200, 100, 200]) {
+      await js(`{const s=document.getElementById("seek");s.value=${start + offset};s.dispatchEvent(new Event("input"))}`)
+      await tick()
+      assert.equal(await js('window.shieldCard.isConnected && window.shieldCard.querySelector(".armor").title'),
+        (lang === 'ko' ? ['방어구', '방어구 미장착'] : ['Armor', 'No shield equipped'])[offset === 100 ? 0 : 1])
+    }
   }
   // Optional local-only packer smoke. No screenshots after the synthetic section.
   const inputs = JSON.parse(process.env.VRFVIEW_SMOKE_INPUTS || '[]')

@@ -51,7 +51,7 @@ class Inventory:
         if not self.writes:
             return shields
         bindings = defaultdict(dict)
-        contents = {}
+        contents, assigned = {}, {}
         touched = {}
         self.writes.sort(key=lambda entry: entry[0])
         i = 0
@@ -69,17 +69,25 @@ class Inventory:
                     self.equipment.append({"p": pawns[body], "t": t, **equipped})
                     continue
                 if isinstance(key, str):
+                    if key in slots and slots[key] == value:
+                        continue
                     slots[key] = value
                     if key != "armorType":
-                        continue
-                    if value and (body, value) not in contents:
                         continue
                     value = contents.get((body, value))
                 else:
                     contents[body, key] = value
-                    touched[body] = t
+                    if value is not None:
+                        touched[body] = t
                     if slots.get("armorType") != key:
                         continue
+                if value:
+                    prior = assigned.get(value)
+                    if prior and prior != body:
+                        old = (prior, bindings[prior].get("armorType"))
+                        if contents.get(old) == value:
+                            contents.pop(old)
+                    assigned[value] = body
                 shields.append(
                     {
                         "time_ms": t,

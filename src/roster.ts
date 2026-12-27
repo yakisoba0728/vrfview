@@ -109,7 +109,7 @@ export class Roster {
     const key = [this.board.follow, frame.index, ...frame.players.flatMap(p =>
       [p.hp, p.overheal, p.armor, p.armorType, p.regenPool, p.credits, p.ult, p.ultReady, p.ultimateActive, p.weapon, p.equippedSlot, p.kills, p.deaths,
         p.magazineAmmo, p.reserveAmmo, p.reloading, p.assists, p.deadAt, p.temporary, p.carrier, p.blind, p.clutch, p.roundDamage,
-        p.roundKills, !!p.pose]), this.board.selectedEvent && this.board.replay.killIndex.get(this.board.selectedEvent),
+        p.roundKills, !!p.pose, p.armorType === null]), this.board.selectedEvent && this.board.replay.killIndex.get(this.board.selectedEvent),
       ...frame.feed.map(e => this.board.replay.killIndex.get(e))].join(',')
     if (key === this.rosterKey) return
     this.rosterKey = key

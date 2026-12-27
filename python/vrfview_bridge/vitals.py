@@ -65,6 +65,13 @@ def armor_changes(entries, pawns, diag, shields=(), balances=()):
     owners, inventory, pools, sections = {}, {}, {}, {}
     pending, depleted = {}, {}
     bound = set()
+
+    def detach(player):
+        old = inventory.pop(player, None)
+        if old is not None:
+            owners.pop(old, None)
+            depleted.pop(old, None)
+
     for row in (*entries, *balances):
         if actor := row.get("item_net_guid"):
             section = row["section_net_guid"]
@@ -94,7 +101,7 @@ def armor_changes(entries, pawns, diag, shields=(), balances=()):
             bound.add(player)
             actor = row["slot"]
             if not actor:
-                inventory.pop(player, None)
+                detach(player)
                 yield {"p": player, "t": t, "armorType": None, "armor": 0 if actor == 0 else None}
                 continue
             section = sections.get(actor) or ("slot", actor)
@@ -114,31 +121,34 @@ def armor_changes(entries, pawns, diag, shields=(), balances=()):
                     yield {"p": previous, "t": t, "regenPool": pool}
             continue
         if "life" in row:
-            life = row["life"]
+            life = row["life"] if finite(row["life"]) else None
             if previous and inventory.get(previous) == section:
-                # An omitted value cannot supersede a measured zero for this section in the same tick.
                 if life is None and depleted.get(section) == (t, previous):
                     continue
-                depleted.pop(section, None)
-                yield {"p": previous, "t": t, "armor": life if finite(life) else None}
-                if not finite(life):
+                depleted[section] = (t, previous) if life == 0 else None
+                yield {"p": previous, "t": t, "armor": life}
+                if life is None:
                     diag["unplacedArmorLife"] += 1
-            elif finite(life):
+            elif life is not None:
                 pending[t, section] = life
-            else:
+            elif pending.get((t, section)) != 0:
+                pending.pop((t, section), None)
                 diag["unplacedArmorLife"] += 1
             continue
         if player == previous and (not player or inventory.get(player) == section):
             continue
         if previous and inventory.get(previous) == section:
-            inventory.pop(previous)
+            detach(previous)
             yield {"p": previous, "t": t, "armorType": None, "armor": None}
-        owners[section] = player
         if player:
+            detach(player)
+            owners[section] = player
             inventory[player] = section
             kind = armor_type(row["item_class"])
             # Some purchases write life just before the slot in the same tick.
             change = {"p": player, "t": t, "armorType": kind, "armor": pending.pop((t, section), None)}
+            if change["armor"] == 0:
+                depleted[section] = (t, player)
             if kind == "Plasma" and section in pools:
                 change["regenPool"] = pools[section]
             yield change

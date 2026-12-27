@@ -85,16 +85,31 @@ export class Gear {
     if (!write && !(binding && group === '/Script/ShooterGame.AresInventory' && row.field_name === 'ItemSlots')) return
     const inv = this.inventory(body), { slots, contents, history } = inv
     const valid = row.compatible_checksum === (write ? 914122246 : binding[1]) && timestamp(value)
+    const before = slots.armorType ? contents.get(slots.armorType) : undefined
+    const bound = Object.hasOwn(slots, 'armorType')
     if (write) {
       if (valid) contents.set(slot, value)
       else contents.delete(slot)
     } else slots[binding[0]] = valid ? value : undefined
-    history.push({ t, touched: write ? t : history.at(-1)?.touched, loadout: this.loadout(inv) })
+    history.push({ t, touched: write && valid ? t : history.at(-1)?.touched, loadout: this.loadout(inv) })
     if (write ? slots.armorType !== slot : binding[0] !== 'armorType') return
     const item = slots.armorType ? contents.get(slots.armorType) : undefined
-    if (!write && slots.armorType && item === undefined) return
-    for (const [prior, owner] of this.shields) if (owner === body) this.shields.delete(prior)
-    if (item) this.shields.set(item, body)
+    if (bound && before === item) return
+    if (before && this.shields.get(before) === body) {
+      this.shields.delete(before)
+      this.balances.delete(before)
+    }
+    if (item) {
+      const prior = this.shields.get(item)
+      if (prior && prior !== body) {
+        const old = this.inventory(prior)
+        old.contents.delete(old.slots.armorType!)
+        old.history.push({ t, touched: old.history.at(-1)?.touched })
+        this.balances.delete(item)
+        this.updates.push({ pawn: prior, changes: { t, armorType: null, armor: null } })
+      }
+      this.shields.set(item, body)
+    }
     const balance = item ? this.balances.get(item) : undefined
     const changes: Update['changes'] = { t, armorType: armor(this.actors.path(item)) ?? null,
       armor: item === 0 ? 0 : balance?.t === t ? balance.life : null }
@@ -134,7 +149,7 @@ export class Gear {
       else if (path === 'OverhealDamageSection' || path === 'DamageSection_Vampire_Q_BloodArmor') key = 'overheal'
       else if (path === 'AttachedDamageSection' && armor(this.actors.path(outer))) {
         const inv = this.inventories.get(body)
-        if (inv?.slots.armorType && inv.contents.get(inv.slots.armorType) !== outer) continue
+        if (inv && Object.hasOwn(inv.slots, 'armorType') && (!inv.slots.armorType || inv.contents.get(inv.slots.armorType) !== outer)) continue
         if (outer) this.balances.set(outer, { t, life: v })
         key = 'armor'
       } else continue

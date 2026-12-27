@@ -243,7 +243,7 @@ class DirectTests(unittest.TestCase):
         call = "MulticastNotifyDamage_Point."
         for t in range(300, 305):
 
-            def param(key, value, channel=1, path=group):
+            def param(key, value, channel=1, path=group, t=t):
                 self.field(t, 12, call + key, value, group_path=path, channel_index=channel)
 
             param("DamagerPlayerState", 2)
@@ -261,3 +261,49 @@ class DirectTests(unittest.TestCase):
             if e["kind"] == "damage" and e["t"] < 305
         ]
         self.assertEqual(hits, [(20, 1, True), *[(20, 1, None)] * 4, (10, None, True)])
+
+    def test_equipped_ability_uses_physical_order_within_the_tick(self):
+        path = self.root / "actors.parquet"
+        rows = pq.read_table(path).to_pylist()
+        for actor, name in [(30, "Q"), (31, "C")]:
+            rows.append(
+                dict(
+                    rows[0],
+                    actor_net_guid=actor,
+                    class_path=f"/Characters/Hunter/Ability_{name}/Ability_Hunter_{name}",
+                )
+            )
+        pq.write_table(pa.Table.from_pylist(rows), path)
+        self.field(
+            11,
+            10,
+            "ItemSlots",
+            130,
+            handle=5,
+            group_path="/Script/ShooterGame.AresInventory",
+            compatible_checksum=2867073273,
+        )
+
+        def put(t, item):
+            self.field(
+                t,
+                10,
+                "Contents",
+                item,
+                handle=0,
+                object_net_guid=130,
+                group_path="/Script/ShooterGame.ItemSlot",
+                compatible_checksum=914122246,
+            )
+
+        put(12, 30)
+        self.field(13, 10, "NewCurrentEquippable", 30)
+        put(13, 0)
+        self.field(14, 10, "NewCurrentEquippable", 31)
+        put(14, 31)
+        put(15, 30)
+        self.field(15, 10, "NewCurrentEquippable", 30)
+        self.assertEqual(
+            [s.get("equippedSlot") for s in self.project()["states"] if "weapon" in s and s["t"] <= 15],
+            [3, None, 3],
+        )

@@ -594,3 +594,53 @@ test('life ordering at a shared tick is independent of stream order on fresh and
     }
   }
 })
+
+const bind = (t, body, slot, handle = 13, compatible_checksum = 1867528214) =>
+  field(t, body, 'ItemSlots', slot, { handle, group_path: '/Script/ShooterGame.AresInventory', compatible_checksum })
+const put = (t, body, slot, item, compatible_checksum = 914122246) => field(t, body, 'Contents', item,
+  { handle: 0, group_path: '/Script/ShooterGame.ItemSlot', object_net_guid: slot, compatible_checksum })
+
+test('shield ownership is reciprocal through repeat, reassignment, transfer and return', async () => {
+  const actors = table('actors', [actor(30, '/Equippables/Armor/PlasmaArmorItem')])
+  const registry = table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }])
+  const life = (t, n) => rpc(t, 30, 'MulticastNotifySetLife', { NewLife: n, bNewAlive: true }).map(r => ({ ...r, object_net_guid: 300 }))
+  const fields = table('fields', [bind(0, 10, 130), bind(0, 20, 230), put(1, 10, 130, 30),
+    ...life(2, 22), field(3, 30, 'CurrentRegenPool', 34), put(4, 10, 130, 30), bind(5, 10, 130),
+    bind(6, 10, 131), field(7, 30, 'CurrentRegenPool', 28), ...life(8, 13), put(8, 10, 131, 30),
+    put(9, 20, 230, 30), ...life(10, 17), put(11, 10, 131, 30), ...life(12, 0)])
+  const m = new Replay(await loadFiles([fields, actors, registry, table('movement', [move(10), move(20)]), manifest()]))
+  const shield = (t, id = 1) => {
+    const p = player(m, t, id)
+    return [p.armorType, p.armor, p.regenPool]
+  }
+  const none = [null, null, undefined]
+  assert.deepEqual(shield(12), ['Plasma', 0, 28])
+  assert.deepEqual(shield(10), none)
+  assert.deepEqual(shield(10, 2), ['Plasma', 17, 28])
+  assert.deepEqual(shield(11, 2), none)
+  assert.deepEqual(shield(8), ['Plasma', 13, 28])
+  assert.deepEqual(shield(7), none)
+  assert.deepEqual(shield(5), ['Plasma', 22, 34])
+  assert.deepEqual(shield(9, 2), ['Plasma', null, 28])
+})
+
+test('a clear, rejected binding or empty contents blocks a former shield section', async () => {
+  const actors = table('actors', [actor(30, '/Equippables/Armor/HeavyArmorItem')])
+  const registry = table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }])
+  const loss = t => rpc(t, 10, 'MulticastSectionLifeChange', { 'LifeChangeEvents[0].ChangedComponent': 300, 'LifeChangeEvents[0].LifeResult': 17 })
+  for (const [clear, expected] of [[bind(4, 10, 0), null], [bind(4, 10, 132, 13, 1), null], [put(4, 10, 130, 0), 0]]) {
+    const fields = table('fields', [...loss(1), bind(2, 10, 130), put(3, 10, 130, 30), clear, ...loss(5)])
+    const m = new Replay(await loadFiles([fields, actors, registry, table('movement', [move(10)]), manifest()]))
+    assert.deepEqual([5, 1, 4, 5].map(t => player(m, t).armor), [expected, 17, expected, expected])
+  }
+})
+
+test('a handoff sees only hotkeys already written at that millisecond', async () => {
+  const actors = table('actors', [actor(10, '/Characters/Hunter/Hunter_PC'),
+    actor(30, '/Characters/Hunter/Ability_Q/Ability_Hunter_Q'), actor(31, '/Characters/Hunter/Ability_C/Ability_Hunter_C')])
+  const equip = (t, item) => field(t, 10, 'NewCurrentEquippable', item)
+  const fields = table('fields', [bind(0, 10, 130, 5, 2867073273), put(1, 10, 130, 30),
+    equip(2, 30), put(2, 10, 130, 0), equip(3, 31), put(3, 10, 130, 31), put(4, 10, 130, 30), equip(4, 30)])
+  const m = new Replay(await loadFiles([fields, actors, table('movement', [move(10)]), manifest()]))
+  assert.deepEqual([2, 3, 4].map(t => player(m, t).equippedSlot), [3, undefined, 3])
+})

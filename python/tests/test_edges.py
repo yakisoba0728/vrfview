@@ -483,6 +483,92 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual([r["armor"] for r in changes], [25, 19, 0, 1, None])
         self.assertEqual(diag["unplacedArmorLife"], 1)
 
+    def test_shield_zero_survives_only_same_tick_omissions_on_the_same_owner(self):
+        def life(t, v, index):
+            return {
+                "time_ms": t,
+                "section_net_guid": 3,
+                "item_net_guid": 2,
+                "life": v,
+                "physical_row_ordinal": index,
+            }
+
+        def slot(t, body, item):
+            return {
+                "time_ms": t,
+                "character_net_guid": body,
+                "slot": item,
+                "item_class": "PlasmaArmorItem",
+                "physical_row_ordinal": 3,
+            }
+
+        writes = [
+            life(1, 0, 1),
+            life(1, None, 2),
+            life(1, None, 4),
+            life(2, 0, 1),
+            life(2, None, 2),
+            life(3, None, 1),
+            life(4, 0, 1),
+            life(4, None, 4),
+            life(6, 15, 1),
+            life(6, None, 2),
+        ]
+        slots = [slot(1, 10, 2), slot(1, 10, 2), slot(4, 12, 2), slot(5, 12, None), slot(6, 10, 2)]
+        actual = list(armor_changes(writes, {10: 1, 12: 2}, Counter(), slots))
+        self.assertEqual(
+            [(e["p"], e["t"], e["armor"]) for e in actual],
+            [
+                (1, 1, 0),
+                (1, 2, 0),
+                (1, 3, None),
+                (1, 4, 0),
+                (1, 4, None),
+                (2, 4, None),
+                (2, 4, None),
+                (2, 5, None),
+                (1, 6, None),
+            ],
+        )
+
+    def test_shield_rebind_detaches_old_item_before_contents_arrive(self):
+        inventory = Inventory()
+
+        def write(t, body, slot, item=None):
+            binding = item is None
+            inventory.observe(
+                {
+                    "time_ms": t,
+                    "actor_net_guid": body,
+                    "object_net_guid": slot,
+                    "field_name": "ItemSlots" if binding else "Contents",
+                    "handle": 13 if binding else 0,
+                    "group_path": "/Script/ShooterGame." + ("AresInventory" if binding else "ItemSlot"),
+                    "compatible_checksum": 1867528214 if binding else 914122246,
+                },
+                slot if binding else item,
+            )
+
+        write(0, 10, 130)
+        write(1, 10, 130, 30)
+        write(4, 10, 130, 30)
+        write(5, 10, 130)
+        write(6, 10, 131)
+        write(8, 10, 131, 30)
+        write(9, 20, 230)
+        write(9, 20, 230, 30)
+        pawns = {10: 1, 20: 2}
+        slots = inventory.attach([], pawns, {30: "PlasmaArmorItem"})
+        readings = [
+            {"time_ms": t, "item_net_guid": 30, "section_net_guid": 300, key: value}
+            for t, key, value in [(2, "life", 22), (3, "pool", 34), (7, "pool", 28), (10, "life", 17)]
+        ]
+        changes = list(armor_changes(readings, pawns, Counter(), slots))
+        self.assertEqual([r["t"] for r in changes if r["p"] == 1], [0, 1, 2, 3, 6, 8, 9])
+        self.assertEqual(changes[-1], {"t": 10, "p": 2, "armor": 17})
+        self.assertEqual(next(r for r in changes if r["t"] == 6)["armor"], None)
+        self.assertEqual(next(r for r in changes if r["t"] == 8)["regenPool"], 28)
+
     def test_inventory_snapshots_require_unambiguous_live_slot_contents(self):
         actors = self.read("actors")
         actors.append(
