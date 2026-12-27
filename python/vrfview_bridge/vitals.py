@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .lifetimes import path_at
 from .observations import armor_type
 from .source import finite
 
@@ -18,7 +19,9 @@ def snapshot_fields(export, player, actor, t, payload, ordinal, shields):
             yield {"t": t, "p": player, "hp": result}
         elif name in ("OverhealDamageSection", "DamageSection_Vampire_Q_BloodArmor"):
             yield {"t": t, "p": player, "overheal": result}
-        elif name == "AttachedDamageSection" and "ArmorItem" in export.classes.get(owner, ""):
+        elif name == "AttachedDamageSection" and "ArmorItem" in (
+            path_at(export.classes, owner, t, item=True) or ""
+        ):
             shields.append(
                 {
                     "time_ms": t,
@@ -42,7 +45,7 @@ class ShieldReadings:
 
     def observe(self, t, item, component, name, values, ordinal):
         section = self.sections.get(item)
-        kind = armor_type(self.classes.get(item))
+        kind = armor_type(path_at(self.classes, item, t, item=True))
         if not section or not kind:
             return
         row = {

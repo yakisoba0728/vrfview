@@ -3,39 +3,19 @@ from __future__ import annotations
 import json
 from bisect import bisect_right
 from collections import defaultdict
-from dataclasses import dataclass
 
+from .lifetimes import ActorClasses, path_at
 from .observations import class_name, coords, item, xyz
-
-
-@dataclass
-class Lifetime:
-    start: int
-    row: dict
-    end: int | None = None
-
-    def contains(self, t):
-        return self.start <= t and (self.end is None or t < self.end)
 
 
 class Actors:
     def __init__(self, source, tracks):
         self.diag = source.diag
         self.classes = source.classes
-        self.lives = defaultdict(list)
+        self.history = self.classes if isinstance(self.classes, ActorClasses) else ActorClasses(source.actors)
+        self.lives = self.history.lives
         self.references = defaultdict(list)
         self.motion = defaultdict(dict)
-        for row in source.actors:
-            guid, t = row["actor_net_guid"], row["time_ms"]
-            lives = self.lives[guid]
-            if row["event"] == "close" and lives and lives[-1].end is None:
-                lives[-1].end = t
-            elif row["event"] == "open":
-                if lives and lives[-1].end is None:
-                    if lives[-1].row.get("class_path") == row.get("class_path"):
-                        continue
-                    lives[-1].end = t
-                lives.append(Lifetime(t, row))
         for row in tracks:
             if row["source"] != "ReplicatedMovement":
                 continue
@@ -46,8 +26,11 @@ class Actors:
                 self.diag["unplacedMotion"] += 1
         self.times = {guid: sorted(data) for guid, data in self.motion.items()}
 
-    def current(self, guid, t):
-        return next((life for life in reversed(self.lives.get(guid, ())) if life.contains(t)), None)
+    def current(self, guid, t, packet=None):
+        return self.history.current(guid, t, packet)
+
+    def path(self, guid, t):
+        return path_at(self.history, guid, t)
 
     def end(self, guid, t):
         life = self.current(guid, t)
@@ -84,7 +67,7 @@ class Actors:
         body = self.unique(guid, "Instigator", t, end)
         if body in pawns:
             return pawns[body]
-        if class_name(self.classes.get(body)) not in ("Smonk_PostDeath_PC", "Rift_TargetingForm_PC"):
+        if class_name(self.path(body, t)) not in ("Smonk_PostDeath_PC", "Rift_TargetingForm_PC"):
             return None
         # Post-death Clove and Astra's targeting form have their own pawn.
         life = self.current(body, t)

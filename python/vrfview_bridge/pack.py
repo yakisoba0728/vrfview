@@ -10,6 +10,7 @@ from .coverage import coverage
 from .effects import Effects
 from .firearms import Firearms
 from .inventory import Inventory
+from .lifetimes import path_at
 from .observations import (
     coords,
     damage_label,
@@ -96,7 +97,7 @@ class Projection:
                     t,
                     body,
                     self.states.get(values.get("DamagerPlayerState")),
-                    self.damage_source(values),
+                    self.damage_source(t, values),
                     values.get("DamageDealt"),
                     xyz(values.get("DamageImpactLocation"), self.diag),
                     values.get("bDamageKilledTarget"),
@@ -194,13 +195,19 @@ class Projection:
         self.effects.attach_movement()
         return tracks
 
-    def damage_source(self, values):
+    def damage_source(self, t, values):
         source = values.get("EquippableUsed")
         if source:
-            path = self.source.classes.get(source) or self.source.registry.get(source, (None,))[0]
+            path = (
+                path_at(self.source.classes, source, t, item=True)
+                or self.source.registry.get(source, (None,))[0]
+            )
         else:
             causer = values.get("DamageCauser")
-            path = self.source.classes.get(causer) or self.source.registry.get(causer, (None,))[0]
+            path = (
+                path_at(self.source.classes, causer, t, item=True)
+                or self.source.registry.get(causer, (None,))[0]
+            )
             if "/Ability_" not in (path or ""):
                 path = None
         damage_type = self.source.registry.get(values.get("DamageType"), (None,))[0]

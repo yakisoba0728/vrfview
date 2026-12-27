@@ -99,7 +99,7 @@ class CastArrays:
         self.flush()
         for (actor, *_), cast in self.seen.items():
             owner = pawns.get(actor)
-            path = effects.classes.get(actor)
+            path = effects.path(actor, cast.seen)
             if (
                 not owner
                 and class_name(path) in ("Smonk_PostDeath_PC", "Rift_TargetingForm_PC")

@@ -704,3 +704,12 @@ test('old gun updates need a matching new equip after revival or a change of bod
   ])
   assert.equal(player(m, 510).reloading, undefined)
 })
+
+test('reopened shield items keep their own class and a closed gap supplies no class', async () => {
+  const heavy = '/Equippables/Armor/HeavyArmorItem', light = '/Equippables/Armor/LightArmorItem'
+  const actors = table('actors', [actor(30, heavy, 1), actor(30, heavy, 3), close(30, 5), actor(30, light, 8)])
+  const fields = table('fields', [bind(1, 10, 100), put(2, 10, 100, 30), put(5, 10, 100, 0),
+    put(6, 10, 100, 30), put(7, 10, 100, 0), put(8, 10, 100, 30)])
+  const m = new Replay(await loadFiles([actors, fields, manifest(), table('movement', [move(10)])]))
+  assert.deepEqual([8, 6, 2].map(t => player(m, t).armorType), ['Light', null, 'Heavy'])
+})

@@ -5,6 +5,7 @@ import math
 import re
 import struct
 
+from .lifetimes import path_at
 from .source import CLASSES as _CLASSES
 from .source import WALL_RPCS, finite, timestamp
 
@@ -151,7 +152,7 @@ def team_code(row, value):
 
 def _wall_point(export, row, name, member, value):
     leaf, fields, *_ = WALL_RPCS[name]
-    path = export.classes.get(row["actor_net_guid"])
+    path = path_at(export.classes, row["actor_net_guid"], row["time_ms"])
     if (
         not path
         or class_name(path) != leaf
@@ -200,7 +201,7 @@ def event_groups(export, inventory, views=()):
                 or (group and group != layout)
                 or (
                     row.get("compatible_checksum") is None
-                    and (group or not weapon(export.classes.get(outer)))
+                    and (group or not weapon(path_at(export.classes, outer, row["time_ms"], item=True)))
                 )
             ):
                 export.diag["unverifiedFieldLayout"] += 1
@@ -309,7 +310,7 @@ def shot(export, t, raw, tags, states):
         kind="shot",
         p=p,
         at=xyz(raw.get("248"), export.diag),
-        weapon=weapon(export.classes.get(instance)),
+        weapon=weapon(path_at(export.classes, instance, t, item=True)),
         ammo=quantity(values.get("FiringState.AmmoRemaining")),
         burst=quantity(values.get("FiringState.BurstShotNumber")),
         **shot_directions(vectors, export.diag),

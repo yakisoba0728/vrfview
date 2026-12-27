@@ -9,7 +9,7 @@ import { lastAt } from './time.js'
 
 type Binding = { t: number, value: number }
 type Life = {
-  t: number, end?: number, path: string, at?: Vec, yaw?: number
+  t: number, end?: number, packet?: number, closePacket?: number, path: string, at?: Vec, yaw?: number
   Owner: Binding[], Instigator: Binding[], fadeAt?: number, radius?: number | null, broken?: number
   wallPath?: ReplayEvent['wallPath']
   vertices: { t: number, at: Vec }[], switches: { t: number, active: boolean }[]
@@ -41,7 +41,7 @@ export class ActorHistory {
   private replicated = new Map<number, Map<number, Vec>>()
   private motion = new Map<number, number[]>()
 
-  actor(t: number, id: number, opening: boolean, path?: string, at?: Vec, yaw?: number) {
+  actor(t: number, id: number, opening: boolean, path?: string, at?: Vec, yaw?: number, packet?: number) {
     if (!id) return
     let list = this.lives.get(id)
     if (!list) this.lives.set(id, list = [])
@@ -49,27 +49,37 @@ export class ActorHistory {
     if (last && last.end === undefined) {
       if (last.t > t || opening && last.path === path) return
       last.end = t
+      last.closePacket = packet
     }
     if (opening && path && (!last || t >= (last.end ?? last.t))) {
-      list.push({ t, path, at, yaw, Owner: [], Instigator: [], vertices: [], switches: [] })
+      list.push({ t, packet, path, at, yaw, Owner: [], Instigator: [], vertices: [], switches: [] })
     }
   }
 
-  life(id: number, t: number) {
-    const entries = this.lives.get(id), life = entries && lastAt(entries, t)
+  known(id: number) { return this.lives.has(id) }
+
+  life(id: number, t: number, packet?: number) {
+    const entries = this.lives.get(id)
+    if (!entries) return
+    if (packet !== undefined) return entries.findLast(e =>
+      (e.t < t || e.t === t && (e.packet === undefined || e.packet <= packet)) &&
+      (e.end === undefined || t < e.end || t === e.end && e.closePacket !== undefined && packet < e.closePacket))
+    const life = lastAt(entries, t)
     return life && (life.end === undefined || t < life.end) ? life : undefined
   }
 
   path(id: number | undefined, t?: number) {
     if (!id) return
-    const entry = t === undefined ? this.lives.get(id)?.at(-1) : this.life(id, t)
-    return entry?.path ?? this.registry.get(id)?.path
+    const entries = this.lives.get(id)
+    if (!entries) return this.registry.get(id)?.path
+    if (t === undefined) return entries.every(e => e.path === entries[0].path) ? entries[0]?.path : undefined
+    return this.life(id, t)?.path
   }
 
   itemPath(id: number | undefined, t: number) {
     if (!id) return
     const lives = this.lives.get(id)
-    return lives?.length === 1 ? lives[0].path : this.path(id, t)
+    return lives?.length === 1 && t < lives[0].t ? lives[0].path : this.path(id, t)
   }
 
   radius(t: number, id: number, component: number, value: number) {
@@ -162,7 +172,7 @@ export class ActorHistory {
         const p = this.caster(life, e.t, e.end, resolve), name = agentCode(path)
         if (p && name && players[p - 1].agent === name) e.p = p
         if (name === 'Deadeye' && e.kind === 'ground') {
-          const parent = actorName(this.path(owner))
+          const parent = actorName(this.path(owner, e.t))
           if (parent.startsWith('Gun_Deadeye_X_Giantslayer')) e.slot = 9
           if (parent.startsWith('GameObject_Deadeye_E_Trap')) e.slot = 3
         }

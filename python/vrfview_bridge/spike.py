@@ -122,7 +122,7 @@ class SpikeLog:
 
     def _carrier(self, t, end, owner, report):
         kind = report and report["holder_kind"]
-        loose = class_name(self.actors.classes.get(owner)) in {
+        loose = class_name(self.actors.path(owner, t)) in {
             "EquippableGroundPickup",
             "EquippablePickupProjectile",
             "GroundPickup",

@@ -11,6 +11,7 @@ from test_pack import fixture
 from vrfview_bridge import pack
 from vrfview_bridge.firearms import firearm_states
 from vrfview_bridge.inventory import Inventory
+from vrfview_bridge.lifetimes import ActorClasses, path_at
 from vrfview_bridge.observations import weapon
 from vrfview_bridge.source import Export, public
 from vrfview_bridge.vitals import armor_changes
@@ -667,6 +668,30 @@ class ProjectionTests(unittest.TestCase):
             [True, False, True, False],
         )
         self.assertTrue(inv.held(1, {"body": 11, "item": 21, "time_ms": 356}))
+
+    def test_reopened_item_uses_the_observed_lifetime_class(self):
+        classes = ActorClasses(
+            [
+                {"time_ms": t, "actor_net_guid": 20, "event": kind, "class_path": path, "packet_id": packet}
+                for t, kind, path, packet in [
+                    (5, "open", "/Equippables/Guns/Rifles/AK/Weapon", 1),
+                    (6, "dormant", None, 2),
+                    (7, "open", "/Equippables/Guns/Rifles/AK/Weapon", 3),
+                    (8, "close", None, 5),
+                    (10, "open", "/Equippables/Guns/Rifles/Carbine/Weapon", 6),
+                ]
+            ]
+        )
+        self.assertNotIn(20, classes)
+        self.assertEqual(len(classes.lives[20]), 2)
+        self.assertIsNotNone(classes.current(20, 8, 4))
+        self.assertIsNone(classes.current(20, 8, 5))
+        self.assertIsNone(path_at(classes, 20, 4, item=True))
+        inv = Inventory()
+        for t in (6, 9, 11):
+            inv.equip(t, 10, 20)
+        inv.attach([], {10: 1}, classes)
+        self.assertEqual([row["weapon"] for row in inv.equipment], ["Vandal", None, "Phantom"])
 
     def test_movement_needs_no_threads_on_either_arrow_version(self):
         self.assertEqual(Export(self.root).tracks({10: 1}, 0)[0]["samples"][::6], [12, 21])

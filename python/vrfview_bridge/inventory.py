@@ -4,6 +4,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from itertools import pairwise
 
+from .lifetimes import path_at
 from .observations import SLOTS, agent, armor_type, weapon
 from .source import timestamp
 
@@ -143,7 +144,7 @@ class Inventory:
                     if key == "held":
                         self.hands[p].append((t, body, value))
                         self.equipment.append(
-                            {"p": p, "t": t, **_held(body, value, slots, contents, classes)}
+                            {"p": p, "t": t, **_held(body, value, slots, contents, classes, t)}
                         )
                     continue
                 if isinstance(key, str):
@@ -172,7 +173,7 @@ class Inventory:
                         "physical_row_ordinal": ordinal,
                         "character_net_guid": body,
                         "slot": value,
-                        "item_class": classes.get(value),
+                        "item_class": path_at(classes, value, t, item=True),
                     }
                 )
 
@@ -187,7 +188,7 @@ class Inventory:
             for body, slots in bindings.items():
                 if touched.get(body, -1) < segment["start"]:
                     continue
-                candidates[pawns[body]].append(_loadout(body, slots, contents, classes))
+                candidates[pawns[body]].append(_loadout(body, slots, contents, classes, live))
             segment["loadouts"] = [
                 {"p": p, **options[0]}
                 for p, options in sorted(candidates.items())
@@ -197,8 +198,8 @@ class Inventory:
         return shields
 
 
-def _held(body, actor, slots, contents, classes):
-    path = classes.get(actor, "")
+def _held(body, actor, slots, contents, classes, t):
+    path = path_at(classes, actor, t, item=True) or ""
     name = weapon(path)
     leaf = path.rsplit("/", 1)[-1].split(".")[0]
     if leaf == "Equippable_Unarmed":
@@ -206,7 +207,7 @@ def _held(body, actor, slots, contents, classes):
     elif leaf == "Bomb_Defuser":
         name = "Defuser"
     change = {"weapon": name}
-    if not actor or not agent(path) or agent(path) != agent(classes.get(body)):
+    if not actor or not agent(path) or agent(path) != agent(path_at(classes, body, t, item=True)):
         return change
     # The class letters are not stable hotkeys. Require a unique live slot.
     matches = [
@@ -219,7 +220,7 @@ def _held(body, actor, slots, contents, classes):
     return change
 
 
-def _loadout(body, slots, contents, classes):
+def _loadout(body, slots, contents, classes, t):
     if not all(slots.get(k) for k in ITEMS) or len({slots[k] for k in ITEMS}) != len(ITEMS):
         return None
     result = {}
@@ -231,7 +232,7 @@ def _loadout(body, slots, contents, classes):
         if not actor:
             result[key] = None
             continue
-        path = classes.get(actor, "")
+        path = path_at(classes, actor, t, item=True) or ""
         if key == "armorType":
             name = armor_type(path)
         else:

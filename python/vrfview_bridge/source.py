@@ -12,6 +12,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from .lifetimes import ActorClasses
+
 CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes())
 WALL_RPCS = CLASSES["wallRpcs"]
 WALL_FIELDS = "|".join(
@@ -203,6 +205,8 @@ class Export:
                     root / "actors.parquet",
                     (
                         "time_ms",
+                        "packet_id",
+                        "channel_index",
                         "actor_net_guid",
                         "event",
                         "class_path",
@@ -219,11 +223,7 @@ class Export:
             r["net_guid"]: (r.get("path"), r.get("outer_net_guid"))
             for r in rows(root / "net_guids.parquet", ("net_guid", "path", "outer_net_guid"))
         }
-        self.classes = {
-            r["actor_net_guid"]: r["class_path"]
-            for r in self.actors
-            if r.get("class_path") and r.get("event") == "open"
-        }
+        self.classes = ActorClasses(self.actors)
         self.timeline = sorted(
             self._clocked(
                 rows(root / "events.parquet", ("group", "time1", "word0", "word1", "payload_name")), "time1"

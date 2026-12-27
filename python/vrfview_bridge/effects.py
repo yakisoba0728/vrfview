@@ -130,7 +130,7 @@ class Effects(Actors):
                 path = life.row.get("class_path")
                 if class_name(path) in RUNTIME_RADII:
                     self.radii[guid, time, path].add(value)
-        elif name == "WallActivated" and type(value) is bool and class_name(self.classes.get(guid)) == SCREEN:
+        elif name == "WallActivated" and type(value) is bool and class_name(self.path(guid, time)) == SCREEN:
             self.toggles[guid].append((time, value))
         elif name in (
             "Multicast Destroy Smoke",
@@ -142,7 +142,7 @@ class Effects(Actors):
             super().observe(guid, time, name, value)
 
     def hint(self, guid, event, pawns, players, path=None):
-        source = path or self.classes.get(guid, "")
+        source = path or self.path(guid, event["t"]) or ""
         name = agent(source)
         if not name:
             return
@@ -156,7 +156,7 @@ class Effects(Actors):
             event["slot"] = 4
         if name == "Deadeye" and event["kind"] == "ground":
             owner = self.unique(guid, "Owner", start, end)
-            leaf = class_name(self.classes.get(owner))
+            leaf = class_name(self.path(owner, start))
             if leaf.startswith("Gun_Deadeye_X_Giantslayer"):
                 event["slot"] = 9
             elif leaf.startswith("GameObject_Deadeye_E_Trap"):
@@ -309,7 +309,7 @@ class Effects(Actors):
         for start, vertices in by_life.items():
             t = vertices[0][0]
             end = self.end(guid, t)
-            path = self.classes.get(guid)
+            path = self.path(guid, t)
             if class_name(path) == SCREEN:
                 # A deployed row of valves can activate repeatedly or never.
                 active = None
@@ -334,7 +334,7 @@ class Effects(Actors):
         event["points"] = [pt[:2] for _, pt in vertices]
         event["times"] = [time for time, _ in vertices]
         for leaf, _, *mode in WALL_RPCS.values():
-            if mode and leaf == class_name(self.classes.get(guid)):
+            if mode and leaf == class_name(self.path(guid, t)):
                 event.update(wallPath=mode[0], estimate=True)
         return event
 

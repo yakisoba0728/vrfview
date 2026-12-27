@@ -88,7 +88,7 @@ export class Projection {
       this.fields.flush()
       for (const { t, pawn } of this.recoveries) {
         const state = this.spawn.get(pawn)
-        if (state && this.timerEnds.delete(t + '/' + state) && agentCode(this.actors.path(pawn)) === 'Grenadier') {
+        if (state && this.timerEnds.delete(t + '/' + state) && agentCode(this.actors.path(pawn, t)) === 'Grenadier') {
           this.temporary.push({ t, state, temporary: null })
         }
       }
@@ -218,11 +218,11 @@ export class Projection {
     if (table === 'fields') return this.fields.receive(t, id, r)
     if (table === 'actors') {
       if (r.event === 'open' || r.event === 'close') this.actors.actor(t, id, r.event === 'open', str(r.class_path),
-        vector([r.spawn_x, r.spawn_y, r.spawn_z]), num(r.spawn_yaw))
+        vector([r.spawn_x, r.spawn_y, r.spawn_z]), num(r.spawn_yaw), num(r.packet_id))
     } else if (r.type === 'server_timeline_event' || typeof r.group === 'string') this.server(t, r)
     else if (r.type === 'actor_spawned' || r.type === 'actor_closed') {
       this.actors.actor(t, id, r.type === 'actor_spawned', str(r.replication_class_path), vector(r.location),
-        record(r.rotation) ? num(r.rotation.yaw) : undefined)
+        record(r.rotation) ? num(r.rotation.yaw) : undefined, num(r.packet_id))
     } else if (r.type === 'export_group_received' && record(r.payload)) {
       const group = str(r.export_group_path)
       const layout = this.layouts.get(group ?? '')
