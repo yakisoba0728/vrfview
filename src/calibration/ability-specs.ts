@@ -23,7 +23,7 @@ export type AbilityRecord = Values & {
   sources: Partial<Record<Field, string>>
   additionalMeasurements: Extra[]
 }
-export type AbilityHint = { className?: string, kind?: string, agent?: string | null, slot?: number | Slot }
+export type AbilityHint = { className?: string, kind?: string, actorKind?: string, agent?: string | null, slot?: number | Slot }
 export type AbilitySpec = {
   kind: AbilityKind
   radiusM: number
@@ -124,12 +124,13 @@ const defaultSize: Record<AbilityKind, [radius: number, height: number]> = {
 }
 
 function classify(category?: string | null, actor = '', slot?: Slot): AbilityKind {
-  if (/sonar|recon|losreveal|revealdart|scanpulse/i.test(actor)) return 'recon'
+  if (category === 'reveal' || /sonar|recon|losreveal|revealdart|scanpulse/i.test(actor)) return 'recon'
   if (category === 'wall' || category === 'smoke' || category === 'trap' || category === 'recon' ||
       category === 'projectile' || category === 'ult' || category === 'flash' || category === 'molly') return category
   if (category === 'blind') return 'flash'
   if (category === 'ultimate' || slot === 'Ultimate') return 'ult'
-  if (category === 'ground' || category === 'patch' || category === 'cells') return 'molly'
+  if (category === 'ground' || category === 'patch' || category === 'cells' ||
+      category === 'damagezone' || category === 'slow') return 'molly'
   if (/wall|screen|barrier|tunnel|movingcover/i.test(actor)) return 'wall'
   if (/smoke|cage/i.test(actor)) return 'smoke'
   if (/molotov|patch|swarm/i.test(actor)) return 'molly'
@@ -156,11 +157,16 @@ function geometry(kind: AbilityKind, values: Partial<Values> = {}, match: Abilit
 const defaults = new Map(Object.keys(defaultSize).map(kind => [kind, geometry(kind as AbilityKind)]))
 const shortName = (raw: string) => raw.replace(/^Default__/i, '').replace(/_C(?:_\d+)?$/i, '').toLowerCase()
 const familyKey = (agent: string, kind: AbilityKind, slot?: Slot) => labelFor('agents', agent) + '/' + kind + '/' + (slot ?? '')
+const placements = new Map(Object.entries(classes.placements).map(([actor, placement]) => [shortName(actor), placement]))
 
 function role(hint: AbilityHint) {
-  const slot = typeof hint.slot === 'number' ? byInventory[hint.slot] : hint.slot
   const actor = hint.className?.split(/[/.]/).at(-1)
-  const kind = classify(hint.kind ?? actor?.toLowerCase(), actor, slot)
+  const placement = actor ? placements.get(shortName(actor)) : undefined
+  const inputSlot = hint.slot ?? placement?.[2]
+  const slot = typeof inputSlot === 'number' ? byInventory[inputSlot] : inputSlot ?? undefined
+  // Preserve the viewer's established actor roles (e.g. a cage trigger versus its smoke).
+  const category = hint.actorKind ?? hint.kind ?? placement?.[1] ?? actor
+  const kind = classify(category?.toLowerCase().replace(/[ _-]/g, ''), actor, slot)
   return { slot, kind }
 }
 

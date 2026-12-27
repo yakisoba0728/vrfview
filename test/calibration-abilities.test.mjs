@@ -68,6 +68,22 @@ test('freshly loaded numeric fields stay distinct from general rendering sizes',
   }
 })
 
+test('fallback placement roles distinguish wall managers, untriggered traps and area actors', () => {
+  for (const [name, kind] of [
+    ['GameObject_CableJam_CableDeployer_Precomputed_C_123', 'wall'],
+    ['GameObject_Gumshoe_Q_CageTrap', 'trap'], ['Zone_Gumshoe_Q_Cage_C', 'smoke'],
+    ['GameObject_Nox_WallTrap', 'trap'], ['GameObject_Mage_X_TidalWave', 'wall'],
+    ['GameObject_Hunter_Q_SonarBolt', 'recon'], ['GameObject_Killjoy_X_Bomb', 'ult'],
+  ]) {
+    const spec = resolveAbilitySpec(undefined, name)
+    assert.equal(spec.kind, kind)
+    assert.equal(spec.provenance, 'fallback')
+  }
+  for (const [actorKind, kind] of [['Damage_Zone', 'molly'], ['Reveal', 'recon'], ['Slow', 'molly'], ['Blind', 'flash']]) {
+    assert.equal(resolveAbilitySpec(undefined, { actorKind, kind: 'ability' }).kind, kind)
+  }
+})
+
 test('reject unaudited values, implausible sizes, duplicate paths, bad categories and unbound slots', () => {
   for (const mutate of [
     (r, f) => { f.units.time = 's' },
