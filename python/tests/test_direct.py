@@ -503,6 +503,24 @@ class DirectTests(FieldCase):
         )
         self.assertEqual([e.get("site") for e in evidence if e["kind"] == "plant"], ["B", None])
 
+    def test_timer_packet_order_survives_same_tick_reopen_and_preplant_opening(self):
+        actors = [dict(row, packet_id=row["time_ms"]) for row in self.read("actors")]
+        for packet in (900, 901, 902, 903):
+            actors.append(
+                dict(actors[6], event="open" if packet % 2 else "close", time_ms=900, packet_id=packet)
+            )
+        actors.append(dict(actors[6], actor_net_guid=41, time_ms=2299, packet_id=2299))
+        actors.append(dict(actors[6], actor_net_guid=41, time_ms=2310, packet_id=2310, event="close"))
+        self.table("actors", sorted(actors, key=lambda row: row["time_ms"]))
+        events = self.read("events")
+        self.table("events", [*events, dict(events[2], time1=2300)])
+        for packet in range(899, 904):
+            self.field(900, 40, "TimeRemainingToExplode", 906 - packet, packet_id=packet)
+        self.field(2300, 41, "TimeRemainingToExplode", 45)
+        self.field(2320, 40, "TimeRemainingToExplode", 2)
+        ticks = [e["seconds"] for e in self.project()["events"] if e["kind"] == "fuse"]
+        self.assertEqual(ticks, [45, 7, 5, 3, 45])
+
     def test_mismatched_credit_needs_single_damage_and_counter_increase(self):
         for clock, duplicate, expected in [(108, False, 1), (109, False, 2), (108, True, 2)]:
             kill = {"kind": "kill", "t": 100, "p": 2, "target": 2}

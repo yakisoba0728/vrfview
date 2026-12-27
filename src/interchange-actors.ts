@@ -9,6 +9,7 @@ import { lastAt } from './time.js'
 
 type Binding = { t: number, value: number }
 type Life = {
+  opening: number
   t: number, end?: number, packet?: number, closePacket?: number, path: string, at?: Vec, yaw?: number
   Owner: Binding[], Instigator: Binding[], PlayerState: Binding[], SpawnedCharacter: Binding[]
   fadeAt?: number, radius?: number | null, broken?: number
@@ -18,6 +19,10 @@ type Life = {
 
 const screen = 'GameObject_Pandemic_E_SmokeScreenManager'
 const wire = /^GameObject_Gumshoe_(?:4|E)_TripWire(_SecondWire)?$/
+
+function opened(life: Life, t: number, packet?: number) {
+  return life.t < t || life.t === t && (packet === undefined || life.packet === undefined || life.packet <= packet)
+}
 
 function binding(rows: Binding[], t: number) {
   let latest: Binding | undefined
@@ -35,6 +40,7 @@ export class ActorHistory {
   readonly registry = new Map<number, { path: string, outer?: number }>()
   readonly samples = new Map<number, number[]>()
   private lives = new Map<number, Life[]>()
+  private openings = 0
   private timers: Life[] = []
   private replicated = new Map<number, Map<number, Vec>>()
   private motion = new Map<number, number[]>()
@@ -50,24 +56,24 @@ export class ActorHistory {
       last.closePacket = packet
     }
     if (opening && path && (!last || t >= (last.end ?? last.t))) {
-      list.push({ t, packet, path, at, yaw, Owner: [], Instigator: [], PlayerState: [], SpawnedCharacter: [], vertices: [], switches: [] })
+      list.push({ t, opening: ++this.openings, packet, path, at, yaw, Owner: [], Instigator: [], PlayerState: [], SpawnedCharacter: [], vertices: [], switches: [] })
       if (actorName(path) === 'TimedBomb') {
         this.timers.push(list.at(-1)!)
-        this.timers.sort((a, b) => a.t - b.t)
+        this.timers.sort((a, b) => a.t - b.t || (a.packet ?? -1) - (b.packet ?? -1) || a.opening - b.opening)
       }
     }
   }
 
-  timedBomb(id: number, t: number, life?: Life) {
+  timedBomb(id: number, t: number, life?: Life, packet?: number) {
     if (!this.timers.length && !this.lives.has(id)) return true
-    return !!life && lastAt(this.timers, t) === life
+    return !!life && this.timers.findLast(timer => opened(timer, t, packet)) === life
   }
 
   life(id: number, t: number, packet?: number) {
     const entries = this.lives.get(id)
     if (!entries) return
     if (packet !== undefined) return entries.findLast(e =>
-      (e.t < t || e.t === t && (e.packet === undefined || e.packet <= packet)) &&
+      opened(e, t, packet) &&
       (e.end === undefined || t < e.end || t === e.end && e.closePacket !== undefined && packet < e.closePacket))
     const life = lastAt(entries, t)
     return life && (life.end === undefined || t < life.end) ? life : undefined

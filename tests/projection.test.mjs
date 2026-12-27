@@ -1104,6 +1104,29 @@ test('bomb life, packet close and explicit zero or unknown snapshots survive bot
   assert.equal(new Replay(legacy).frame(1130).spike.seconds, 0)
 })
 
+test('timer writes follow packet-eligible openings through a same-tick close and a new plant', async () => {
+  const timeline = [{ time1: 0, group: 'roundStarted', word0: 0 }, { time1: 100, group: 'spikePlanted' },
+    { time1: 1000, group: 'roundStarted', word0: 1 }, { time1: 1100, group: 'spikePlanted' }]
+  const actors = [{ ...actor(40, '/TimedBomb', 100), packet_id: 1 },
+    { ...close(40, 500), packet_id: 60 }, { ...actor(40, '/TimedBomb', 500), packet_id: 61 },
+    { ...close(40, 500), packet_id: 62 }, { ...actor(40, '/TimedBomb', 500), packet_id: 63 },
+    { ...actor(41, '/TimedBomb', 1099), packet_id: 90 }, { ...close(41, 1120), packet_id: 93 }]
+  const rows = [[40, 500, 59, 7], [40, 500, 60, 6], [40, 500, 61, 5], [40, 500, 62, 4],
+    [40, 500, 63, 3], [41, 1100, 91, 45], [40, 1120, 94, 2]]
+  const fields = rows.map(([id, t, packet_id, v]) => field(t, id, 'TimeRemainingToExplode', v, { packet_id }))
+  const grouped = [...actors.map(r => ({ ...r, type: r.event === 'open' ? 'actor_spawned' : 'actor_closed',
+    replication_class_path: r.class_path })), ...rows.map(([id, t, packet_id, v]) =>
+    ({ ...property(t, id, { TimeRemainingToExplode: v }), packet_id }))].sort((a, b) => a.packet_id - b.packet_id)
+  for (const files of [
+    [table('events', timeline), table('actors', actors), table('fields', fields), table('movement', [move(10)])],
+    [ndjson('events', [...timeline.map(r => ({ ...r, type: 'server_timeline_event' })), ...grouped]), ndjson('movement', [valMove(10)])],
+  ]) {
+    const data = await loadFiles([manifest(), ...files]), replay = new Replay(data)
+    assert.deepEqual(data.events.filter(e => e.kind === 'fuse').map(e => e.seconds), [7, 5, 3, 45])
+    assert.deepEqual([1100, 500, 1100].map(t => replay.frame(t).spike?.seconds), [45, 3, 45])
+  }
+})
+
 test('JSONL, Valplay and a v1 round trip agree on zero, interruption and invalidated timer evidence', async () => {
   const { ticks, events } = JSON.parse(readFileSync(new URL('./fixtures/spike-clock.json', import.meta.url), 'utf8'))
   const typed = await loadFiles([manifest(), table('movement', [move(10)]), table('actors', [actor(40, '/TimedBomb', 110)]),

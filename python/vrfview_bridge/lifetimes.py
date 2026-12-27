@@ -8,16 +8,16 @@ from dataclasses import dataclass
 class Lifetime:
     start: int
     row: dict
+    opening: int
     end: int | None = None
     close_packet: int | None = None
 
-    def contains(self, t, packet=None):
+    def opened(self, t, packet=None):
         opened = self.row.get("packet_id")
-        if t < self.start or (
-            t == self.start and packet is not None and opened is not None and packet < opened
-        ):
-            return False
-        return (
+        return self.start < t or (self.start == t and (packet is None or opened is None or opened <= packet))
+
+    def contains(self, t, packet=None):
+        return self.opened(t, packet) and (
             self.end is None
             or t < self.end
             or (
@@ -35,7 +35,7 @@ class ActorClasses(dict):
     def __init__(self, rows):
         super().__init__()
         self.lives = defaultdict(list)
-        for row in rows:
+        for opening_index, row in enumerate(rows):
             actor, t = row["actor_net_guid"], row["time_ms"]
             lives = self.lives[actor]
             opening = row["event"] == "open"
@@ -47,7 +47,7 @@ class ActorClasses(dict):
                 lives[-1].end = t
                 lives[-1].close_packet = row.get("packet_id")
             if opening:
-                lives.append(Lifetime(t, row))
+                lives.append(Lifetime(t, row, opening_index))
         for actor, lives in self.lives.items():
             paths = {life.row.get("class_path") for life in lives}
             if len(paths) == 1 and (name := paths.pop()):

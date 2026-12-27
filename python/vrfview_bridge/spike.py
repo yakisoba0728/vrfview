@@ -57,9 +57,8 @@ class SpikeLog:
                 for life in lives
                 if class_name(life.row.get("class_path")) == "TimedBomb"
             ),
-            key=lambda life: life.start,
+            key=lambda life: (life.start, life.row.get("packet_id") or 0, life.opening),
         )
-        self.starts = [life.start for life in self.timers]
 
     def observe(self, t, actor, component, name, values, events, order=None):
         order = order or FieldOrder()
@@ -99,13 +98,17 @@ class SpikeLog:
             if not actor or (order.group and class_name(order.group) != "TimedBomb"):
                 return
             if self.timers or actor in self.actors.lives:
-                index = bisect_right(self.starts, t) - 1
-                if index < 0 or self.timers[index] is not life:
+                latest = next(
+                    (timer for timer in reversed(self.timers) if timer.opened(t, order.packet)), None
+                )
+                if not life or latest is not life:
                     return
                 plant = bisect_right(self.plants, t) - 1
-                if plant > 0 and life.start < self.plants[plant]:
+                if plant > 0 and (
+                    life.start < self.plants[plant] - 50 or life.start <= self.plants[plant - 1]
+                ):
                     return
-            bomb = actor, life.start if life else None
+            bomb = actor, life.opening if life else None, life.end if life else None
             if "spike_interactions" not in self.views:
                 if name in ("BombDefuseState", "CurrentDefuser", "CurrentDefuseSection"):
                     self.bombs[bomb].append((t, name, value if timestamp(value) else None, order.packet))
@@ -175,9 +178,9 @@ class SpikeLog:
         for t, pair in self.pairs.items():
             if pair and pair.progress:
                 self.bombs[pair.bomb].append((t, "restart", pair.who, pair.start))
-        for (actor, start), writes in self.bombs.items():
+        for (actor, opening, end), writes in self.bombs.items():
             typed = any(name == "BombDefuseState" for _, name, _, _ in writes)
-            key = ("defuse", actor, start)
+            key = ("defuse", actor, opening)
             section = candidate = active = completed = None
             for t, name, value, packet in sorted(writes, key=lambda row: row[0]):
                 if name == "CurrentDefuseSection":
@@ -212,7 +215,6 @@ class SpikeLog:
                     if state == 2 and packet is not None:
                         completed = (packet, active)
                     active = None
-            end = self.actors.end(actor, start) if start is not None else None
             if end is not None:
                 self._close(key, end, "bomb_closed")
 

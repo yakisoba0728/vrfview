@@ -4,7 +4,7 @@ import type { Resolve, Row } from './interchange.js'
 import { finite, timestamp } from './model.js'
 import type { Player, ReplayEvent, Round, Vec } from './model.js'
 import type { FieldOrder } from './interchange-fields.js'
-import { inRound, lastAt, roundIndex } from './time.js'
+import { inRound, roundIndex, upperBound } from './time.js'
 
 type Interaction = { event: ReplayEvent, actor?: number }
 type BombWrite = { t: number, key: string, value?: number, packet?: unknown }
@@ -78,10 +78,10 @@ export class SpikeObservations {
       if (leaf === 'BombEquippable') this.owners.push({ t, actor: timestamp(v) ? v : 0, item: id })
       return
     }
-    if (!id || !this.actors.timedBomb(id, t, life) || group && actorName(group) !== 'TimedBomb') return
-    const plant = lastAt(this.plants, t)
-    if (life && plant && plant !== this.plants[0] && life.t < plant.t) return
-    const key = 'bomb/' + id + '/' + life?.t
+    if (!id || !this.actors.timedBomb(id, t, life, num(packet)) || group && actorName(group) !== 'TimedBomb') return
+    const plant = upperBound(this.plants, t) - 1
+    if (life && plant > 0 && (life.t < this.plants[plant].t - 50 || life.t <= this.plants[plant - 1].t)) return
+    const key = 'bomb/' + id + '/' + life?.opening
     const pair = this.pairs.get(t)
     if (pair) {
       if (pair.start === undefined || !timestamp(packet) || pair.start > packet || pair.key && pair.key !== key ||
