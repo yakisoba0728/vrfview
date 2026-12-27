@@ -92,6 +92,41 @@ class SpikeTests(unittest.TestCase):
         self.actors.observe(7, 430, "Instigator", 12)
         self.assertNotIn("p", self.spike._operator(7, 440))
 
+    def test_handoffs_bound_motion_before_resolving_the_next_carrier(self):
+        self.actors.observe(7, 130, "Instigator", 11)
+        for t, owner in [(150, 7), (170, 8), (170, 12), (500, 8)]:
+            self.spike.observe(t, 4, None, "Owner", {"": owner}, self.events)
+        self.spike.enrich(self.events)
+        self.assertEqual(self.source.diag["unresolvedCarrier"], 1)
+        self.assertEqual(
+            self.events,
+            [
+                {"t": 150, "end": 170, "kind": "carry", "viaProxy": "Wingman", "p": 1, "at": [1, 2, 3]},
+                {"t": 170, "end": 500, "kind": "carry", "p": 2},
+            ],
+        )
+
+    def test_zero_duration_extractor_entry_still_ends_the_previous_interval(self):
+        self.views["spike_carrier"] = [
+            {
+                "from_ms": 120,
+                "to_ms": None,
+                "owner_net_guid": 11,
+                "carrier_pawn_guid": 11,
+                "holder_kind": "player",
+            },
+            {
+                "from_ms": 180,
+                "to_ms": 180,
+                "owner_net_guid": 7,
+                "carrier_pawn_guid": None,
+                "holder_kind": "unknown",
+            },
+        ]
+        self.spike.enrich(self.events)
+        self.assertEqual(self.events, [{"t": 120, "end": 180, "p": 1, "kind": "carry"}])
+        self.assertEqual(self.source.diag["unresolvedCarrier"], 0)
+
     def test_typed_bomb_progress_and_restart(self):
         for name, value in [
             ("CurrentDefuseSection", True),

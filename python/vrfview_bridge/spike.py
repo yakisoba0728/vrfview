@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from itertools import pairwise
 
 from .observations import agent, class_name, coords, item, xyz
 from .source import finite, timestamp
@@ -140,7 +139,7 @@ class SpikeLog:
         if not operator:
             if owner:
                 self.diag["unresolvedCarrier"] += 1
-            return {"t": t}
+            return None
         moving = self.actors.dropped(owner, t, end) if "viaProxy" in operator else {}
         return item(t=t, end=end, kind="carry", **operator, **moving)
 
@@ -170,10 +169,16 @@ class SpikeLog:
             events.append(event)
         for row in self.views.get("spike_carrier", ()):
             self.owners.append((row["from_ms"], row["to_ms"], row["owner_net_guid"], row))
-        carriers = [self._carrier(*owner) for owner in sorted(self.owners, key=lambda v: v[0])]
-        for a, b in pairwise(carriers):
-            a["end"] = min(a.get("end", b["t"]), b["t"])
-        events.extend(e for e in carriers if e.get("kind") and e.get("end") != e["t"])
+        owners = sorted(self.owners, key=lambda v: v[0])
+        for i, (t, end, owner, report) in enumerate(owners):
+            # A handoff can be superseded within the same tick, including a Wingman pickup.
+            if i + 1 < len(owners):
+                following = owners[i + 1][0]
+                end = following if end is None else min(end, following)
+            if end is not None and end <= t:
+                continue
+            if carrier := self._carrier(t, end, owner, report):
+                events.append(carrier)
 
     def annotate(self, event, segment, checked):
         kind, t = event["kind"], event["t"]
