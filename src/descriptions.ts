@@ -127,7 +127,7 @@ export class Descriptions {
       return join(t('revive'), skill?.name, e.caster === e.p ? who : this.name(e.caster) + ' → ' + who)
     }
     const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) : e.p ? who : e.effectAgent && art.agent(e.effectAgent)
-    const action = t(e.kind)
+    const action = t(e.summon ? 'summon' : e.kind)
     const key = e.slot !== undefined && byInventory[e.slot]
     const ability = skill ? skill.name + ' (' + slotKeys[skill.slot] + ')' : key && slotKeys[key]
     return join(skill?.name === action ? '' : action, ability, e.site && t('site', e.site), actor, e.outcome && outcomeName(e.outcome))
@@ -140,7 +140,7 @@ export class Descriptions {
     const kill = e.kind === 'kill' && replay.engagement(e)
     const caster = e.kind === 'blind' && !e.target ? undefined : e.p
     const team = side(this.players.get(caster ?? 0)?.team, r)
-    const effect = utility.has(e.kind) && join(
+    const effect = (utility.has(e.kind) || e.summon) && join(
       team !== 'unknown' && t(team), e.end !== undefined ? t('duration', number((e.end - e.t) / 1000)) : t('missingEnd'),
       e.kind === 'blind' && e.seconds !== undefined && t('initialBlind', number(e.seconds)),
       e.fadeAt !== undefined && t('fading', preciseTime(e.fadeAt - r.start)),

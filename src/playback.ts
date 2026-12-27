@@ -130,9 +130,12 @@ export class Replay {
     const samples = this.tracks.get(id)
     if (this.data.provenance.roster === 'actors' && samples && t > samples[samples.length - STRIDE]) return
     const round = this.data.rounds[roundIndex(this.data.rounds, t)]
-    const bounds = this.vitals.get(id)?.motionBounds(t, round.start, round.end)
-    if (!bounds) return
-    return interpolate(samples, t, bounds[0], bounds[1], fresh)
+    const [start, end] = this.motionBounds(id, t, round)
+    return interpolate(samples, t, start, end, fresh)
+  }
+
+  motionBounds(id: number, t: number, round: Round) {
+    return this.vitals.get(id)?.motionBounds(t, round.start, round.end) ?? [round.start, round.end]
   }
 
   nextKill(t: number) { return this.killList[upperBound(this.killList, t)] as ReplayEvent | undefined }

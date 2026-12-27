@@ -84,6 +84,11 @@ def placement(path):
     return None
 
 
+def summon_slot(path):
+    row = _CLASSES["summons"].get(class_name(path))
+    return row[1] if row and (agent(path) or "").casefold() == row[0].casefold() else None
+
+
 def identity(export, redact):
     roster = export.manifest.get("players") or []
     if not isinstance(roster, list) or not roster:
@@ -316,7 +321,7 @@ def shot(export, t, raw, tags, states):
 
 
 def coverage(bundle, export, views):
-    events = Counter(e["kind"] for e in bundle["events"])
+    events = Counter("summon" if e.get("summon") else e["kind"] for e in bundle["events"])
     snapshots = Counter(
         k for s in bundle["states"] for k, v in s.items() if k not in ("p", "t") and v is not None
     )
@@ -347,6 +352,7 @@ def coverage(bundle, export, views):
         "switch": "events",
         "revive": "fields",
         "ability": "fields",
+        "summon": "movement",
         "ultimate": "fields",
         "patch": "ground_volumes",
         "cells": "cellular_patches",
@@ -355,6 +361,9 @@ def coverage(bundle, export, views):
     if len(bundle["tracks"]) < totals["players"]:
         layers["movement"] = "partial"
     totals["loadouts"] = sum(len(r.get("loadouts", ())) for r in bundle["rounds"])
+    if "lives" in views:
+        totals["respawnPoses"] = sum(bool(row.get("projected")) for row in views["lives"])
+        layers["respawnPoses"] = "present" if totals["respawnPoses"] else "empty"
     layers["loadouts"] = (
         "present"
         if totals["loadouts"] == totals["players"] * totals["rounds"]

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections import defaultdict
 from math import cos, radians, sin
 
 from .actors import Actors
-from .observations import agent, class_name, coords, item, placement
+from .observations import agent, class_name, coords, item, placement, summon_slot
 from .source import finite
 
 FAMILY = {"smoke": "smoke", "trap": "trap", "slow": "ground", "damage_zone": "ground", "wall": "wall"}
@@ -24,6 +25,7 @@ class Effects(Actors):
         self.toggles = defaultdict(list)
         self.fades = defaultdict(list)
         self.parts = []
+        self.pawn_tracks = {}
         seen = set()
         for row in views.get("active_effects", ()):
             if row["actor_kind"] not in ("zone", "patch", "game_object", "pawn"):
@@ -40,6 +42,8 @@ class Effects(Actors):
             for life in lives:
                 path = life.row.get("class_path")
                 leaf = class_name(path)
+                if summon_slot(path) or leaf == "Pawn_Killjoy_Q_StealthAlarmbot":
+                    self.pawn_tracks[guid] = []
                 if (
                     leaf == SECTION
                     or leaf.removesuffix("_SecondWire") in TRIPWIRES
@@ -58,6 +62,31 @@ class Effects(Actors):
                     info = {"kind": "smoke"}
                 if info:
                     self._zone(guid, life.row, info, life.start, life.end)
+
+    def attach_movement(self):
+        for guid, frames in self.pawn_tracks.items():
+            data = self.motion[guid]
+            data.update({int(t): [x, y, z] for t, x, y, z in frames})
+            if not data:
+                continue
+            times = self.times[guid] = sorted(data)
+            for life in self.lives[guid]:
+                path = life.row.get("class_path")
+                slot = summon_slot(path)
+                if not slot:
+                    for event, _ in self.placed.get(guid, ()):
+                        if life.contains(event["t"]):
+                            event.update(self.moving(guid, event["t"], event.get("end"), event.get("at")))
+                    continue
+                first = bisect_left(times, life.start)
+                if first == len(times) or not life.contains(times[first]):
+                    continue
+                # A missing close does not extend a summon past its final observation.
+                end = life.end if life.end is not None else times[-1] + 1
+                self._zone(
+                    guid, life.row, {"kind": "ability", "slot": slot, "summon": True}, times[first], end
+                )
+        self.pawn_tracks.clear()
 
     def _zone(self, guid, row, info, start, end):
         if end is not None and end < start:

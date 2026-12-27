@@ -14,8 +14,8 @@ import { color, cone, disc, heading, project, ring, TAU, text } from './paint.js
 import type { Ctx } from './paint.js'
 import { side, STRIDE } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
-import { heatmap, Replay, sampleAfter } from './playback.js'
-import type { Frame, Heat, PlayerFrame } from './playback.js'
+import { angleDelta, continuous, heatmap, Replay, sampleAfter } from './playback.js'
+import type { Frame, Heat, PlayerFrame, Pose } from './playback.js'
 import { Terrain, polyline } from './terrain.js'
 
 export type Layer = keyof typeof displayOptions | 'heat'
@@ -23,7 +23,7 @@ const optional = new Set<Layer>(['grid', 'guns', 'heat', 'health', 'height', 'la
 export const defaultLayers = () => Object.fromEntries([...Object.keys(displayOptions), 'heat'].map(k =>
   [k, !optional.has(k as Layer)])) as Record<Layer, boolean>
 
-export type Target = { p: number, q: Point, radius: number, death?: ReplayEvent }
+export type Target = { p: number, q: Point, radius: number, death?: ReplayEvent, pose?: Pose }
 
 export function nearby(targets: Target[], point: Point, selected?: number, touch = false) {
   return targets.filter(t => distance(t.q, point) <= Math.max(t.radius, touch ? 22 : 16)).sort((a, b) =>
@@ -98,8 +98,10 @@ export class Board {
   title(target: Target) {
     if (target.death) return join(this.info.detail(target.death), t('inspectDeath'))
     const agent = this.info.players.get(target.p)?.agent
+    const pose = target.pose
     return join(agent && this.art.agent(agent), this.follow === target.p ? t('unfollow') :
-      t('followHint', this.info.name(target.p)))
+      t('followHint', this.info.name(target.p)), pose && t('aim', (Math.round(pose.yaw) % 360 + 360) % 360,
+      Math.round(angleDelta(0, pose.pitch))))
   }
   tooltip(screen: Point) {
     const hits = this.pick(screen)
@@ -202,7 +204,7 @@ export class Board {
       for (const p of ordered) {
         const q = position(p)
         const radius = this.player(p, frame, q, p.pose ? heading(matrix, p.pose.yaw) : 0)
-        this.hitTargets.push({ p: p.id, q, radius: radius + 5, death: p.death })
+        this.hitTargets.push({ p: p.id, q, radius: radius + 5, death: p.death, pose: p.pose })
       }
     }
     if (official && layers.callouts) callouts(this, matrix)
@@ -213,14 +215,14 @@ export class Board {
     const samples = this.replay.tracks.get(p.id)
     if (!samples) return
     const end = Math.min(p.deadAt ?? t, t)
-    const start = Math.max(t - this.trail * 1000, round.start)
+    const start = Math.max(t - this.trail * 1000, this.replay.motionBounds(p.id, end, round)[0])
     if (start >= end) return
     const { ctx } = this
     ctx.beginPath()
     let last: Point | undefined
     for (let i = sampleAfter(samples, start - 1); i < samples.length && samples[i] <= end; i += STRIDE) {
       const q = apply(matrix, samples[i + 1], samples[i + 2])
-      if (!last || distance(q, last) > this.camera.scale * 1600 || samples[i] - samples[i - STRIDE] > 1250) ctx.moveTo(...q)
+      if (!last || !continuous(samples, i - STRIDE, i)) ctx.moveTo(...q)
       else ctx.lineTo(...q)
       last = q
     }

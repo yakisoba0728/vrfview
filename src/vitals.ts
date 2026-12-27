@@ -7,7 +7,7 @@ type Reset = Moment & { respawn: boolean }
 class VitalHistory {
   private changes: State[] = []
 
-  constructor(rows: State[], resets: Reset[], private revivals: Moment[]) {
+  constructor(rows: State[], resets: Reset[], private cuts: Moment[]) {
     let cursor = 0, index = 0
     while (cursor < rows.length || index < resets.length) {
       const row = rows[cursor]
@@ -35,13 +35,13 @@ class VitalHistory {
   at(t: number) { return lastAt(this.changes, t) }
 
   motionBounds(t: number, start: number, end: number) {
-    const index = upperBound(this.revivals, t)
-    const previous = this.revivals[index - 1], next = this.revivals[index]
+    const index = upperBound(this.cuts, t)
+    const previous = this.cuts[index - 1], next = this.cuts[index]
     return [Math.max(start, previous?.t ?? start), Math.min(end, next?.t ?? end)]
   }
 }
 
-export function indexVitals({ players, rounds, states, events }: Bundle) {
+export function indexVitals({ players, rounds, states, events, tracks }: Bundle) {
   const rows = new Map(players.map(p => [p.id, [] as State[]]))
   const revivals = new Map(players.map(p => [p.id, [] as Moment[]]))
   const deaths = new Map(players.map(p => [p.id, new Set<number>()]))
@@ -61,6 +61,9 @@ export function indexVitals({ players, rounds, states, events }: Bundle) {
     const resets: Reset[] = rounds.slice(1).map((r, i) => ({ t: r.start, respawn: deaths.get(id)!.has(i) }))
     resets.push(...returns.map(({ t }) => ({ t, respawn: true })))
     resets.sort((a, b) => a.t - b.t)
-    return [id, new VitalHistory(rows.get(id)!, resets, returns)]
+    const cuts = tracks.find(track => track.p === id)?.cuts?.map(t => ({ t })) ?? []
+    cuts.push(...returns)
+    cuts.sort((a, b) => a.t - b.t)
+    return [id, new VitalHistory(rows.get(id)!, resets, cuts)]
   }))
 }

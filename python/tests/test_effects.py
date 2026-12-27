@@ -35,6 +35,35 @@ def scene(*actors, views=None):
 
 
 class EffectsTests(unittest.TestCase):
+    def test_pawn_motion_is_distinct_from_the_caster_and_limited_to_the_actor_life(self):
+        effects = scene(
+            actor(5, "Pawn_Aggrobot_SeekerNade", "AggroBot"),
+            actor(6, "Pawn_Aggrobot_SeekerNade", "Hunter"),
+            actor(7, "Pawn_Killjoy_Q_StealthAlarmbot", "Killjoy"),
+        )
+        self.assertEqual(set(effects.pawn_tracks), {5, 7})
+        effects.observe(5, 100, "Instigator", 11)
+        effects.pawn_tracks[5] = [[90, 1, 1, 0], [140, 3, 5, 0], [500, 6, 9, 0], [600, 7, 2, 0]]
+        effects.pawn_tracks[7] = [[150, 18, 14, 30]]
+        effects.attach_movement()
+        effects.attribute({11: 1}, [{"agent": "AggroBot"}])
+        active = {e["kind"]: e for e in effects.zones}
+        self.assertEqual(
+            active["ability"],
+            {
+                "t": 140,
+                "kind": "ability",
+                "end": 600,
+                "at": [3, 5, 0],
+                "p": 1,
+                "motion": [500, 6, 9, 0],
+                "summon": True,
+                "slot": 4,
+            },
+        )
+        self.assertEqual(active["trap"]["motion"], [150, 18, 14, 30])
+        self.assertEqual(len(effects.zones), 2)
+
     def test_exact_placed_classes_override_broad_extractor_families(self):
         bad = [
             ("GameObject_Sarge_4_SmokeManager_Production", "Sarge"),

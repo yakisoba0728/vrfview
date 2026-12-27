@@ -318,13 +318,16 @@ def _project(name, row):
     if name == "lives":
         if row["status"] != "decoded":
             raise ValueError("Unverified life observation")
-        return {
+        event = {
             "time_ms": row["time_ms"],
             "function": row["function"],
             "body": row["target"]["character_net_guid"],
             "state": row["target"]["player_state_net_guid"],
             "caster": (row.get("caster") or {}).get("player_state_net_guid"),
         }
+        if row["function"] == "MulticastResetForRespawn" and (row.get("movement") or {}).get("following"):
+            event.update(at=row.get("translation"), yaw=row.get("yaw_degrees"))
+        return event
     keys = {
         "firing": ("firing", "position"),
         "blinds": ("status", "end", "invalidated_at"),

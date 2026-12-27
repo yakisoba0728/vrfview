@@ -125,6 +125,31 @@ class Projection:
             else:
                 self.diag["conflictingTeam"] += 1
 
+    def tracks(self, hz):
+        boundaries = {
+            row["time1"] for row in self.source.timeline if row["group"] in ("roundStarted", "characterDeath")
+        }
+        boundaries.update(t for times in self.rounds.phases.values() for t in times)
+        boundaries.update(e["t"] for e in self.events if e["kind"] == "revive")
+        resets = defaultdict(list)
+        for row in self.views.get("lives", ()):
+            t = row["time_ms"]
+            boundaries.add(t)
+            p = self.pawns.get(row["body"])
+            at = xyz(row.get("at"), self.diag)
+            if not at or not p or p != self.states.get(row["state"]) or not finite(row.get("yaw")):
+                continue
+            if abs(at[0] + 50000) <= 2000 and abs(at[2] + 49900) <= 2000:
+                continue
+            # vrfkit accepts yaw-only reset transforms and identifies the following movement.
+            resets[p].append([t, *at, row["yaw"], 0, row["body"]])
+            row["projected"] = True
+        tracks = self.source.tracks(
+            self.pawns, hz, boundaries=sorted(boundaries), summons=self.effects.pawn_tracks, resets=resets
+        )
+        self.effects.attach_movement()
+        return tracks
+
     def damage_source(self, values):
         source = values.get("EquippableUsed")
         if source:
@@ -306,7 +331,7 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     views = collect(source.root, Path(tools).resolve() if tools else None, provenance)
     projection = Projection(source, views, redact)
     projection.read()
-    tracks = source.tracks(projection.pawns, hz)
+    tracks = projection.tracks(hz)
     projection.enrich()
     rounds = projection.rounds.segments(tracks, projection.last_t, projection.events)
     projection.rounds.timeline(rounds, projection.events, projection.spike)

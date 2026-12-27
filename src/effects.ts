@@ -41,6 +41,12 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   const { ctx, layers, camera } = board
   const position = positionAt(e, frame.t)
   const q = position && project(m, position)
+  if (e.summon) {
+    if (!q || !layers.summon) return
+    if (layers.spike && frame.spike?.carrierProxy && frame.spike.carrier === e.p && e.slot === 4) return
+    if (!skillIcon(board, e, frame, q, 16, '#cbdcff')) disc(ctx, q, 4, '#cbdcff', '#161e2c')
+    return
+  }
   if (e.kind === 'ultimate' || e.kind === 'blind' || e.kind === 'ability') {
     if (e.kind === 'blind' && (!layers.players || !layers.blind)) return
     const player = frame.players.find(p => p.id === (e.kind === 'blind' ? e.target ?? e.p : e.p))
@@ -117,7 +123,9 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
       ctx.setLineDash([])
     }
     if (!lines.length && q && !segments) disc(ctx, q, 5, '#80f0d9', '#fff')
-    const center = segments ? lines[0]?.[0] : points?.[Math.floor(points.length / 2)] ?? q
+    const middle = lines[Math.floor(lines.length / 2)]
+    const center: Point | undefined = segments ? middle && [(middle[0][0] + middle[1][0]) / 2,
+      (middle[0][1] + middle[1][1]) / 2] : points?.[Math.floor(points.length / 2)] ?? q
     if (center) skillIcon(board, e, frame, center, 16, '#72edd2')
   } else if (e.kind === 'patch' && e.points && layers.cells) {
     ctx.beginPath(); polyline(ctx, e.points.map(v => apply(m, ...v)), true)

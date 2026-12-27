@@ -270,6 +270,18 @@ test('death markers fall back to recorded event coordinates, and only for that l
   assert.equal(at(match, 10000, 6).deathPosition, undefined)
 })
 
+test('a pawn change cuts interpolation and the visible trail even without a recorded death', () => {
+  const samples = [300, 10, 20, 30, 80, 5, 360, 120, 20, 0, 20, 5, 420, 240, 20, 0, 15, 10]
+  const track = { p: 1, samples, cuts: [360] }
+  const match = replay([], { tracks: [track] })
+  assert.equal(match.pose(1, 359).x, 10)
+  assert.deepEqual(match.motionBounds(1, 360, rounds[0]), [360, rounds[0].end])
+  assert.equal(match.pose(1, 390).x, 180)
+  for (const cuts of [[310], [360, 360], [420, 360], [300], [1020]]) {
+    assert.throws(() => replay([], { tracks: [{ ...track, cuts }] }))
+  }
+})
+
 test('defuse arcs follow only the recorded attempt and ignore interrupted or open-ended attempts', () => {
   const match = replay([{ t: 800, kind: 'plant', seconds: 45, p: 1 },
     { t: 1000, kind: 'defusing', p: 7, end: 1800 }, { t: 1300, kind: 'progress', seconds: 0.3 },

@@ -234,9 +234,14 @@ class Export:
                 continue
             yield row, value
 
-    def tracks(self, pawns: dict[int, int], hz: int) -> list[dict]:
-        """Keep observed samples, including the endpoints of each body and exact f32 values."""
+    def tracks(
+        self, pawns: dict[int, int], hz: int, *, boundaries=(), summons=None, resets=None
+    ) -> list[dict]:
+        """Keep observed samples, including both sides of resets and body changes."""
         pieces = defaultdict(list)
+        # Negative keys keep non-player tracks out of the roster and its bounds.
+        owners_by_body = {guid: -guid for guid in (summons or {}) if guid > 0}
+        owners_by_body.update(pawns)
         with pq.ParquetFile(self.root / "movement.parquet", pre_buffer=False) as source:
             if not set(MOVEMENT) <= set(source.schema_arrow.names):
                 raise ValueError("Export movement schema needs time, character, position and rotation")
@@ -258,31 +263,54 @@ class Export:
                 # Group by *player* so same-time corrections on different bodies
                 # keep Parquet order even across Arrow batch boundaries.
                 bodies, inverse = np.unique(guid[valid], return_inverse=True)
-                owners = np.array([pawns.get(int(body), 0) for body in bodies], dtype=np.int64)[inverse]
+                owners = np.array([owners_by_body.get(int(body), 0) for body in bodies], dtype=np.int64)[
+                    inverse
+                ]
                 self.diag["unknownPawn"] += int((owners == 0).sum())
-                data = np.column_stack([c[valid] for c in cols[:-1]])
+                data = np.column_stack([c[valid] for c in cols])
                 for player in np.unique(owners):
                     if player:
                         pieces[int(player)].append(data[owners == player])
         tracks = []
         for player, segments in sorted(pieces.items()):
+            poses = (resets or {}).get(player)
+            if poses:
+                segments.insert(0, np.asarray(poses, dtype=np.float64))
             frames = np.concatenate(segments)
             if (np.diff(frames[:, 0]) < 0).any():
                 frames = frames[np.argsort(frames[:, 0], kind="stable")]
             unique = np.r_[np.diff(frames[:, 0]) != 0, True]
             self.diag["duplicateTimes"] += int((~unique).sum())
             frames = frames[unique]
+            changes = frames[1:, 6] != frames[:-1, 6]
+            if poses:
+                changes |= np.isin(frames[1:, 0], [r[0] for r in poses])
+            cuts = frames[1:, 0][changes].astype("int64").tolist()
             if hz:
-                bins = frames[:, 0] * hz // 1000
-                keep = np.r_[True, np.diff(bins) != 0]
-                # Preserve both sides of gaps regardless of sample density.
-                gaps = np.flatnonzero(np.diff(frames[:, 0]) > 1000)
-                keep[gaps] = True
-                keep[-1] = True
-                frames = frames[keep]
-            samples = frames.ravel().tolist()
+                frames = sample_frames(frames, hz, boundaries, changes)
+            if player < 0:
+                summons[-player] = frames[:, :4].tolist()
+                continue
+            samples = frames[:, :6].ravel().tolist()
             samples[::6] = frames[:, 0].astype("int64").tolist()
             tracks.append({"p": player, "samples": samples})
+            if cuts:
+                tracks[-1]["cuts"] = cuts
         if not tracks:
             raise ValueError("Export has no finite movement for known player bodies")
         return tracks
+
+
+def sample_frames(frames, hz, boundaries, changes):
+    """Keep both sides of observed discontinuities, including within one Hz bin."""
+    clock = frames[:, 0]
+    keep = np.r_[True, np.diff(clock * hz // 1000) != 0]
+    keep[-1] = True
+    gaps = np.diff(clock) > 1000
+    jumps = np.maximum.reduce([np.abs(np.diff(frames[:, i])) for i in (1, 2, 3)]) >= 500
+    edges = np.flatnonzero(changes | gaps | jumps)
+    keep[edges] = keep[edges + 1] = True
+    indices = np.searchsorted(clock, boundaries)
+    indices = indices[(indices > 0) & (indices < len(clock))]
+    keep[indices - 1] = keep[indices] = True
+    return frames[keep]

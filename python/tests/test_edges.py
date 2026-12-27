@@ -138,6 +138,42 @@ class ProjectionTests(unittest.TestCase):
         doc = pack(self.root, hz=0)
         self.assertEqual(doc["tracks"][0]["samples"], [50, 99, 18, 1.25, 359, 1.625])
 
+    def test_sampling_keeps_transitions_and_splits_summons_from_player_tracks(self):
+        base = self.read("movement")[0]
+        self.table(
+            "movement",
+            [
+                dict(base, character_net_guid=body, time_ms=t, pos_x=float(x))
+                for body, t, x in [
+                    (10, 10, 5),
+                    (10, 12, 8),
+                    (10, 13, 9),
+                    (10, 14, 2200),
+                    (10, 15, 2201),
+                    (10, 16, 2202),
+                    (10, 17, 2203),
+                    (20, 18, 2204),
+                    (20, 19, 2205),
+                    (40, 17, 500),
+                    (50, 17, 300),
+                ]
+            ],
+        )
+        source = Export(self.root)
+        summons = {40: []}
+        (track,) = source.tracks({10: 1, 20: 1}, 12, boundaries=[16], summons=summons)
+        self.assertEqual(track["samples"][::6], [10, 13, 14, 15, 16, 17, 18, 19])
+        self.assertEqual(track["cuts"], [18])
+        self.assertEqual(summons[40], [[17, 500, 18, 1.25]])
+        self.assertEqual(source.diag["unknownPawn"], 1)
+
+    def test_verified_respawn_pose_breaks_interpolation_before_matching_movement(self):
+        resets = {1: [[18, 111, 12, 13, 90, 0, 10]]}
+        track = Export(self.root).tracks({10: 1}, 12, resets=resets)[0]
+        self.assertEqual(track["cuts"], [18])
+        i = track["samples"][::6].index(18) * 6
+        self.assertEqual(track["samples"][i : i + 6], [18, 111, 12, 13, 90, 0])
+
     def test_old_roster_uses_all_nonconflicting_spawn_claims(self):
         fields = self.read("fields")
         claims = [

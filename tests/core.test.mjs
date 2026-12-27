@@ -58,6 +58,7 @@ test('binary search, yaw wrap, downward pitch, teleports and sparse intervals', 
   assert.deepEqual(interpolate(a, 51), { x: 50, y: 100, z: 50, yaw: 0, pitch: 0 })
   assert.equal(interpolate(a, 1200).x, 100)
   assert.equal(interpolate(a, 3000).x, 3000)
+  assert.equal(interpolate([1, 0, 0, 20, 0, 0, 81, 0, 0, 1900, 0, 0], 40).z, 20)
 })
 
 test('schema rejects duplicate identities, clocks, malformed geometry and non-finite tracks', () => {

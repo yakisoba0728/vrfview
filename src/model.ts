@@ -81,6 +81,7 @@ export type ReplayEvent = {
   seconds?: number
   section?: 1 | 2
   viaProxy?: 'Wingman'
+  summon?: true
   ammo?: number
   burst?: number
   slot?: number
@@ -93,7 +94,7 @@ export type ReplayEvent = {
   estimate?: boolean
 }
 export const STRIDE = 6
-export type Track = { p: number, samples: number[] }
+export type Track = { p: number, samples: number[], cuts?: number[] }
 export type Status = 'present' | 'partial' | 'empty' | 'unavailable'
 export type Provenance = {
   source: string
@@ -207,6 +208,17 @@ export function validate(value: unknown): Bundle {
     check(record(track) && finite(track.p) && id(track.p) && !tracked.has(track.p), 'track player')
     const a = track.samples
     check(Array.isArray(a) && a.length > 0 && a.length % STRIDE === 0, 'track stride')
+    const cuts = track.cuts
+    if (cuts !== undefined) {
+      check(Array.isArray(cuts), 'track cuts')
+      let offset = STRIDE
+      for (const cut of cuts) {
+        check(timestamp(cut), 'track cut timestamp')
+        while (offset < a.length && a[offset] < cut) offset += STRIDE
+        check(a[offset] === cut, 'track cut order')
+        offset += STRIDE
+      }
+    }
     for (let i = 0; i < a.length; i += STRIDE) {
       check(timestamp(a[i]) && (!i || a[i] > a[i - STRIDE]), 'movement time order')
       for (let j = 1; j < STRIDE; j++) check(spatial(a[i + j]), 'movement outside numeric range')
@@ -245,6 +257,8 @@ export function validate(value: unknown): Bundle {
           e.kind === 'defusing' && e.section === 1, 'defuse section')
         check(e.viaProxy === undefined || e.viaProxy === 'Wingman' &&
           ['carry', 'planting', 'plant', 'defusing', 'defuse'].includes(e.kind), 'spike proxy')
+        check(e.summon === undefined || e.summon === true && e.kind === 'ability' &&
+          finite(e.slot) && [3, 4, 5, 9].includes(e.slot) && e.end !== undefined && e.at !== undefined, 'summon')
         check(e.outcome === undefined || (typeof e.outcome === 'string' &&
           ['planted', 'cancelled', 'superseded', 'open_at_end', 'completed', 'bomb_closed'].includes(e.outcome)),
           'interaction result')
