@@ -157,6 +157,31 @@ class ProjectionTests(ExportCase):
         revive = next(e for e in doc["events"] if e["kind"] == "revive")
         self.assertEqual(revive, {"kind": "revive", "t": 1000, "p": 2, "caster": 1})
 
+    def test_reported_life_transitions_keep_adjacent_movement_before_sampling(self):
+        point = self.read("movement")[1]
+        times = [930, 941, 951, 956, 960, 965, 970, 990, 995, 999, 1000, 1005, 1010]
+        self.table("movement", [dict(point, time_ms=t, pos_x=float(t)) for t in times])
+        call = {"status": "decoded", "target": {"player_state_net_guid": 8, "character_net_guid": 12}}
+        extractor(
+            self.root,
+            "lives",
+            {
+                "calls.ndjson": [
+                    dict(
+                        call,
+                        time_ms=955,
+                        function="MulticastReceivePlayerTemporaryDeathEvent_Point",
+                        recovers_instantly=True,
+                    ),
+                    dict(call, time_ms=1000, function="MulticastReceivePlayerResurrectEvent"),
+                ]
+            },
+        )
+        doc = pack(self.root, tools=self.root, hz=12)
+        self.assertEqual(doc["tracks"][0]["samples"][::6], [930, 951, 956, 999, 1000, 1010])
+        self.assertEqual([e["t"] for e in doc["events"] if e["kind"] == "revive"], [1000])
+        self.assertEqual([s["t"] for s in doc["states"] if s.get("temporary") == "instant"], [955])
+
     def test_duration_and_timestamps_are_valid_json_with_optional_bad_inputs(self):
         self.manifest["duration_ms"] = math.inf
         self.save_manifest()

@@ -144,6 +144,14 @@ class Projection:
                     snapshot_fields(self.source, body, actor, t, values, ordinal, self.balances)
                 )
 
+        for row in self.views.get("lives", ()):
+            p = self.states.get(row["state"])
+            if not p or p != self.pawns.get(row["body"]):
+                continue
+            if "instant" in row:
+                self.temporary(row["time_ms"], p, row["instant"])
+            if row["function"] == "MulticastReceivePlayerResurrectEvent":
+                self.revive(row["time_ms"], p, row["caster"])
         for t, p in sorted(recovered & timer_ends):
             if self.players[p - 1]["agent"] == "Grenadier":
                 self.changes.append({"t": t, "p": p, "temporary": None})
@@ -242,14 +250,6 @@ class Projection:
             self.rounds.casts.append(
                 Cast(p, row["round"], row["slot"], row["clock"], row["phase"], at, row["time_ms"])
             )
-        for row in self.views.get("lives", ()):
-            p = self.states.get(row["state"])
-            if not p or p != self.pawns.get(row["body"]):
-                continue
-            if "instant" in row:
-                self.temporary(row["time_ms"], p, row["instant"])
-            if row["function"] == "MulticastReceivePlayerResurrectEvent":
-                self.revive(row["time_ms"], p, row["caster"])
         self.spike.enrich(self.events)
         for row in self.views.get("damage_events", ()):
             self.damage(
