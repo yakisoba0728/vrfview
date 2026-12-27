@@ -44,7 +44,7 @@ export class Projection {
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
     legacyDeathLayout: 0, ambiguousShotOrigin: 0, ambiguousRounds: 0, ambiguousCastClock: 0,
-    sparseCastArrays: 0, invalidCastArrays: 0, rejectedWallPoint: 0,
+    sparseCastArrays: 0, invalidCastArrays: 0, rejectedWallPoint: 0, unorderedResetSamples: 0,
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
     ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,

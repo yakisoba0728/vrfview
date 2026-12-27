@@ -69,7 +69,14 @@ export class MotionReader {
       if (owner && resets) {
         while (resets.length && resets[0].t <= t) {
           const next = resets[0]
-          if (t === next.t && packet !== undefined && next.packet !== undefined && packet < next.packet) return 0
+          if (t === next.t) {
+            // Valplay removes packet order, so the tied move may still belong to the previous life.
+            if (packet === undefined || next.packet === undefined) {
+              this.diag.unorderedResetSamples++
+              return 0
+            }
+            if (packet < next.packet) return 0
+          }
           pose = resets.shift()
         }
         if (!resets.length) this.resets.delete(owner)

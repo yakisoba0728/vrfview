@@ -142,6 +142,7 @@ export const messages = {
   unplacedTarget: ['Unverified targeting records', '확인되지 않은 조준 기록'],
   rejectedWallPoint: ['Unverified wall points', '확인되지 않은 벽 좌표'],
   unverifiedFragment: ['Unverified ground fragments', '확인되지 않은 지면 조각'],
+  unorderedResetSamples: ['Movement omitted at resets with unknown packet order', '패킷 순서를 몰라 리스폰 시점에 제외한 이동 기록'],
   offMapCursor: ['Excluded cursor positions', '제외한 커서 위치'],
   objective: ['Spike', '스파이크'], noSpike: ['No Spike activity yet', '아직 스파이크 기록이 없습니다'],
   spikeUnknown: ['Spike data unavailable', '스파이크 정보 없음'], untilExplosion: ['Detonation in {0}s', '폭발까지 {0}초'],

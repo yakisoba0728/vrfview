@@ -186,6 +186,8 @@ class DirectTests(unittest.TestCase):
         for later, expected in [
             ([], None),
             ([move(100, 45)], 45),
+            ([move(100, 45, packet=None)], None),
+            ([move(100, 45, packet=None), move(125, 320)], 315),
             ([move(580)], 315),
             ([move(581)], None),
             ([move(150, body=20), move(200)], None),

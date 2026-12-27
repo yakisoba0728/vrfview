@@ -549,7 +549,9 @@ test('reset gaps stop old motion, require same-life corroboration, and count onl
   const name = 'MulticastResetForRespawn', path = '/Characters/Phoenix/Phoenix_PC'
   const players = [{ actor_net_guid: 1, character_net_guid: 10, character_net_guids: [11] }]
   for (const [later, x, reopen] of [
-    [[], undefined], [[move(10, 100, 45)], 45], [[move(10, 580, 60)], 315], [[move(10, 581, 60)], undefined],
+    [[], undefined], [[{ ...move(10, 100, 45), packet_id: 101 }], 45],
+    [[move(10, 100, 45)], undefined], [[move(10, 100, 45), move(10, 125, 320)], 315],
+    [[move(10, 580, 60)], 315], [[move(10, 581, 60)], undefined],
     [[move(11, 150, 50), move(10, 200, 55)], undefined], [[move(10, 150, 60)], undefined, true],
     [[{ ...move(10, 100, 35), packet_id: 99 }, move(10, 150, 60)], 315],
     [[{ ...move(10, 130, -50000), pos_z: -49900 }, move(10, 150, 60)], undefined],

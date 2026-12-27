@@ -355,7 +355,7 @@ class Export:
                 frames = frames[np.argsort(frames[:, 0], kind="stable")]
             poses = (resets or {}).get(player)
             if poses:
-                frames = insert_resets(frames, poses, self.classes)
+                frames = insert_resets(frames, poses, self.classes, self.diag)
             frames = frames[np.isfinite(frames[:, 1])]
             if not len(frames):
                 continue
@@ -384,14 +384,18 @@ class Export:
         return tracks
 
 
-def insert_resets(frames, poses, classes):
+def insert_resets(frames, poses, classes, diag):
     """Require the first following observation in the same life, as in vrfkit's life report."""
     clock, extra = frames[:, 0], []
     poses.sort(key=lambda r: (r["time_ms"], r.get("packet") or 0))
     for index, row in enumerate(poses):
         t, body, packet = row["time_ms"], row["body"], row.get("packet")
         i = np.searchsorted(clock, t)
-        while i < len(clock) and clock[i] == t and packet is not None and 0 <= frames[i, 7] < packet:
+        while i < len(clock) and clock[i] == t:
+            if packet is None or not frames[i, 7] >= 0:
+                diag["unorderedResetSamples"] += 1
+            elif frames[i, 7] >= packet:
+                break
             frames[i, 1] = np.nan
             i += 1
         if i == len(clock) or not t < clock[i] <= t + 480 or not row.get("at"):
