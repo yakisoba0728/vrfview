@@ -88,10 +88,21 @@ function kill(board: Board, event: ReplayEvent, frame: Frame, matrix: Matrix) {
   const caption = selected && meters !== undefined ? meters.toFixed(1) + ' m' : ''
   if (!icon && !caption) return
   const width = icon ? skill ? 17 : 35 : 0, labelWidth = width + (caption ? 50 : 0) + 10
-  const at: Point = selected && start ? [(start[0] + hit[0]) / 2, (start[1] + hit[1]) / 2 - 19] : [hit[0], hit[1] - 36]
-  const q = labels.reserve(at, labelWidth, 25) ? at : labels.site(at, labelWidth, 25)
+  const anchor: Point = selected && start ? [(start[0] + hit[0]) / 2, (start[1] + hit[1]) / 2] : hit
+  const at: Point = [anchor[0], anchor[1] - (selected && start ? 19 : 36)]
+  const q = labels.reserve(at, labelWidth, 25) ? at : labels.site(at, labelWidth, 25, selected ? 144 : 72)
   if (!q) return
   const [x, y] = q, left = x - labelWidth / 2
+  if (selected && distance(anchor, q) > 45) {
+    ctx.beginPath()
+    ctx.moveTo(...anchor)
+    ctx.lineTo(x, y)
+    ctx.strokeStyle = '#d4e4faad'
+    ctx.lineWidth = 1
+    ctx.setLineDash([2, 3])
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
   ctx.beginPath()
   ctx.roundRect(left, y - 12.5, labelWidth, 25, 8)
   ctx.fillStyle = '#0c1723f2'

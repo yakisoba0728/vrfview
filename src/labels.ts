@@ -11,11 +11,9 @@ export class Labels {
     this.used.push({ x, y, w, h })
   }
 
-  /** Sites often have a player or the Spike on top of them. Keep a nearby
-   * alternative label connected to the exact projected point by a leader. */
-  site([x, y]: Point, w: number, h: number): Point | undefined {
+  site([x, y]: Point, w: number, h: number, reach = 72): Point | undefined {
     const direction = x < this.width / 2 ? -1 : 1
-    for (const r of [24, 36, 48, 60, 72]) {
+    for (let r = 24; r <= reach; r += 12) {
       for (const [dx, dy] of [[0, -1], [direction, 0], [0, 1], [-direction, 0],
         [direction, -0.75], [direction, 0.75], [-direction, -0.75], [-direction, 0.75]]) {
         const q: Point = [x + r * dx, y + r * dy]

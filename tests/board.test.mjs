@@ -114,6 +114,19 @@ test('ability kills use the resolved skill on the map, with distance only while 
   draw(true, false)
 })
 
+test('a selected skill kill finds room beyond a cluster of overlapping agents', () => {
+  const b = scene(), event = { kind: 'kill', t: 800, p: 1, target: 2, weapon: 'Shock Bolt' }
+  const picture = {}
+  b.spotlight = event
+  b.labels.block(250, 231, 150, 150)
+  b.info = { players: new Map([[1, { team: 'Red' }]]), skill: () => ({ image: picture }), detail: () => 'Details' }
+  b.replay = { engagement: () => ({ from: [220, 250, 0], to: [280, 250, 0], meters: 0.6 }) }
+  combat(b, event, { t: 800, round: { attack: 'Red' }, players: [{ id: 2, death: event }] }, m)
+  assert.ok(b.paint.some(([key, image]) => key === 'drawImage' && image === picture))
+  assert.ok(b.paint.some(([key, x, y]) => key === 'moveTo' && x === 250 && y === 250))
+  assert.equal(b.hotspots[0].title, 'Details')
+})
+
 test('touch expands small player hit targets without moving the portrait', () => {
   const target = { p: 1, q: [200, 80], radius: 16 }
   assert.deepEqual(nearby([target], [220, 80]), [])
