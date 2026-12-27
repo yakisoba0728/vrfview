@@ -95,6 +95,23 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(doc["provenance"]["counts"]["respawnPoses"], 1)
         self.assertIn({"t": 22, "p": 1, "temporary": "instant"}, doc["states"])
 
+    def test_downed_recovery_requires_the_same_pawn_and_timer(self):
+        path = self.root / "actors.parquet"
+        actors = pq.read_table(path).to_pylist()
+        actors[0]["class_path"] = "/Game/Characters/Grenadier/Grenadier_PC"
+        pq.write_table(pa.Table.from_pylist(actors), path)
+        self.rpc(100, 88, "MulticastReceivePlayerTemporaryDeathEvent", DownedPlayer=2)
+        self.field(120, 2, "MulticastEndDownedTimer", 0)
+        self.rpc(120, 12, "MulticastRecoverWhileDowned", RecoveredByPlayer=8)
+        self.field(130, 2, "MulticastEndDownedTimer", 0)
+        self.rpc(140, 10, "MulticastRecoverWhileDowned", RecoveredByPlayer=8)
+        self.field(150, 2, "MulticastEndDownedTimer", 0)
+        self.rpc(150, 10, "MulticastRecoverWhileDowned", RecoveredByPlayer=8)
+        changes = [row for row in self.project()["states"] if "temporary" in row]
+        self.assertEqual(
+            changes, [{"t": 100, "p": 1, "temporary": "down"}, {"t": 150, "p": 1, "temporary": None}]
+        )
+
     def test_registry_binds_ammunition_and_same_tick_shield_life(self):
         path = self.root / "net_guids.parquet"
         registry = pq.read_table(path).to_pylist()

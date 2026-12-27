@@ -5,7 +5,7 @@ import { num, str, vector, weapon } from './interchange.js'
 import type { Row } from './interchange.js'
 import { record, timestamp } from './model.js'
 
-const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|ResetForRespawn|ReceivePlayerResurrectEvent|ReceivePlayerTemporaryDeathEvent(?:_Point|_Base)?|AddSmokeScreenPoint|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
+const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|RecoverWhileDowned|EndDownedTimer|ResetForRespawn|ReceivePlayerResurrectEvent|ReceivePlayerTemporaryDeathEvent(?:_Point|_Base)?|AddSmokeScreenPoint|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
 const properties = new Set([...Object.keys(classes.checksums).filter(k => !k.includes('.')), '241', 'Multicast Destroy Smoke',
   'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
 type Call = (t: number, actor: number, component: number, name: string, payload: Row) => void

@@ -30,6 +30,7 @@
     "MulticastReceivePlayerResurrectEvent.ResurrectedPlayer": 2839967083,
     "MulticastReceivePlayerTemporaryDeathEvent.DownedPlayer": 3199165706,
     "MulticastReceivePlayerTemporaryDeathEvent.bRecoversInstantly": 1664494080,
+    "MulticastRecoverWhileDowned.RecoveredByPlayer": 1895413264,
     "MulticastNotifySetLife.NewLife": 483411744,
     "MulticastNotifySetLife.bNewAlive": 3653658445
   },

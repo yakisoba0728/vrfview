@@ -31,7 +31,8 @@ class VitalHistory {
       if (prior && row.ult !== undefined && prior.ult !== row.ult) prior = { ...prior, ultReady: undefined }
       const next = { ...prior, ...row }
       if (row.temporary) next.temporaryAt = row.t
-      else if (next.temporary === 'down' && row.hp !== undefined && row.hp > 0 && row.t > next.temporaryAt!) {
+      else if (row.temporary === null || (next.temporary === 'down' && row.hp !== undefined && row.hp > 0 && row.t > next.temporaryAt!)) {
+        if (row.temporary === null && next.hp === 0) next.hp = undefined
         next.temporary = undefined
         next.temporaryAt = undefined
       }

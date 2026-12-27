@@ -35,6 +35,8 @@ export class Projection {
   private references: Ref[] = []
   private resets: Reset[] = []
   private temporary: { t: number, state: number, instant: boolean }[] = []
+  private recoveries: { t: number, pawn: number }[] = []
+  private timerEnds = new Set<string>()
   private killCounts = new Map<number, number>()
   private increases = new Map<number, Set<number>>()
   private ultimate = new Map<number, ReplayEvent | undefined>()
@@ -153,6 +155,10 @@ export class Projection {
       if (pose && this.actors.life(pose.body, t)) this.resets.push(pose)
     } else if (name.startsWith('MulticastReceivePlayerTemporaryDeathEvent') && time(payload.DownedPlayer)) {
       this.temporary.push({ t, state: payload.DownedPlayer, instant: payload.bRecoversInstantly === true })
+    } else if (name === 'MulticastRecoverWhileDowned' && Object.hasOwn(payload, 'RecoveredByPlayer')) {
+      this.recoveries.push({ t, pawn: id })
+    } else if (name === 'MulticastEndDownedTimer') {
+      this.timerEnds.add(t + '/' + id)
     } else if (name === 'MulticastReceivePlayerResurrectEvent' && time(payload.ResurrectedPlayer)) {
       this.references.push({ state: payload.ResurrectedPlayer, caster: num(payload.ResurrectorPlayer), event: { t, kind: 'revive' } })
     } else if (name === 'AbilityCastsThisRound') {
@@ -265,6 +271,12 @@ export class Projection {
     for (const { state, t, instant } of this.temporary) {
       const p = resolve(undefined, state)
       if (p && (instant || players[p - 1].agent === 'Grenadier')) states.push({ p, t, temporary: instant ? 'instant' : 'down' })
+    }
+    for (const { t, pawn } of this.recoveries) {
+      const p = resolve(pawn)
+      if (p && players[p - 1].agent === 'Grenadier' && this.timerEnds.delete(t + '/' + this.spawn.get(pawn))) {
+        states.push({ p, t, temporary: null })
+      }
     }
     states.sort((a, b) => a.t - b.t)
     const events = this.actors.effects(resolve, players)

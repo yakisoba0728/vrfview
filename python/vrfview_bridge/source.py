@@ -39,6 +39,7 @@ FIELDS = (
     r"PlantCancelRPC(\.PlantSite)?|DefusedRPC\.DefusingCharacter)|"
     r"Multicast(NotifyDamage_(Point|Base)|SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
+    r"MulticastEndDownedTimer|MulticastRecoverWhileDowned\.RecoveredByPlayer|"
     r"MulticastAddSmokeScreenPoint\.Translation|WallActivated|Multicast Destroy Smoke|"
     r"MulticastBeginDissipate|MulticastStartEndTelegraphAndDestroySmoke"
 )

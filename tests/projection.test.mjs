@@ -288,6 +288,28 @@ test('interleaved bodies use explicit cuts and preserve both sides of a teleport
   assert.deepEqual([25, 39, 40, 119, 120, 300, 340].map(t => replay.pose(1, t)?.x), [10, 10, 2010, 2011, 2400, 2410, 1800])
 })
 
+test('a downed player can return in a partial recording with no health update', async () => {
+  const call = (time_ms, actor_net_guid, function_name, payload = {}) =>
+    ({ type: 'rpc_received', time_ms, actor_net_guid, function_name, payload })
+  const movement = ndjson('movement', [move(10), move(20), move(20, 900)])
+  const events = ndjson('events', [
+    { type: 'actor_spawned', time_ms: 0, actor_net_guid: 20, replication_class_path: '/Characters/Grenadier/Grenadier_PC' },
+    call(300, 50, 'MulticastReceivePlayerTemporaryDeathEvent_Point', { DownedPlayer: 2 }),
+    call(450, 1, 'MulticastEndDownedTimer'),
+    call(450, 20, 'MulticastRecoverWhileDowned', { RecoveredByPlayer: 1 }),
+    call(500, 2, 'MulticastEndDownedTimer'),
+    call(600, 20, 'MulticastRecoverWhileDowned', { RecoveredByPlayer: 1 }),
+    call(650, 20, 'MulticastRecoverWhileDowned', { RecoveredByPlayer: 1 }),
+    call(650, 2, 'MulticastEndDownedTimer'),
+  ])
+  const match = new Replay(await loadFiles([movement, manifest(), events]))
+  const returned = player(match, 650, 2)
+  assert.equal(returned.temporary, undefined)
+  assert.equal(returned.hp, undefined)
+  assert.equal(returned.deaths, 0)
+  assert.equal(player(match, 649, 2).temporary, 'down')
+})
+
 test('yaw-only reset poses cut interpolation and temporary deaths preserve KDA across seeks', async () => {
   const actors = table('actors', [actor(10, '/Characters/Phoenix/Phoenix_PC'), actor(20, '/Characters/Grenadier/Grenadier_PC')])
   const reset = (t, rotation = '(0,0,0.5)') => rpc(t, 50, 'MulticastResetForRespawn',

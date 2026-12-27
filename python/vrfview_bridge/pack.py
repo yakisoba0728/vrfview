@@ -64,6 +64,7 @@ class Projection:
     def read(self):
         casts = CastArrays(self.subjects, self.diag)
         kills = {}
+        recovered, timer_ends = set(), set()
         guns = None if "firearms" in self.views else Firearms()
         for t, actor, component, name, values, ordinal in event_groups(
             self.source, self.inventory, self.views
@@ -126,6 +127,10 @@ class Projection:
             elif name.startswith("MulticastReceivePlayerTemporaryDeathEvent"):
                 if p := self.states.get(values.get("DownedPlayer")):
                     self.temporary(t, p, values.get("bRecoversInstantly"))
+            elif name == "MulticastRecoverWhileDowned" and body:
+                recovered.add((t, body))
+            elif name == "MulticastEndDownedTimer" and state:
+                timer_ends.add((t, state))
             elif name.startswith("AbilityCastsThisRound"):
                 casts.observe(t, actor, component, name, values)
             elif self.shields and name in ("MulticastNotifySetLife", "CurrentRegenPool"):
@@ -141,6 +146,9 @@ class Projection:
                     snapshot_fields(self.source, body, actor, t, values, ordinal, self.balances)
                 )
 
+        for t, p in sorted(recovered & timer_ends):
+            if self.players[p - 1]["agent"] == "Grenadier":
+                self.changes.append({"t": t, "p": p, "temporary": None})
         self.rounds.casts.extend(casts.confirmed(self.effects, self.players, self.pawns))
         for p, teams in self.teams.items():
             if len(teams) == 1:
