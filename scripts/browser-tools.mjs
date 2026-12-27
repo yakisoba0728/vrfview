@@ -7,14 +7,15 @@ import { until } from './chrome.mjs'
 
 export async function viewerServer(packed) {
   const server = createServer((req, res) => {
-    const path = req.url.split('?')[0]
+    const path = req.url.split('?')[0].replace(/^\/vrfview\//, '/')
     if (packed && path === '/sample.vrfview.json.gz') {
       res.setHeader('Content-Type', 'application/gzip')
       res.end(packed)
     } else {
       const file = path === '/' ? 'index.html' : path.slice(1)
-      if (!/^[a-z0-9-]+\.(?:html|js|css)$/.test(file) || !existsSync(join('dist', file))) { res.writeHead(404); res.end(); return }
-      const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[file.split('.')[1]]
+      if (!/^(?:[a-z0-9-]+\.(?:html|js|css)|LICENSE|NOTICE\.md)$/.test(file) ||
+        !existsSync(join('dist', file))) { res.writeHead(404); res.end(); return }
+      const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[file.split('.')[1]] ?? 'text/plain; charset=utf-8'
       res.setHeader('Content-Type', mime)
       res.end(readFileSync(join('dist', file)))
     }

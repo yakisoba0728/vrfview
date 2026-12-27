@@ -38,13 +38,14 @@ try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !
 setLanguage(initialLanguage(query))
 initializeControls()
 let notice: Notice | undefined
+const workspace = el('workspace')
 let demoMap: 'Foundry' | 'Bind' = query.get('demo') === 'foundry' ? 'Foundry' : 'Bind'
 
 function message(key?: MessageKey, hold = false, ...values: InlineValue[]) {
+  if (!hold && workspace.ariaBusy === 'true') return
   const toast = el('toast')
   clearTimeout(toastTimeout)
   notice = key ? { key, values } : undefined
-  el('workspace').setAttribute('aria-busy', String(hold))
   toast.hidden = !key
   toast.textContent = key ? tr(key, ...values) : ''
   if (key && !hold) toastTimeout = window.setTimeout(() => { toast.hidden = true; notice = undefined }, 3800)
@@ -89,7 +90,7 @@ function setTool(tool: Tool) {
 }
 function showStage() {
   // On small displays the roster sits below the map in the same scroll area.
-  el('workspace').scrollTop = 0
+  workspace.scrollTop = 0
 }
 function follow(id?: number) {
   pointer.hide()
@@ -213,10 +214,10 @@ function showAfterLoadError() {
 }
 
 const reader = new ReplayReader({
-  loading: step => { transport.play(false); message(step, true) },
-  ready: bundle => install(bundle),
+  loading: step => { transport.play(false); workspace.ariaBusy = 'true'; message(step, true) },
+  ready: bundle => { workspace.ariaBusy = 'false'; install(bundle) },
   progress: rows => message('readingRows', true, number(rows)),
-  fail: notice => { showAfterLoadError(); message(notice.key, false, ...notice.values) },
+  fail: notice => { workspace.ariaBusy = 'false'; showAfterLoadError(); message(notice.key, false, ...notice.values) },
 })
 
 fileControls({
@@ -228,6 +229,7 @@ fileControls({
 
 function showDemo(map: typeof demoMap) {
   reader.cancel()
+  workspace.ariaBusy = 'false'
   message()
   demoMap = map
   install(demo(demoMap), true)
@@ -330,6 +332,7 @@ document.addEventListener('click', event => {
 
 window.onkeydown = e => {
   if (dialog.open || e.defaultPrevented || e.isComposing) return
+  if (e.repeat && /^(?:Escape|\?|h|\d)$/i.test(e.key)) return
   if (e.key === 'Escape') {
     if (pointer.dismiss()) return
     if (maps.calibrating) maps.cancel()

@@ -166,6 +166,15 @@ async function verifyActions(ctx) {
 async function verifyKeyboard(ctx) {
   const { js, key, click, check, tick, seek, first, round, i, replay, lang } = ctx
   await seek(first.t)
+  await js('document.getElementById("speeds").focus()')
+  for (const [arrow, speed] of [['ArrowDown', '2'], ['ArrowUp', '1']]) {
+    await key(arrow)
+    assert.ok(await js(focused('#speeds')))
+    assert.equal(await js('document.activeElement.value'), speed)
+    assert.equal(await js(pos), first.t)
+  }
+  await key('Tab')
+  assert.ok(await js(focused('#loop')))
   await click(layers)
   assert.ok(await js(focused('#close')))
   await key('Tab')

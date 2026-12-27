@@ -88,6 +88,43 @@ try {
   await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: work })
   await resize(1500, 920)
+  await send('Page.navigate', { url: base + '/vrfview/?lang=en&assets=off&bundle=sample.vrfview.json.gz' })
+  await check('document.getElementById("map-name")?.textContent==="Test grid" && document.getElementById("workspace").ariaBusy==="false"')
+  for (const file of ['LICENSE', 'NOTICE.md']) {
+    const link = await js(`document.querySelector('a[href="./${file}"]').href`)
+    assert.equal(link, base + '/vrfview/' + file)
+    assert.equal(await js(`fetch("${link}").then(r => r.text())`), readFileSync(file, 'utf8'))
+  }
+  assert.ok(await js(`(async () => {
+    const gzip = await (await fetch('./sample.vrfview.json.gz')).blob()
+    const json = await new Response(gzip.stream().pipeThrough(new DecompressionStream('gzip'))).text()
+    const worker = new Worker('./import-worker.js', { type: 'module' })
+    const read = (content, name) => new Promise((done, fail) => {
+      worker.onmessage = ({ data }) => { if (data.progress === undefined) done(data) }
+      worker.onerror = fail
+      worker.postMessage([new File([content], name)])
+    })
+    try {
+      for (const [data, name] of [[json, 'same.json'], [gzip, 'same.json.gz']]) {
+        if (JSON.stringify((await read(data, name)).bundle) !== json) return false
+      }
+      if (!(await read(gzip.slice(0, gzip.size - 8), 'incomplete.json.gz')).error) return false
+    } finally { worker.terminate() }
+    const choose = (id, file) => {
+      const transfer = new DataTransfer(), picker = document.getElementById(id)
+      transfer.items.add(file)
+      picker.files = transfer.files
+      picker.dispatchEvent(new Event('change'))
+    }
+    choose('file', new File([json], 'same.json'))
+    const toast = document.getElementById('toast')
+    const message = toast.textContent
+    choose('image-file', new File(['{}'], 'unsupported.json'))
+    await Promise.resolve()
+    return document.getElementById('workspace').ariaBusy === 'true' && !toast.hidden && message === toast.textContent
+  })()`))
+  await check('document.getElementById("workspace").ariaBusy==="false" && document.getElementById("save-demo").hidden')
+  assert.equal(assetURLs.length, 0)
   const userAgent = await js('navigator.userAgent')
   await send('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'ko-KR,ko' })
   await send('Page.navigate', { url: base + '/?assets=off' })

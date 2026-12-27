@@ -36,7 +36,7 @@
     <div id="strip"></div>
     <button id="next" data-title="next"><i data-icon="right"></i></button>
   </nav>
-  <main id="workspace">
+  <main id="workspace" aria-busy="false">
     <div id="compact">
       <div class="compact-score"><button class="attack" id="compact-attack" data-title="viewRoster"></button><span id="compact-spike"></span><button class="defend" id="compact-defend" data-title="viewRoster"></button></div>
       <div id="compact-feed"></div>
@@ -220,6 +220,10 @@
       <h3 data-i18n="about"></h3>
       <p data-i18n="license"></p>
       <p data-i18n="notice"></p>
+      <p>
+        <a href="./LICENSE" target="_blank" rel="noreferrer" data-i18n="codeLicense"></a> ·
+        <a href="./NOTICE.md" target="_blank" rel="noreferrer" data-i18n="projectNotice"></a>
+      </p>
       <a href="https://www.riotgames.com/en/legal" target="_blank" rel="noreferrer" data-i18n="legal"></a>
     </section>
   </aside>

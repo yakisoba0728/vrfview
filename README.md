@@ -19,13 +19,13 @@ Open [the viewer on localhost](http://127.0.0.1:4173/). **한국어 / EN** chang
 
 For **zero external requests from the first page load**, use [the offline view](http://127.0.0.1:4173/?assets=off). Otherwise the viewer loads game artwork by default. Toggle it in **More → Game artwork**. The setting persists in this browser, with `?assets=on` or `?assets=off` taking priority at page load.
 
-For a standalone build, run `npm run build`. Serve the resulting `dist/` over HTTP. It contains the viewer controls and both scenarios for offline playback. TypeScript is the only npm development dependency.
+For a standalone build, run `npm run build`. Serve the whole `dist/` directory over HTTP, including `LICENSE` and `NOTICE.md` linked from **More → About vrfview**. Both scenarios work offline. TypeScript is the only npm development dependency.
 
 ```sh
 python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 ```
 
-Use **Open replay** or drop a set of files anywhere in the window. To open a bundle by URL, serve a **copy** of the built files and a bundle from a private local directory and visit `/?bundle=review.vrfview.json.gz&assets=off`. The loader accepts same-origin HTTP(S) URLs and rejects redirects. Each build replaces `dist/`. Keep replay material outside the checkout and public web roots.
+Use **Open replay** or drop a set of files anywhere in the window. To open a bundle by URL, serve a **copy** of the built files and a bundle from a private local directory. Append `?bundle=review.vrfview.json.gz&assets=off` to the viewer URL, including the project directory on subpath hosts such as `/vrfview/`. Relative bundle paths resolve from the viewer page. The loader accepts same-origin HTTP(S) URLs and rejects redirects. Each build replaces `dist/`. Keep replay material outside the checkout and public web roots.
 
 ## Make a bundle
 
