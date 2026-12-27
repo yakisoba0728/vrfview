@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DEMO_ROUND } from '../dist/demo.js'
 import { format } from '../dist/i18n.js'
 import { skillWeapon } from '../dist/names.js'
-import { preciseTime, roundIndex, timeText } from '../dist/playback.js'
+import { lastSeekTime, preciseTime, roundIndex, timeText } from '../dist/playback.js'
 import { markerX, timelineTarget } from '../dist/timeline.js'
 import { controls } from './browser-tools.mjs'
 import { layoutIssues } from './paint-probe.mjs'
@@ -497,6 +497,43 @@ async function verifyLayouts(ctx) {
   }
   await resize(1500, 920)
   return logHeights
+}
+
+export async function verifySparse({ client, replay, seek, pos, inspect, layout }) {
+  const js = client.evaluate
+  const { resize, pointerClick: click } = controls(client)
+  const { players, rounds } = replay.data
+  let seeks = 0, mapped = 0
+  for (const [i, round] of rounds.entries()) {
+    await seek(replay.frame(round.start))
+    const jumps = [['first-hit', replay.firstAction(i)], ['plant', replay.plants[i]], ['next-kill', replay.nextInRound(round.start)]]
+    for (const [key, event] of jumps) {
+      assert.equal(await js(`document.getElementById("${key}").disabled`), !event, key)
+    }
+    const end = lastSeekTime(rounds, i)
+    const times = new Set([round.start, Math.floor((round.start + end) / 2), end])
+    if (round.live !== undefined && round.live <= end) times.add(round.live)
+    for (const e of replay.events[i]) if (['kill', 'plant', 'defuse', 'explode', 'ultimate'].includes(e.kind)) times.add(e.t)
+    for (const t of times) {
+      await seek(replay.frame(t))
+      assert.equal(await pos(), t)
+      const sample = await inspect()
+      assert.equal(sample.roster.portrait, players.length)
+      mapped = Math.max(mapped, sample.canvas.portrait ?? 0)
+      seeks++
+    }
+  }
+  assert.ok(mapped, 'No player portraits painted on this replay')
+  await click('#heat')
+  for (const [width, height, scale] of screenSizes(false)) {
+    await resize(width, height, scale)
+    await layout()
+    await click(events)
+    await layout()
+    await inspect()
+    await click('#close')
+  }
+  return { seeks, rounds: rounds.length, players: players.length, portraitsOnBoard: mapped }
 }
 
 export async function reviewChecks({ client, replay, lang, synthetic, inspect = async () => {}, capture = async () => {} }) {

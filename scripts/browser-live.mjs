@@ -14,7 +14,7 @@ import { validate } from '../dist/model.js'
 import { eventSlot, labelFor, skillWeapon } from '../dist/names.js'
 import { preciseTime, Replay, roundIndex } from '../dist/playback.js'
 import { controls, viewerServer } from './browser-tools.mjs'
-import { reviewChecks, verifyOverlays } from './review-checks.mjs'
+import { reviewChecks, verifyOverlays, verifySparse } from './review-checks.mjs'
 import { chromium } from './chrome.mjs'
 import { badgeDetails, ghostPoint, indexArtwork, inspectPaint, layoutIssues, observePaint } from './paint-probe.mjs'
 
@@ -141,7 +141,8 @@ async function verifyEconomy(js, replay, lang, seek) {
 }
 
 async function verify({ name, replay }, lang, base, client) {
-  const synthetic = name === 'demo', { roster, feature, skills, equipment, weapons, armor } = samples(replay, synthetic)
+  const synthetic = name === 'demo', sparse = !synthetic && process.env.VRFVIEW_REPLAY_SPARSE === '1'
+  const playerCount = replay.data.players.length
   const { send, evaluate: js } = client
   const { check, tick, clickAt, pointerClick: click, resize, key, select, mouse, rect } = controls(client)
   const { errors, catalogs, pngs } = network(client, lang)
@@ -184,7 +185,7 @@ async function verify({ name, replay }, lang, base, client) {
   await resize(1500, 920)
   const query = '?assets=on&lang=' + lang + (synthetic ? '' : '&bundle=sample.vrfview.json.gz')
   await send('Page.navigate', { url: base + '/' + query })
-  await check('!document.body?.classList.contains("pending") && document.querySelectorAll(".player").length===10', 120000)
+  await check('!document.body?.classList.contains("pending") && document.querySelectorAll(".player").length===' + playerCount, 120000)
   assert.equal(await js('document.getElementById("save-demo").hidden'), !synthetic)
   await stage('Cold load')
   assert.equal(await js('document.documentElement.lang'), lang)
@@ -207,6 +208,13 @@ async function verify({ name, replay }, lang, base, client) {
   if (synthetic) assert.ok(cold.bytes <= 80000, 'Initial demo portraits exceeded 80 kB')
   const initial = await inspect()
   assert.ok(initial.projected > 0, 'Projected callouts must appear before playback advances')
+  if (sparse) {
+    const interaction = await verifySparse({ client, replay, seek, pos, inspect, layout })
+    assert.deepEqual(errors, [])
+    return { name, lang, cold, interaction, sparse: true, catalogs: catalogs.size, pngs,
+      mapWidth: initial.map, projected: initial.projected, checkedImages: checked, broken: 0, errors: 0, checks: 'ok' }
+  }
+  const { roster, feature, skills, equipment, weapons, armor } = samples(replay, synthetic)
   if (synthetic) {
     assert.equal(await pos(), feature.t)
     assert.ok(initial.canvas.skill && initial.canvas.ultimate, 'Paused demo did not repaint when imagery arrived')
