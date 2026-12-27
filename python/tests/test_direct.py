@@ -320,3 +320,19 @@ class DirectTests(unittest.TestCase):
             [s.get("equippedSlot") for s in self.project()["states"] if "weapon" in s and s["t"] <= 15],
             [3, None, 3],
         )
+
+    def test_ammo_requires_fresh_equip_after_verified_return(self):
+        path = self.root / "net_guids.parquet"
+        registry = pq.read_table(path).to_pylist()
+        for n, name, owner in [(100, "MagazineAmmo", 21), (101, "InventoryComponent", 12)]:
+            registry.append({"net_guid": n, "path": name, "outer_net_guid": owner})
+        pq.write_table(pa.Table.from_pylist(registry), path)
+        self.field(50, 21, "Owner", 12)
+        self.field(51, 12, "NewCurrentEquippable", 21, object_net_guid=101)
+        self.field(52, 21, "AuthResourceAmount", 10, object_net_guid=100)
+        self.rpc(700, 12, "MulticastReceivePlayerResurrectEvent", ResurrectedPlayer=8)
+        self.field(710, 21, "AuthResourceAmount", 9, object_net_guid=100)
+        self.field(800, 12, "NewCurrentEquippable", 21, object_net_guid=101)
+        self.field(2200, 21, "AuthResourceAmount", 8, object_net_guid=100)
+        rows = [r for r in self.project()["states"] if r["p"] == 2 and "magazineAmmo" in r]
+        self.assertEqual([(r["t"], r["magazineAmmo"]) for r in rows], [(52, 10), (800, 9), (2200, 8)])

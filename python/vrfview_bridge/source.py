@@ -37,7 +37,7 @@ COLUMNS = (
 )
 # Match dictionary entries before expanding the selected rows.
 FIELDS = (
-    r"241|Money|NumUltimatePoints|AggregateAssists|CurrentEquippable|NewCurrentEquippable|"
+    r"241|Money|SpawnedCharacter|NumUltimatePoints|AggregateAssists|CurrentEquippable|NewCurrentEquippable|"
     r"ItemSlots|Contents|bUltimateActive|MulticastSetPhase\.NewPhase|RoundResults\[\d+\]\."
     r"(WinningTeam|WinningTeamRole|RoundResult|RoundNumber)|"
     r"Owner|Instigator|CurrentDefuser|CurrentDefuseSection|TimeRemainingToExplode|DefuseProgress|PlantedAtSite|"

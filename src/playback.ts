@@ -70,19 +70,14 @@ export class Replay {
     const { rounds, players } = data
     for (const track of data.tracks) this.tracks.set(track.p, new Float64Array(track.samples))
     this.spikes = rounds.map(() => [])
-    this.events = rounds.map(() => [])
     this.kills = rounds.map(() => [])
     this.effects = rounds.map(() => [])
     this.plants = rounds.map(() => undefined)
     this.firstHits = rounds.map(() => undefined)
     this.rounds = roundInfo(rounds)
     const teams = new Map(players.map(p => [p.id, p.team]))
-    for (const e of data.events) {
-      if (e.estimate && (e.kind === 'kill' || e.kind === 'revive')) continue
-      const i = roundIndex(rounds, e.t)
-      if (inRound(rounds, i, e.t)) this.events[i].push(e)
-    }
-    this.lives = indexLives(data, this.events)
+    this.lives = indexLives(data)
+    this.events = this.lives.byRound
     this.stats = this.lives.stats
     this.vitals = indexVitals(data, this.lives)
     for (const [i, events] of this.events.entries()) for (const e of events) {

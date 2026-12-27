@@ -209,7 +209,8 @@ def event_groups(export, inventory, views=()):
         if field.startswith("MulticastReceivePlayerTemporaryDeathEvent"):
             check = field.replace("_Point.", ".").replace("_Base.", ".")
         if check in CHECKSUMS and row.get("compatible_checksum") not in (None, CHECKSUMS[check]):
-            export.diag["unverifiedFieldLayout"] += 1
+            if field != "SpawnedCharacter":  # Already counted while building the roster.
+                export.diag["unverifiedFieldLayout"] += 1
             continue
         if field in ("ItemSlots", "Contents"):
             if payload:

@@ -3,13 +3,12 @@ import type { ActorHistory } from './interchange-actors.js'
 import { actorName, agentCode, weapon } from './interchange.js'
 import type { Resolve, Row, Update } from './interchange.js'
 import { finite, timestamp } from './model.js'
-import type { ArmorType, Loadout, Round, State } from './model.js'
-import { lastAt } from './time.js'
+import type { ArmorType, Loadout, Player, ReplayEvent, Round, State } from './model.js'
+import { indexLives } from './lives.js'
 
 type Slots = Partial<Record<typeof classes.slots[number][0], number>>
 type Ammo = Pick<State, 'magazineAmmo' | 'reserveAmmo' | 'reloading'>
-type Shopping = { t: number, touched?: number, loadout?: Omit<Loadout, 'p'> }
-type Inventory = { slots: Slots, contents: Map<number, number>, history: Shopping[] }
+type Inventory = { slots: Slots, contents: Map<number, number>, touched?: number }
 const hotkeys = { C: 3, Q: 4, E: 5, X: 9 } as const
 const sidearms = new Set(['Classic', 'Frenzy', 'Shorty', 'Ghost', 'Compact Pistol', 'Sheriff'])
 
@@ -30,26 +29,28 @@ export class Gear {
   private shields = new Map<number, number>()
   private pools = new Map<number, number>()
   private balances = new Map<number, { t: number, life: number | null }>()
-  private pending: { item: number, changes: Update['changes'] }[] = []
+  private writes: { t: number, run: () => void }[] = []
+  private bodies = new Map<number, number>()
+  private resolve!: Resolve
 
   constructor(private actors: ActorHistory, private updates: Update[]) {}
 
   private inventory(body: number) {
     let entry = this.inventories.get(body)
-    if (!entry) this.inventories.set(body, entry = { slots: {}, contents: new Map(), history: [] })
+    if (!entry) this.inventories.set(body, entry = { slots: {}, contents: new Map() })
     return entry
   }
 
-  private loadout({ slots, contents }: Inventory): Shopping['loadout'] {
+  private loadout({ slots, contents }: Inventory, t: number): Omit<Loadout, 'p'> | undefined {
     const { primary, sidearm, armorType } = slots
     if (!primary || !sidearm || !armorType || new Set([primary, sidearm, armorType]).size < 3) return
     const gun = (slot: number, pistol: boolean) => {
       const item = contents.get(slot)
       if (item === 0) return null
-      const path = this.actors.path(item), name = weapon(path)
+      const path = this.actors.itemPath(item, t), name = weapon(path)
       return path?.includes('/Equippables/Guns/') && name && sidearms.has(name) === pistol ? name : undefined
     }
-    const item = contents.get(armorType), shield = item === 0 ? null : armor(this.actors.path(item))
+    const item = contents.get(armorType), shield = item === 0 ? null : armor(this.actors.itemPath(item, t))
     const main = gun(primary, false), backup = gun(sidearm, true)
     if (main !== undefined && backup !== undefined && shield !== undefined) {
       return { primary: main, sidearm: backup, armorType: shield }
@@ -57,23 +58,64 @@ export class Gear {
     return
   }
 
-  purchases(rounds: Round[], resolve: Resolve) {
-    if (!this.inventories.size) return
+  record(t: number, run: () => void) {
+    this.writes.push({ t, run })
+  }
+
+  private clear(body: number) {
+    if (this.current.has(body)) this.current.set(body, 0)
+    const inv = this.inventories.get(body)
+    if (!inv) return
+    const item = inv.slots.armorType && inv.contents.get(inv.slots.armorType)
+    if (item && this.shields.get(item) === body) {
+      this.shields.delete(item)
+      this.balances.delete(item)
+    }
+    inv.contents.clear()
+    inv.touched = undefined
+  }
+
+  activate(t: number, body: number) {
+    const p = this.resolve(body)
+    if (!p) return
+    const prior = this.bodies.get(p)
+    if (prior && prior !== body) {
+      this.clear(prior)
+      this.updates.push({ pawn: body, changes: { t, weapon: null, armorType: null, armor: null } })
+    }
+    this.bodies.set(p, body)
+  }
+
+  finalize(rounds: Round[], players: Player[], events: ReplayEvent[], resolve: Resolve) {
+    this.resolve = resolve
+    const { resets } = indexLives({ players, rounds, events })
+    const writes: typeof this.writes = []
+    for (const [p, points] of resets) for (const { t, respawn } of points) {
+      if (respawn) writes.push({ t, run: () => {
+        for (const body of this.inventories.keys()) if (resolve(body) === p) this.clear(body)
+        const active = this.bodies.get(p)
+        if (active && !this.inventories.has(active)) this.clear(active)
+      } })
+    }
+    const ordered = writes.concat(this.writes).sort((a, b) => a.t - b.t)
+    let i = 0
+    const consume = (until: number) => {
+      while (i < ordered.length && ordered[i].t <= until) ordered[i++].run()
+    }
     for (const round of rounds) {
       if (round.live === undefined) continue
+      consume(round.live)
       const candidates = new Map<number, Loadout | undefined>()
       for (const [body, inv] of this.inventories) {
-        const p = resolve(body), sample = lastAt(inv.history, round.live)
-        if (!p || !sample || (sample.touched ?? -1) < round.start) continue
-        candidates.set(p, !candidates.has(p) && sample.loadout ? { p, ...sample.loadout } : undefined)
+        const p = resolve(body)
+        if (!p || (inv.touched ?? -1) < round.start) continue
+        const loadout = this.loadout(inv, round.live)
+        candidates.set(p, !candidates.has(p) && loadout ? { p, ...loadout } : undefined)
       }
       if (candidates.size) round.loadouts = [...candidates.values()].filter((v): v is Loadout => !!v)
     }
-  }
-
-  finalize() {
-    // Valplay can introduce the held item's class after the handoff.
-    for (const { item, changes } of this.pending) changes.weapon = held(this.actors.itemPath(item, changes.t)) ?? null
+    consume(Infinity)
+    this.writes.length = 0
   }
 
   slot(t: number, body: number, row: Row, value: unknown) {
@@ -83,16 +125,25 @@ export class Gear {
     const write = group === '/Script/ShooterGame.ItemSlot' && row.field_name === 'Contents' && handle === 0 &&
       timestamp(slot) && slot > 0
     if (!write && !(binding && group === '/Script/ShooterGame.AresInventory' && row.field_name === 'ItemSlots')) return
-    const inv = this.inventory(body), { slots, contents, history } = inv
     const valid = row.compatible_checksum === (write ? 914122246 : binding[1]) && timestamp(value)
+    this.record(t, () => this.assign(t, body, write ? slot : binding[0], valid ? value : undefined))
+  }
+
+  private assign(t: number, body: number, key: number | keyof Slots, value?: number) {
+    const inv = this.inventory(body), { slots, contents } = inv
     const before = slots.armorType ? contents.get(slots.armorType) : undefined
     const bound = Object.hasOwn(slots, 'armorType')
-    if (write) {
-      if (valid) contents.set(slot, value)
-      else contents.delete(slot)
-    } else slots[binding[0]] = valid ? value : undefined
-    history.push({ t, touched: write && valid ? t : history.at(-1)?.touched, loadout: this.loadout(inv) })
-    if (write ? slots.armorType !== slot : binding[0] !== 'armorType') return
+    if (typeof key === 'number') {
+      if (value === undefined) contents.delete(key)
+      else {
+        contents.set(key, value)
+        inv.touched = t
+      }
+      if (slots.armorType !== key) return
+    } else {
+      slots[key] = value
+      if (key !== 'armorType') return
+    }
     const item = slots.armorType ? contents.get(slots.armorType) : undefined
     if (bound && before === item) return
     if (before && this.shields.get(before) === body) {
@@ -104,21 +155,20 @@ export class Gear {
       if (prior && prior !== body) {
         const old = this.inventory(prior)
         old.contents.delete(old.slots.armorType!)
-        old.history.push({ t, touched: old.history.at(-1)?.touched })
         this.balances.delete(item)
         this.updates.push({ pawn: prior, changes: { t, armorType: null, armor: null } })
       }
       this.shields.set(item, body)
     }
     const balance = item ? this.balances.get(item) : undefined
-    const changes: Update['changes'] = { t, armorType: armor(this.actors.path(item)) ?? null,
+    const changes: Update['changes'] = { t, armorType: armor(this.actors.itemPath(item, t)) ?? null,
       armor: item === 0 ? 0 : balance?.t === t ? balance.life : null }
     if (item && changes.armorType === 'Plasma' && this.pools.has(item)) changes.regenPool = this.pools.get(item)
     this.updates.push({ pawn: body, changes })
   }
 
   pool(t: number, item: number, v: unknown) {
-    if (armor(this.actors.path(item)) !== 'Plasma' || !finite(v) || v < 0) return
+    if (armor(this.actors.itemPath(item, t)) !== 'Plasma' || !finite(v) || v < 0) return
     this.pools.set(item, v)
     const pawn = this.shields.get(item)
     if (pawn) this.updates.push({ pawn, changes: { t, regenPool: v } })
@@ -127,7 +177,7 @@ export class Gear {
   balance(t: number, item: number, component: number, payload: Row) {
     const section = this.actors.registry.get(component)
     if (section?.path !== 'AttachedDamageSection' || section.outer !== item || payload.bNewAlive !== true ||
-        !armor(this.actors.path(item))) return
+        !armor(this.actors.itemPath(item, t))) return
     const life = finite(payload.NewLife) ? payload.NewLife : null, prior = this.balances.get(item)
     if (life === null && prior?.t === t && prior.life === 0) return
     this.balances.set(item, { t, life })
@@ -147,7 +197,7 @@ export class Gear {
       let key: 'armor' | 'overheal' | 'hp'
       if (path === 'HealthDamageSection') key = 'hp'
       else if (path === 'OverhealDamageSection' || path === 'DamageSection_Vampire_Q_BloodArmor') key = 'overheal'
-      else if (path === 'AttachedDamageSection' && armor(this.actors.path(outer))) {
+      else if (path === 'AttachedDamageSection' && armor(this.actors.itemPath(outer, t))) {
         const inv = this.inventories.get(body)
         if (inv && Object.hasOwn(inv.slots, 'armorType') && (!inv.slots.armorType || inv.contents.get(inv.slots.armorType) !== outer)) continue
         if (outer) this.balances.set(outer, { t, life: v })
@@ -159,12 +209,12 @@ export class Gear {
 
   equip(t: number, body: number, item: number, legacy: boolean) {
     if (legacy && this.current.has(body)) return
+    this.activate(t, body)
     if (!legacy) this.current.set(body, item)
     const path = this.actors.itemPath(item, t)
     const changes: Update['changes'] = { t, weapon: held(path) ?? null }
-    if (item && !path) this.pending.push({ item, changes })
     const inv = this.inventories.get(body), agent = agentCode(path)
-    if (item && inv && agent && agent === agentCode(this.actors.path(body))) {
+    if (item && inv && agent && agent === agentCode(this.actors.itemPath(body, t))) {
       const matches = (Object.keys(hotkeys) as (keyof typeof hotkeys)[]).filter(k =>
         inv.slots[k] && inv.contents.get(inv.slots[k]!) === item)
       if (matches.length === 1) changes.equippedSlot = hotkeys[matches[0]]
@@ -198,9 +248,13 @@ export class Gear {
       diag.unverifiedFieldLayout++
       return
     }
+    this.record(t, () => this.readAmmo(t, item, component.path, v))
+  }
+
+  private readAmmo(t: number, item: number, name: string, v: unknown) {
     const ammo = this.amounts.get(item) ?? {}
-    if (amount) {
-      ammo[component.path === 'MagazineAmmo' ? 'magazineAmmo' : 'reserveAmmo'] = timestamp(v) ? v : null
+    if (name !== 'EquippableStateMachine') {
+      ammo[name === 'MagazineAmmo' ? 'magazineAmmo' : 'reserveAmmo'] = timestamp(v) ? v : null
     } else {
       const state = timestamp(v) && this.actors.registry.get(v)?.path
       const active = state === 'ReloadState' || state === 'ReloadStateEmpty'

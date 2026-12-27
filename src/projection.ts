@@ -114,7 +114,10 @@ export class Projection {
 
   private prop(t: number, id: number, k: string, v: unknown, group?: string, component = 0) {
     if (component && component !== id && classes.actorOnly.includes(k)) return
-    if (k === 'SpawnedCharacter' && time(v) && v) this.claim(v, id)
+    if (k === 'SpawnedCharacter' && time(v) && v) {
+      this.claim(v, id)
+      this.gear.record(t, () => this.gear.activate(t, v))
+    }
     else if (k === 'RuntimeRadius' && group === '/Script/ShooterGame.AbilityRadiusComponent' && finite(v)) {
       this.actors.radius(t, id, component, v)
     } else if (k === 'Subject') this.rounds.subject(id, v)
@@ -147,11 +150,11 @@ export class Projection {
         this.ultimate.set(id, undefined)
       }
     } else if ((k === 'CurrentEquippable' || k === 'NewCurrentEquippable') && time(v)) {
-      this.gear.equip(t, id, v, k === 'CurrentEquippable')
-    } else if (k === 'CurrentRegenPool') this.gear.pool(t, id, v)
+      this.gear.record(t, () => this.gear.equip(t, id, v, k === 'CurrentEquippable'))
+    } else if (k === 'CurrentRegenPool') this.gear.record(t, () => this.gear.pool(t, id, v))
     else if (k.startsWith('RoundResults') || k === 'AbilityCastsThisRound') this.rounds.property(t, id, component, k, v)
     else {
-      if (k === 'Owner' && time(v)) this.gear.owner(t, id, v)
+      if (k === 'Owner' && time(v)) this.gear.record(t, () => this.gear.owner(t, id, v))
       if (actorProperties.has(k)) this.actors.observe(t, id, k, v)
       if (spikeProperties.has(k)) this.spike.property(t, id, k, v)
     }
@@ -182,7 +185,7 @@ export class Projection {
       const ref = shot(t, payload, this.tags, this.actors, this.diagnostics)
       if (ref) this.references.push(ref)
     } else if (name.startsWith('MulticastNotifyDamage_')) {
-      this.gear.life(t, id, payload)
+      this.gear.record(t, () => this.gear.life(t, id, payload))
       if (!finite(payload.DamageDealt)) return
       const item = record(payload.EquippableUsed) ? num(payload.EquippableUsed.NetGuid) : num(payload.EquippableUsed)
       const killed = payload.bDamageKilledTarget ?? payload.DamageKilledTarget
@@ -190,9 +193,9 @@ export class Projection {
         source: { item, causer: num(payload.DamageCauser), type: num(payload.DamageType) },
         event: { t, kind: 'damage', at: vector(payload.DamageImpactLocation), amount: payload.DamageDealt, taken: num(payload.DamageTaken),
           lethal: typeof killed === 'boolean' ? killed : undefined, ...hitFlags(payload) } })
-    } else if (name === 'MulticastNotifySetLife') this.gear.balance(t, id, component, payload)
+    } else if (name === 'MulticastNotifySetLife') this.gear.record(t, () => this.gear.balance(t, id, component, payload))
     else if (name === 'MulticastNotifyHeal' || name === 'MulticastSectionLifeChange' || name === 'MulticastNotifyOverhealDecay') {
-      this.gear.life(t, id, payload)
+      this.gear.record(t, () => this.gear.life(t, id, payload))
     } else if (name === 'MulticastAddSmokeScreenPoint' || actorProperties.has(name)) this.actors.observe(t, id, name, payload.Translation)
   }
 
@@ -283,21 +286,10 @@ export class Projection {
     this.fields.flush()
     this.motion?.flush()
     const { tracks, players, resolve, anonymous } = this.players()
-    this.gear.finalize()
-    const states: State[] = []
-    for (const update of this.updates) {
-      const p = resolve(update.pawn, update.state)
-      if (p) states.push({ p, ...update.changes })
-    }
-    for (const { state, t, temporary } of this.temporary) {
-      const p = resolve(undefined, state)
-      if (p && (temporary === 'instant' || players[p - 1].agent === 'Grenadier')) states.push({ p, t, temporary })
-    }
-    states.sort((a, b) => a.t - b.t)
     const events = this.actors.effects(resolve, players)
     const declared = time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0
     // Ignore a trailing actor close, then extend the last round for published observations.
-    const duration = declared && this.end === declared + 1 && (states.at(-1)?.t ?? 0) <= declared &&
+    const duration = declared && this.end === declared + 1 &&
       tracks.every(tr => tr.samples.at(-STRIDE)! <= declared)
       ? declared : Math.max(this.end, declared)
     const owner = (id: number, t: number) => {
@@ -309,7 +301,6 @@ export class Projection {
       return caster && players[caster - 1].agent === agentCode(life.path) ? caster : undefined
     }
     const rounds = this.rounds.build(duration, events, resolve, owner, this.diagnostics, this.notes)
-    this.gear.purchases(rounds, resolve)
     for (const { event, pawn, state, target, caster, credit, source } of this.references) {
       const owner = pawn && this.spawn.get(pawn)
       if (event.kind === 'ultimate' && owner && this.ultimate.has(owner) && state === undefined) continue
@@ -330,6 +321,18 @@ export class Projection {
     events.sort((a, b) => a.t - b.t)
     const last = rounds.at(-1)!
     last.end = Math.max(last.end, events.at(-1)?.t ?? 0)
+    this.gear.finalize(rounds, players, events, resolve)
+    const states: State[] = []
+    for (const update of this.updates) {
+      const p = resolve(update.pawn, update.state)
+      if (p) states.push({ p, ...update.changes })
+    }
+    for (const { state, t, temporary } of this.temporary) {
+      const p = resolve(undefined, state)
+      if (p && (temporary === 'instant' || players[p - 1].agent === 'Grenadier')) states.push({ p, t, temporary })
+    }
+    states.sort((a, b) => a.t - b.t)
+    last.end = Math.max(last.end, states.at(-1)?.t ?? 0)
     this.enrichKills(events, rounds, resolve)
     const counts: Record<string, number> = { players: players.length, rounds: rounds.length,
       movement: tracks.reduce((n, tr) => n + tr.samples.length / STRIDE, 0),

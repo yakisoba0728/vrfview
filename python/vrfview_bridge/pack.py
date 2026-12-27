@@ -69,6 +69,8 @@ class Projection:
                 self.ammo.extend(guns.direct(self.source.registry, t, actor, name, value, component))
             if name == "241" and state and value:
                 self.teams[state].add(value)
+            elif name == "SpawnedCharacter" and state and self.pawns.get(value) == state:
+                self.inventory.spawn(t, value)
             elif name in SCALARS and state and finite(value):
                 self.changes.append({"t": t, "p": state, SCALARS[name]: value})
             elif name == "AggregateKills" and state and timestamp(value):
@@ -340,10 +342,10 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     projection.rounds.timeline(rounds, projection.events, projection.spike)
     attach_engagements(views.get("engagements"), rounds, projection.events, projection.states, source.diag)
     match_hits(rounds, projection.events, source.diag, projection.increases)
-    shields = projection.inventory.attach(rounds, projection.pawns, source.classes)
+    shields = projection.inventory.attach(rounds, projection.pawns, source.classes, projection.events)
     projection.changes.extend(projection.inventory.equipment)
     for row in views.get("firearms", projection.ammo):
-        if p := projection.pawns.get(row["body"]):
+        if (p := projection.pawns.get(row["body"])) and projection.inventory.held(p, row):
             fields = {k: row[k] for k in ("magazineAmmo", "reserveAmmo", "reloading") if k in row}
             projection.changes.append({"t": row["time_ms"], "p": p, **fields})
     readings = projection.shields.entries if projection.shields else views["armor"]

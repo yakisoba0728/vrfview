@@ -369,6 +369,15 @@ test('magazine and reload observations stop at replacement, even for the same mo
   }
 })
 
+test('legacy v1 ammunition without an equipped hand cannot restore a previous life', () => {
+  const m = replay([kill(500, 6, 1), revive(600, 1)], { states: [
+    { t: 100, p: 1, weapon: 'Ghost', magazineAmmo: 10, reserveAmmo: 30, reloading: true },
+    { t: 610, p: 1, magazineAmmo: 9, reserveAmmo: 30, reloading: true },
+  ] })
+  for (const key of ['weapon', 'magazineAmmo', 'reserveAmmo', 'reloading']) assert.equal(at(m, 610)[key], undefined)
+  assert.equal(at(m, 499).magazineAmmo, 10)
+})
+
 test('a pawn change cuts interpolation and the visible trail even without a recorded death', () => {
   const samples = [300, 10, 20, 30, 80, 5, 360, 120, 20, 0, 20, 5, 420, 240, 20, 0, 15, 10]
   const track = { p: 1, samples, cuts: [360] }

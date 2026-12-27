@@ -31,6 +31,9 @@ class VitalHistory {
       }
       if (prior && row.ult !== undefined && prior.ult !== row.ult) prior = { ...prior, ultReady: undefined }
       const next = { ...prior, ...row }
+      if (!next.weapon && (row.magazineAmmo != null || row.reserveAmmo != null || row.reloading != null)) {
+        next.magazineAmmo = next.reserveAmmo = next.reloading = undefined
+      }
       if (row.hp !== undefined) healthAt = row.t
       if (row.overheal !== undefined) overhealAt = row.t
       if (row.temporary) {
@@ -61,20 +64,14 @@ class VitalHistory {
   }
 }
 
-export function indexVitals({ players, rounds, states, tracks }: Bundle, lives: Lives) {
+export function indexVitals({ players, states, tracks }: Bundle, lives: Lives) {
   const rows = new Map(players.map(p => [p.id, [] as State[]]))
   for (const state of states) rows.get(state.p)!.push(state)
   return new Map(players.map(({ id }) => {
     const returns = lives.returns.get(id)!
-    const resets: Reset[] = rounds.slice(1).map((r, i) => {
-      const death = lastAt(lives.stats.get(id)!, r.start - 1)?.death
-      return { t: r.start, respawn: !!death && death.t >= rounds[i].start }
-    })
-    resets.push(...returns.map(({ t }) => ({ t, respawn: true })))
-    resets.sort((a, b) => a.t - b.t)
     const cuts = tracks.find(track => track.p === id)?.cuts?.map(t => ({ t })) ?? []
     cuts.push(...returns)
     cuts.sort((a, b) => a.t - b.t)
-    return [id, new VitalHistory(rows.get(id)!, resets, cuts, lives.losses.get(id)!)]
+    return [id, new VitalHistory(rows.get(id)!, lives.resets.get(id)!, cuts, lives.losses.get(id)!)]
   }))
 }

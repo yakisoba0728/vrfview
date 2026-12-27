@@ -661,3 +661,46 @@ test('ammo needs a matching component and outer plus a verified modern or class-
   assert.equal(player(m, 3).reloading, true)
   assert.equal(m.data.provenance.diagnostics.unverifiedFieldLayout, 3)
 })
+
+test('buy snapshots require fresh item evidence after death and observed side changes', async () => {
+  const actors = table('actors', [actor(30, '/Equippables/Guns/Rifles/AK/Weapon'), actor(31, '/Equippables/Armor/HeavyArmorItem')])
+  const full = t => [put(t, 10, 100, 30), put(t, 10, 101, 0), put(t, 10, 102, 31)]
+  const slots = [bind(0, 10, 100, 2, 3092365079), bind(0, 10, 101, 3, 15587442), bind(0, 10, 102),
+    bind(0, 10, 103, 5, 2867073273)]
+  const starts = [0, 1000, 2000, 3000, 4000, 5000]
+  const events = table('events', starts.map((time1, word0) => ({ group: 'roundStarted', time1, word0 }))
+    .concat({ time1: 1500, group: 'characterDeath', word0: 20, word1: 10 }))
+  const phases = starts.flatMap((t, i) => [...rpc(t + 90, 88, 'MulticastSetPhase', { NewPhase: 4 }),
+    ...rpc(t + 95, 88, 'RoundResults[' + i + ']', { RoundNumber: i, WinningTeam: i === 4 ? 'Blue' : 'Red', WinningTeamRole: 'attacker' })])
+  const fields = table('fields', [...slots, ...full(5), ...phases, put(1001, 10, 103, 0), put(2001, 10, 103, 0),
+    ...full(3001), put(4001, 10, 103, 0), put(5001, 10, 103, 0)].sort((a, b) => a.time_ms - b.time_ms))
+  const doc = await loadFiles([actors, fields, events, manifest(), table('movement', [move(10), move(20)])])
+  assert.deepEqual(doc.rounds.map(r => r.loadouts?.length ?? 0), [1, 1, 0, 1, 0, 0])
+  const m = new Replay(doc)
+  assert.deepEqual([4005, 3005, 2005, 1005].map(t => player(m, t).armorType), [undefined, 'Heavy', undefined, 'Heavy'])
+})
+
+test('old gun updates need a matching new equip after revival or a change of body', async () => {
+  const actors = table('actors', [actor(30, '/Equippables/Guns/Rifles/AK/Weapon'), actor(31, '/Equippables/Guns/Rifles/Carbine/Weapon')])
+  const registry = table('net_guids', [[103, 'MagazineAmmo', 30], [104, 'ReserveAmmo', 30],
+    [105, 'EquippableStateMachine', 30], [106, 'ReloadState', 30]].map(([net_guid, path, outer_net_guid]) =>
+    ({ net_guid, path, outer_net_guid })))
+  const mag = (t, n) => field(t, 30, 'AuthResourceAmount', n, { object_net_guid: 103 })
+  const fields = table('fields', [field(0, 30, 'Owner', 10), field(1, 10, 'NewCurrentEquippable', 30), mag(2, 10),
+    field(3, 30, 'AuthResourceAmount', 30, { object_net_guid: 104 }), field(4, 30, 'CurrentState', 106, { object_net_guid: 105 }),
+    ...rpc(500, 10, 'MulticastReceivePlayerResurrectEvent', { ResurrectedPlayer: 1 }),
+    mag(501, 9), field(600, 10, 'NewCurrentEquippable', 30), field(700, 11, 'NewCurrentEquippable', 31), mag(710, 8)])
+  const events = table('events', [{ group: 'characterDeath', time1: 300, word0: 20, word1: 10 }])
+  const roster = manifest({ players: [{ actor_net_guid: 1, character_net_guids: [10, 11] }, { actor_net_guid: 2, character_net_guid: 20 }] })
+  const doc = await loadFiles([actors, registry, fields, events, roster, table('movement', [move(10), move(20), move(11, 700)])])
+  assert.equal(doc.states.some(s => s.t === 501 || s.t === 710), false)
+  const m = new Replay(doc)
+  const snapshot = t => {
+    const p = player(m, t)
+    return [p.weapon, p.magazineAmmo]
+  }
+  assert.deepEqual([710, 610, 510, 299, 510].map(snapshot), [
+    ['Phantom', undefined], ['Vandal', 9], [undefined, undefined], ['Vandal', 10], [undefined, undefined],
+  ])
+  assert.equal(player(m, 510).reloading, undefined)
+})

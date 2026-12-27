@@ -1,10 +1,17 @@
 import type { Bundle, ReplayEvent } from './model.js'
+import { inRound, lastAt, roundIndex } from './time.js'
 import { labelFor } from './names.js'
 
 type Stats = { t: number, kills: number, deaths: number, death?: ReplayEvent }
 export type Lives = ReturnType<typeof indexLives>
 
-export function indexLives({ players }: Bundle, events: ReplayEvent[][]) {
+export function indexLives({ players, rounds, events }: Pick<Bundle, 'players' | 'rounds' | 'events'>) {
+  const byRound: ReplayEvent[][] = rounds.map(() => [])
+  for (const e of events) {
+    if (e.estimate && (e.kind === 'kill' || e.kind === 'revive')) continue
+    const i = roundIndex(rounds, e.t)
+    if (inRound(rounds, i, e.t)) byRound[i].push(e)
+  }
   const teams = new Map(players.map(p => [p.id, p.team]))
   const stats = new Map(players.map(p => [p.id, [] as Stats[]]))
   const returns = new Map(players.map(p => [p.id, [] as ReplayEvent[]]))
@@ -18,7 +25,7 @@ export function indexLives({ players }: Bundle, events: ReplayEvent[][]) {
     return next
   }
 
-  const changes = events.map(rows => {
+  const changes = byRound.map(rows => {
     const dead = new Set<number>()
     const actions = rows.filter(e => e.kind === 'kill' || e.kind === 'revive' || e.kind === 'damage')
     const accepted = []
@@ -61,5 +68,15 @@ export function indexLives({ players }: Bundle, events: ReplayEvent[][]) {
     }
     return accepted
   })
-  return { changes, credited, deaths, returns, losses, stats, simultaneous }
+  const resets = new Map(players.map(({ id }) => {
+    const points = rounds.slice(1).map((r, i) => {
+      const prior = rounds[i], death = lastAt(stats.get(id)!, r.start - 1)?.death
+      const swap = prior.sourceNumber !== undefined && r.sourceNumber === prior.sourceNumber + 1 &&
+        prior.attack && r.attack && prior.attack !== r.attack
+      return { t: r.start, respawn: !!swap || !!death && death.t >= prior.start }
+    })
+    points.push(...returns.get(id)!.map(({ t }) => ({ t, respawn: true })))
+    return [id, points.sort((a, b) => a.t - b.t)]
+  }))
+  return { byRound, changes, credited, deaths, returns, losses, stats, resets, simultaneous }
 }

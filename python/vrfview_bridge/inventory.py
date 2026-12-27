@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import defaultdict
+from itertools import pairwise
 
 from .observations import SLOTS, agent, armor_type, weapon
 from .source import timestamp
@@ -10,11 +12,55 @@ ITEMS = ("primary", "sidearm", "armorType")
 SIDEARMS = {"Classic", "Frenzy", "Shorty", "Ghost", "Compact Pistol", "Sheriff"}
 
 
+def _resets(rounds, events, players):
+    starts = [r["start"] for r in rounds]
+    actions = defaultdict(set)
+    for event in events:
+        kind = event["kind"]
+        if kind not in ("kill", "revive") or event.get("estimate"):
+            continue
+        p = event.get("target" if kind == "kill" else "p")
+        if p:
+            actions[event["t"], p].add(kind)
+    dead = defaultdict(set)
+    for (t, p), kinds in sorted(actions.items()):
+        i = bisect_right(starts, t) - 1
+        if i < 0 or t >= rounds[i]["end"] + (i == len(rounds) - 1):
+            continue
+        if "revive" in kinds:
+            yield t, p
+        # A tied death and return leave the prior life state unchanged.
+        if len(kinds) == 1:
+            if "kill" in kinds:
+                dead[i].add(p)
+            else:
+                dead[i].discard(p)
+    for i, (prev, current) in enumerate(pairwise(rounds)):
+        swap = (
+            prev.get("sourceNumber") is not None
+            and current.get("sourceNumber") == prev["sourceNumber"] + 1
+            and prev.get("attack")
+            and current.get("attack")
+            and prev["attack"] != current["attack"]
+        )
+        for p in players if swap else dead[i]:
+            yield current["start"], p
+
+
 class Inventory:
     def __init__(self):
         self.writes = []
         self.equipment = []
         self.modern = set()
+        self.hands = defaultdict(list)
+
+    def held(self, player, row):
+        history = self.hands[player]
+        index = bisect_right(history, row["time_ms"], key=lambda q: q[0])
+        return index and history[index - 1][1:] == (row["body"], row["item"])
+
+    def spawn(self, t, body):
+        self.writes.append((t, body, "spawn", None, None))
 
     def equip(self, t, body, value, legacy=False):
         # The legacy field keeps reporting stale items after the newer property takes over.
@@ -46,27 +92,59 @@ class Inventory:
             (row["time_ms"], row["actor_net_guid"], key, value, row.get("physical_row_ordinal"))
         )
 
-    def attach(self, rounds, pawns, classes):
+    def attach(self, rounds, pawns, classes, events=()):
         shields = []
         if not self.writes:
             return shields
         bindings = defaultdict(dict)
         contents, assigned = {}, {}
-        touched = {}
-        self.writes.sort(key=lambda entry: entry[0])
+        touched, active = {}, {}
+        bodies = defaultdict(list)
+        for body, player in pawns.items():
+            bodies[player].append(body)
+        cuts = [
+            (t, body, "reset", None, -1)
+            for t, player in _resets(rounds, events, bodies)
+            for body in bodies[player]
+        ]
+        writes = sorted(cuts + self.writes, key=lambda entry: entry[0])
         i = 0
+
+        def clear(t, body):
+            self.hands[pawns[body]].append((t, body, 0))
+            touched.pop(body, None)
+            if "armorType" in bindings[body]:
+                shields.append(
+                    {"time_ms": t, "physical_row_ordinal": -1, "character_net_guid": body, "slot": None}
+                )
+            for key in [k for k in contents if k[0] == body]:
+                del contents[key]
 
         def consume(limit):
             nonlocal i
-            while i < len(self.writes) and (limit is None or self.writes[i][0] <= limit):
-                t, body, key, value, ordinal = self.writes[i]
+            while i < len(writes) and (limit is None or writes[i][0] <= limit):
+                t, body, key, value, ordinal = writes[i]
                 i += 1
                 if body not in pawns:
                     continue
+                p = pawns[body]
                 slots = bindings[body]
-                if key == "held":
-                    equipped = _held(body, value, slots, contents, classes)
-                    self.equipment.append({"p": pawns[body], "t": t, **equipped})
+                if key == "reset":
+                    clear(t, body)
+                    continue
+                if key in ("held", "spawn"):
+                    prior = active.get(p)
+                    if prior and prior != body:
+                        clear(t, prior)
+                        self.equipment.append(
+                            {"p": p, "t": t, "weapon": None, "armorType": None, "armor": None}
+                        )
+                    active[p] = body
+                    if key == "held":
+                        self.hands[p].append((t, body, value))
+                        self.equipment.append(
+                            {"p": p, "t": t, **_held(body, value, slots, contents, classes)}
+                        )
                     continue
                 if isinstance(key, str):
                     if key in slots and slots[key] == value:

@@ -441,7 +441,9 @@ class ProjectionTests(unittest.TestCase):
         path.write_text("\n".join(history), encoding="utf-8")
         result = list(firearm_states(path))
         self.assertEqual([r["time_ms"] for r in result], [103, 104, 105, 106, 107, 110, 111])
-        self.assertEqual(result[0], {"time_ms": 103, "body": 10, "magazineAmmo": 0, "reserveAmmo": 30})
+        self.assertEqual(
+            result[0], {"time_ms": 103, "body": 10, "item": 20, "magazineAmmo": 0, "reserveAmmo": 30}
+        )
         self.assertTrue(result[1]["reloading"])
         self.assertFalse(result[3]["reloading"])
         self.assertIsNone(result[4]["magazineAmmo"])
@@ -628,10 +630,43 @@ class ProjectionTests(unittest.TestCase):
             doc["rounds"][1]["loadouts"], [{"p": 1, "primary": None, "sidearm": "Classic", "armorType": None}]
         )
         self.assertEqual(doc["provenance"]["layers"]["loadouts"], "partial")
+        events = self.read("events")
+        events[1].update(word0=12, word1=10)
+        self.table("events", events)
+        self.assertFalse(pack(self.root)["rounds"][1].get("loadouts"))
         # A damaged binding invalidates the prior row. No inference from a selected weapon.
         bad = ref(105, 2, 55, 0)
         self.table("fields", sorted([*self.read("fields"), bad], key=lambda r: r["time_ms"]))
         self.assertEqual(pack(self.root)["rounds"][0]["loadouts"], [])
+
+    def test_equipment_cuts_require_a_new_hand_and_current_slot_evidence(self):
+        inv = Inventory()
+        classes = {
+            20: "/Game/Equippables/Guns/Rifles/AK/Test",
+            21: "/Game/Equippables/Guns/Rifles/Carbine/Test",
+        }
+        rounds = [
+            {"sourceNumber": i, "start": i * 100, "live": i * 100 + 50, "end": i * 100 + 100, "attack": side}
+            for i, side in enumerate(("Red", "Red", "Blue", "Blue", "Red", "Blue"))
+        ]
+        for slot, name in enumerate(("primary", "sidearm", "armorType", "C"), start=1):
+            inv.writes.append((0, 10, name, slot, 1))
+        for t in (5, 305):
+            for slot, value in enumerate((20, 0, 0), start=1):
+                inv.writes.append((t, 10, slot, value, 2))
+        for t in (110, 210, 420, 510):
+            inv.writes.append((t, 10, 4, 0, 3))
+        inv.equip(15, 10, 20)
+        inv.equip(320, 10, 20)
+        inv.equip(355, 11, 21)
+        inv.attach(rounds, {10: 1, 11: 1}, classes)
+        self.assertEqual([len(r.get("loadouts", [])) for r in rounds], [1, 1, 0, 1, 0, 0])
+        ammo = {"body": 10, "item": 20}
+        self.assertEqual(
+            [bool(inv.held(1, dict(ammo, time_ms=t))) for t in [110, 210, 335, 360]],
+            [True, False, True, False],
+        )
+        self.assertTrue(inv.held(1, {"body": 11, "item": 21, "time_ms": 356}))
 
     def test_movement_needs_no_threads_on_either_arrow_version(self):
         self.assertEqual(Export(self.root).tracks({10: 1}, 0)[0]["samples"][::6], [12, 21])

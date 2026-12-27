@@ -27,7 +27,7 @@ class Firearms:
             for key in (*AMMO.values(), "reloading")
             if key in current or key in previous
         }
-        yield {"time_ms": t, "body": body, **change}
+        yield {"time_ms": t, "body": body, "item": gun, **change}
 
     def observe(self, t, actor, field, value, component, state):
         if not timestamp(value):
