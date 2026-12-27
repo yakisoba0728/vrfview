@@ -61,7 +61,7 @@ def coverage(bundle, export, views, direct_resets=()):
     if "lives" in views or direct_resets:
         totals["respawnPoses"] = sum(bool(row.get("projected")) for row in views.get("lives", direct_resets))
         layers["respawnPoses"] = (
-            "partial" if direct_resets else "present" if totals["respawnPoses"] else "empty"
+            "partial" if "lives" not in views else "present" if totals["respawnPoses"] else "empty"
         )
     layers["loadouts"] = (
         "present"

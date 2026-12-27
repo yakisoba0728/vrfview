@@ -305,7 +305,10 @@ class Export:
         with pq.ParquetFile(self.root / "movement.parquet", pre_buffer=False) as source:
             if not set(MOVEMENT) <= set(source.schema_arrow.names):
                 raise ValueError("Export movement schema needs time, character, position and rotation")
-            for batch in source.iter_batches(columns=list(MOVEMENT), use_threads=False):
+            columns = list(MOVEMENT)
+            if resets and "packet_id" in source.schema_arrow.names:
+                columns.append("packet_id")
+            for batch in source.iter_batches(columns=columns, use_threads=False):
                 cols = [batch.column(c).to_numpy(zero_copy_only=False) for c in MOVEMENT]
                 t, x, _, z, _, _, guid = cols
                 bad = np.zeros(len(t), dtype=bool)
@@ -319,30 +322,50 @@ class Export:
                 parked = (np.abs(x + 50000) <= 2000) & (np.abs(z + 49900) <= 2000)
                 self.diag["parked"] += int(parked.sum())
                 valid = ~(bad | parked)
-                # Preserve same-tick body corrections across Arrow batches.
-                bodies, inverse = np.unique(guid[valid], return_inverse=True)
+                # A rejected first observation still disqualifies a pending reset pose.
+                include = valid | (
+                    bool(resets)
+                    & (t >= 0)
+                    & (t <= MAX_SAFE)
+                    & (t == np.floor(t))
+                    & (guid > 0)
+                    & (guid <= MAX_SAFE)
+                    & (guid == np.floor(guid))
+                )
+                bodies, inverse = np.unique(guid[include], return_inverse=True)
                 owners = np.array([owners_by_body.get(int(body), 0) for body in bodies], dtype=np.int64)[
                     inverse
                 ]
-                self.diag["unknownPawn"] += int((owners == 0).sum())
-                data = np.column_stack([c[valid] for c in cols])
+                self.diag["unknownPawn"] += int(((owners == 0) & valid[include]).sum())
+                if resets:
+                    cols.append(
+                        batch.column("packet_id").to_numpy(zero_copy_only=False)
+                        if "packet_id" in columns
+                        else np.full(len(t), -1)
+                    )
+                data = np.column_stack([c[include] for c in cols]).astype(np.float64, copy=False)
+                data[~valid[include], 1] = np.nan
                 for player in np.unique(owners):
                     if player:
                         pieces[int(player)].append(data[owners == player])
         tracks = []
         for player, segments in sorted(pieces.items()):
-            poses = (resets or {}).get(player)
-            if poses:
-                segments.insert(0, np.asarray(poses, dtype=np.float64))
             frames = np.concatenate(segments)
             if (np.diff(frames[:, 0]) < 0).any():
                 frames = frames[np.argsort(frames[:, 0], kind="stable")]
+            poses = (resets or {}).get(player)
+            if poses:
+                frames = insert_resets(frames, poses, self.classes)
+            frames = frames[np.isfinite(frames[:, 1])]
+            if not len(frames):
+                continue
             unique = np.r_[np.diff(frames[:, 0]) != 0, True]
             self.diag["duplicateTimes"] += int((~unique).sum())
             frames = frames[unique]
             changes = frames[1:, 6] != frames[:-1, 6]
-            if poses:
-                changes |= np.isin(frames[1:, 0], [r[0] for r in poses])
+            times = {r["time_ms"] for r in poses or ()}
+            if times:
+                changes |= np.isin(frames[1:, 0], list(times))
             cuts = frames[1:, 0][changes].astype("int64").tolist()
             if hz:
                 frames = sample_frames(frames, hz, boundaries, changes)
@@ -354,9 +377,40 @@ class Export:
             tracks.append({"p": player, "samples": samples})
             if cuts:
                 tracks[-1]["cuts"] = cuts
+            if gaps := sorted(t for t in times.difference(cuts) if t > samples[0]):
+                tracks[-1]["gaps"] = gaps
         if not tracks:
             raise ValueError("Export has no finite movement for known player bodies")
         return tracks
+
+
+def insert_resets(frames, poses, classes):
+    """Require the first following observation in the same life, as in vrfkit's life report."""
+    clock, extra = frames[:, 0], []
+    poses.sort(key=lambda r: (r["time_ms"], r.get("packet") or 0))
+    for index, row in enumerate(poses):
+        t, body, packet = row["time_ms"], row["body"], row.get("packet")
+        i = np.searchsorted(clock, t)
+        while i < len(clock) and clock[i] == t and packet is not None and 0 <= frames[i, 7] < packet:
+            frames[i, 1] = np.nan
+            i += 1
+        if i == len(clock) or not t < clock[i] <= t + 480 or not row.get("at"):
+            continue
+        if index + 1 < len(poses) and poses[index + 1]["time_ms"] <= clock[i]:
+            continue
+        life = classes.current(body, t, packet)
+        p = frames[i, 7]
+        if (
+            life
+            and frames[i, 6] == body
+            and np.isfinite(frames[i, 1])
+            and life.contains(clock[i], int(p) if np.isfinite(p) and p >= 0 else None)
+        ):
+            extra.append([t, *row["at"], row["yaw"], 0, body, -1])
+            row["projected"] = True
+    if not extra:
+        return frames
+    return np.insert(frames, np.searchsorted(clock, np.asarray(extra)[:, 0]), extra, axis=0)
 
 
 def sample_frames(frames, hz, boundaries, changes):

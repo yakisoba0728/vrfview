@@ -386,8 +386,10 @@ def _project(name, row):
             "state": row["target"]["player_state_net_guid"],
             "caster": (row.get("caster") or {}).get("player_state_net_guid"),
         }
-        if row["function"] == "MulticastResetForRespawn" and (row.get("movement") or {}).get("following"):
-            event.update(at=row.get("translation"), yaw=row.get("yaw_degrees"))
+        if row["function"] == "MulticastResetForRespawn":
+            event["packet"] = row.get("packet_id")
+            if (row.get("movement") or {}).get("following"):
+                event.update(at=row.get("translation"), yaw=row.get("yaw_degrees"))
         if row["function"].startswith("MulticastReceivePlayerTemporaryDeathEvent"):
             event["instant"] = row.get("recovers_instantly")
         return event

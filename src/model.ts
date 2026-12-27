@@ -104,7 +104,7 @@ export type ReplayEvent = {
   estimate?: boolean
 }
 export const STRIDE = 6
-export type Track = { p: number, samples: number[], cuts?: number[] }
+export type Track = { p: number, samples: number[], cuts?: number[], gaps?: number[] }
 export type Status = 'present' | 'partial' | 'empty' | 'unavailable'
 export type Provenance = {
   source: string
@@ -226,6 +226,14 @@ export function validate(value: unknown): Bundle {
         while (offset < a.length && a[offset] < cut) offset += STRIDE
         check(a[offset] === cut, 'track cut order')
         offset += STRIDE
+      }
+    }
+    if (track.gaps !== undefined) {
+      check(Array.isArray(track.gaps), 'track gaps')
+      let previous = a[0]
+      for (const gap of track.gaps) {
+        check(timestamp(gap) && gap > previous, 'track gap order')
+        previous = gap
       }
     }
     for (let i = 0; i < a.length; i += STRIDE) {

@@ -125,7 +125,7 @@ class Projection:
                         item(t=t, kind="revive", p=p, caster=self.states.get(values.get("ResurrectorPlayer")))
                     )
             elif name == "MulticastResetForRespawn":
-                if pose := reset_pose(self.source, t, values, self.pawns, self.effects):
+                if pose := reset_pose(self.source, t, values, self.pawns, self.effects, order.packet):
                     self.resets.append(pose)
             elif name.startswith("MulticastReceivePlayerTemporaryDeathEvent"):
                 if p := self.states.get(values.get("DownedPlayer")):
@@ -176,23 +176,22 @@ class Projection:
         boundaries.update(s["t"] for s in self.changes if "temporary" in s)
         resets = defaultdict(list)
         for row in self.views.get("lives", self.resets):
+            if row.get("function", "MulticastResetForRespawn") != "MulticastResetForRespawn":
+                continue
             t = row["time_ms"]
             boundaries.add(t)
             p = self.pawns.get(row["body"])
+            if not p or "state" in row and p != self.states.get(row["state"]):
+                continue
             at = xyz(row.get("at"), self.diag)
             if (
                 not at
-                or not p
-                or "state" in row
-                and p != self.states.get(row["state"])
                 or not finite(row.get("yaw"))
+                or abs(at[0] + 50000) <= 2000
+                and abs(at[2] + 49900) <= 2000
             ):
-                continue
-            if abs(at[0] + 50000) <= 2000 and abs(at[2] + 49900) <= 2000:
-                continue
-            # vrfkit accepts yaw-only reset transforms and identifies the following movement.
-            resets[p].append([t, *at, row["yaw"], 0, row["body"]])
-            row["projected"] = True
+                row["at"] = None
+            resets[p].append(row)
         tracks = self.source.tracks(
             self.pawns, hz, boundaries=sorted(boundaries), summons=self.effects.pawn_tracks, resets=resets
         )

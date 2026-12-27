@@ -298,15 +298,15 @@ def event_groups(export, inventory, views=()):
         yield call()
 
 
-def reset_pose(export, t, values, pawns, actors):
+def reset_pose(export, t, values, pawns, actors, packet):
     actor = values.get("ShooterCharacter")
-    if actor not in pawns or not actors.current(actor, t):
+    if actor not in pawns or not actors.current(actor, t, packet):
         return
     rotation, at, scale = (xyz(values.get(k), export.diag) for k in ("249", "Translation", "Scale3D"))
     if not at or not rotation or rotation[:2] != [0, 0] or abs(rotation[2]) > 1 or scale != [1, 1, 1]:
         return
     yaw = math.degrees(2 * math.asin(rotation[2])) % 360
-    return {"time_ms": t, "body": actor, "at": at, "yaw": yaw % 360}
+    return {"time_ms": t, "body": actor, "at": at, "yaw": yaw % 360, "packet": packet}
 
 
 def tag_table(manifest):

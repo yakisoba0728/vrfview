@@ -69,7 +69,8 @@ export function indexVitals({ players, states, tracks }: Bundle, lives: Lives) {
   for (const state of states) rows.get(state.p)!.push(state)
   return new Map(players.map(({ id }) => {
     const returns = lives.returns.get(id)!
-    const cuts = tracks.find(track => track.p === id)?.cuts?.map(t => ({ t })) ?? []
+    const track = tracks.find(track => track.p === id)
+    const cuts = [...track?.cuts ?? [], ...track?.gaps ?? []].map(t => ({ t }))
     cuts.push(...returns)
     cuts.sort((a, b) => a.t - b.t)
     return [id, new VitalHistory(rows.get(id)!, lives.resets.get(id)!, cuts, lives.losses.get(id)!)]

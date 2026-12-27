@@ -4,14 +4,16 @@ import { vector } from './interchange.js'
 import type { Resolve, Row } from './interchange.js'
 import { sampleAfter } from './motion.js'
 
-export type Reset = { t: number, body: number, at: Vec, yaw: number }
+export type Reset = {
+  t: number, body: number, at: Vec, yaw: number, packet?: number, projected?: boolean
+  life: { end?: number, closePacket?: number }
+}
 type Tail = { id: number, t: number, x: number, y: number, z: number, yaw: number, pitch: number }
 
-export function resetPose(t: number, payload: Row): Reset | undefined {
+export function resetPose(t: number, payload: Row) {
   const body = payload.ShooterCharacter, at = vector(payload.Translation)
   const rot = vector(payload['249']), scale = vector(payload.Scale3D)
   if (!timestamp(body) || !body || !at || !rot || rot[0] || rot[1] || Math.abs(rot[2]) > 1 || !scale?.every(v => v === 1)) return
-  if (Math.abs(at[0] + 50000) <= 2000 && Math.abs(at[2] + 49900) <= 2000) return
   return { t, body, at, yaw: (360 + 360 * Math.asin(rot[2]) / Math.PI) % 360 }
 }
 
@@ -21,17 +23,19 @@ export class MotionReader {
   private lastBody = new Map<number, number>()
   private boundaries: number[]
   private resets = new Map<number, Reset[]>()
-  private projected: Reset[] = []
+  private boundariesByOwner: Reset[] = []
   private pending = new Map<number, Tail>()
 
   constructor(private tracks: Map<number, number[]>, private owners: Map<number, number>,
     boundaries: number[], private diag: Record<string, number>, resets: Reset[]) {
-    for (const pose of resets) {
-      if (!owners.has(pose.body)) continue
+    for (const pose of resets.sort((a, b) => a.t - b.t || (a.packet ?? 0) - (b.packet ?? 0))) {
+      const owner = owners.get(pose.body)
+      if (!owner) continue
+      this.boundariesByOwner.push(pose)
       boundaries.push(pose.t)
-      const list = this.resets.get(pose.body) ?? []
+      const list = this.resets.get(owner) ?? []
       list.push(pose)
-      this.resets.set(pose.body, list)
+      this.resets.set(owner, list)
     }
     this.boundaries = boundaries.sort((a, b) => a - b)
   }
@@ -39,14 +43,16 @@ export class MotionReader {
   attachCuts(resolve: Resolve, tracks: Track[]) {
     let count = 0
     const byPlayer = new Map(tracks.map(track => [track.p, track]))
-    for (const { body, t } of this.projected) {
+    for (const { body, t, projected } of this.boundariesByOwner) {
       const p = resolve(body)
       const track = p && byPlayer.get(p)
       if (!track) continue
       const offset = sampleAfter(track.samples, t) - STRIDE
-      if (offset < 0 || track.samples[offset] !== t) continue
-      count++
-      if (offset) (track.cuts ??= []).push(t)
+      if (offset < 0) continue
+      if (track.samples[offset] === t) {
+        if (projected) count++
+        if (offset) (track.cuts ??= []).push(t)
+      } else if (track.gaps?.at(-1) !== t) (track.gaps ??= []).push(t)
     }
     for (const track of tracks) if (track.cuts) track.cuts = [...new Set(track.cuts)].sort((a, b) => a - b)
     return count
@@ -56,6 +62,19 @@ export class MotionReader {
     const id = r.shooter_character_net_guid ?? r.character_net_guid, t = r.time_ms
     const pos = record(r.position) ? r.position : undefined
     const x = pos?.x ?? r.pos_x, y = pos?.y ?? r.pos_y, z = pos?.z ?? r.pos_z
+    const packet = timestamp(r.packet_id) ? r.packet_id : undefined
+    let pose: Reset | undefined
+    if (timestamp(id) && timestamp(t) && this.resets.size) {
+      const owner = this.owners.get(id), resets = owner && this.resets.get(owner)
+      if (owner && resets) {
+        while (resets.length && resets[0].t <= t) {
+          const next = resets[0]
+          if (t === next.t && packet !== undefined && next.packet !== undefined && packet < next.packet) return 0
+          pose = resets.shift()
+        }
+        if (!resets.length) this.resets.delete(owner)
+      }
+    }
     if (!timestamp(id) || !id || !timestamp(t) || !spatial(x) || !spatial(y) || !spatial(z) || !spatial(r.yaw) || !spatial(r.pitch)) {
       this.diag.skippedMovement++
       this.diag.nonFinite += [t, x, y, z, r.yaw, r.pitch].filter(n => typeof n === 'number' && !Number.isFinite(n)).length
@@ -65,11 +84,13 @@ export class MotionReader {
       this.diag.parked++
       return 0
     }
-    const pending = this.resets.get(id)
-    while (pending?.length && pending[0].t <= t) {
-      const pose = pending.shift()!
-      this.projected.push(pose)
-      this.queue(id, pose.t, ...pose.at, pose.yaw, 0)
+    if (pose && pose.body === id && pose.t < t && t - pose.t <= 480) {
+      const { end, closePacket } = pose.life
+      const active = end === undefined || t < end || t === end && packet !== undefined && closePacket !== undefined && packet < closePacket
+      if (active && (Math.abs(pose.at[0] + 50000) > 2000 || Math.abs(pose.at[2] + 49900) > 2000)) {
+        this.queue(id, pose.t, ...pose.at, pose.yaw, 0)
+        pose.projected = true
+      }
     }
     return this.queue(id, t, x, y, z, r.yaw, r.pitch)
   }

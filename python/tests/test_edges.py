@@ -241,7 +241,7 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(source.diag["unknownPawn"], 1)
 
     def test_verified_respawn_pose_breaks_interpolation_before_matching_movement(self):
-        resets = {1: [[18, 111, 12, 13, 90, 0, 10]]}
+        resets = {1: [{"time_ms": 18, "at": [111, 12, 13], "yaw": 90, "body": 10}]}
         track = Export(self.root).tracks({10: 1}, 12, resets=resets)[0]
         self.assertEqual(track["cuts"], [18])
         i = track["samples"][::6].index(18) * 6

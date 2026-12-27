@@ -167,6 +167,48 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(doc["provenance"]["counts"]["respawnPoses"], 1)
         self.assertIn({"t": 22, "p": 1, "temporary": "instant"}, doc["states"])
 
+    def test_reset_boundaries_require_first_same_life_movement(self):
+        self.rpc(
+            100,
+            88,
+            "MulticastResetForRespawn",
+            ShooterCharacter=10,
+            Translation="(315,42,7)",
+            Scale3D="(1,1,1)",
+            **{"249": "(0,0,0.5)"},
+        )
+        path = self.root / "movement.parquet"
+        base, other = pq.read_table(path).to_pylist()[:2]
+
+        def move(t, x=60, body=10, packet=101):
+            return dict(base, time_ms=t, pos_x=x, character_net_guid=body, packet_id=packet)
+
+        for later, expected in [
+            ([], None),
+            ([move(100, 45)], 45),
+            ([move(580)], 315),
+            ([move(581)], None),
+            ([move(150, body=20), move(200)], None),
+            ([move(100, 35, packet=99), move(150)], 315),
+            ([move(120, float("nan")), move(150)], None),
+            ([move(150)], "reopened"),
+        ]:
+            if expected == "reopened":
+                actors = self.root / "actors.parquet"
+                rows = pq.read_table(actors).to_pylist()
+                rows += [dict(rows[0], event="close", time_ms=110), dict(rows[0], time_ms=120)]
+                pq.write_table(pa.Table.from_pylist(sorted(rows, key=lambda row: row["time_ms"])), actors)
+                expected = None
+            pq.write_table(pa.Table.from_pylist([move(0, 5), *later]), path)
+            doc = self.project()
+            track = doc["tracks"][0]
+            a = track["samples"]
+            self.assertEqual(dict(zip(a[::6], a[1::6], strict=True)).get(100), expected)
+            self.assertIn(100, track["gaps" if expected is None else "cuts"])
+            self.assertEqual(doc["provenance"]["counts"]["respawnPoses"], int(expected == 315))
+        pq.write_table(pa.Table.from_pylist([other]), path)
+        self.assertEqual(self.project()["provenance"]["counts"]["respawnPoses"], 0)
+
     def test_downed_recovery_requires_the_same_pawn_and_timer(self):
         path = self.root / "actors.parquet"
         actors = pq.read_table(path).to_pylist()

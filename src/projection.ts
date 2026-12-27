@@ -198,8 +198,9 @@ export class Projection {
     else if (name.startsWith('Bomb')) this.spike.rpc(t, id, component, name, payload, order)
     else if (name === 'MulticastSetPhase' && time(payload.NewPhase)) this.rounds.phases.push([t, payload.NewPhase])
     else if (name === 'MulticastResetForRespawn') {
-      const pose = resetPose(t, payload)
-      if (pose && this.actors.life(pose.body, t)) this.resets.push(pose)
+      const pose = resetPose(t, payload), packet = num(order?.packet)
+      const life = pose && this.actors.life(pose.body, t, packet)
+      if (pose && life) this.resets.push({ ...pose, life, packet })
     } else if (name.startsWith('MulticastReceivePlayerTemporaryDeathEvent') && time(payload.DownedPlayer)) {
       this.temporary.push({ t, state: payload.DownedPlayer, temporary: payload.bRecoversInstantly === true ? 'instant' : 'down' })
     } else if (name === 'MulticastRecoverWhileDowned' && Object.hasOwn(payload, 'RecoveredByPlayer')) {
@@ -299,7 +300,8 @@ export class Projection {
         const path = this.actors.path(id, t)
         const coords = wallPayload(path, name, fieldsOf(this.manifest, exportedClass(path) + ':' + name), payload)
         if (coords) this.actors.wall(t, id, name, coords)
-      } else this.rpc(t, id, num(r.object_net_guid) ?? 0, name, payload)
+      } else this.rpc(t, id, num(r.object_net_guid) ?? 0, name, payload,
+        { packet: r.packet_id, channel: undefined, group: r.export_group_path })
     }
   }
 

@@ -505,6 +505,38 @@ test('a downed player can return in a partial recording with no health update', 
   assert.equal(player(match, 649, 2).temporary, 'down')
 })
 
+test('reset gaps stop old motion, require same-life corroboration, and count only inserted poses', async () => {
+  const payload = { ShooterCharacter: 10, 249: '(0,0,0.5)', Translation: '(315,42,7)', Scale3D: '(1,1,1)' }
+  const name = 'MulticastResetForRespawn', path = '/Characters/Phoenix/Phoenix_PC'
+  const players = [{ actor_net_guid: 1, character_net_guid: 10, character_net_guids: [11] }]
+  for (const [later, x, reopen] of [
+    [[], undefined], [[move(10, 100, 45)], 45], [[move(10, 580, 60)], 315], [[move(10, 581, 60)], undefined],
+    [[move(11, 150, 50), move(10, 200, 55)], undefined], [[move(10, 150, 60)], undefined, true],
+    [[{ ...move(10, 100, 35), packet_id: 99 }, move(10, 150, 60)], 315],
+    [[{ ...move(10, 130, -50000), pos_z: -49900 }, move(10, 150, 60)], undefined],
+  ]) {
+    const actors = [actor(10, path), actor(11, path), ...reopen ? [close(10, 110), actor(10, path, 120)] : []]
+    const moves = [move(10, 0, 5), ...later]
+    const cases = [
+      [table('actors', actors), table('movement', moves), table('fields', rpc(100, 30, name, payload))],
+      [ndjson('events', [...actors.map(r => ({ ...r, type: r.event === 'open' ? 'actor_spawned' : 'actor_closed',
+        replication_class_path: path })), { type: 'rpc_received', time_ms: 100, packet_id: 100,
+        actor_net_guid: 30, function_name: name, payload }].sort((a, b) => a.time_ms - b.time_ms)), ndjson('movement', moves)],
+    ]
+    for (const files of cases) {
+      const data = await loadFiles([manifest({ players }), ...files])
+      assert.equal(data.provenance.counts.respawnPoses, Number(x === 315))
+      const replay = new Replay(data)
+      for (const t of [99, 100, 700, 100, 99]) {
+        if (t === 700) replay.frame(t)
+        else assert.equal(replay.pose(1, t)?.x, t === 99 ? 5 : x)
+      }
+      const packed = await loadFiles([new File([JSON.stringify(data)], 'sample.json')])
+      assert.equal(new Replay(packed).pose(1, 100)?.x, x)
+    }
+  }
+})
+
 test('yaw-only reset poses cut interpolation and temporary deaths preserve KDA across seeks', async () => {
   const actors = table('actors', [actor(10, '/Characters/Phoenix/Phoenix_PC'), actor(20, '/Characters/Grenadier/Grenadier_PC')])
   const reset = (t, rotation = '(0,0,0.5)') => rpc(t, 50, 'MulticastResetForRespawn',

@@ -79,7 +79,9 @@ The [life index](../src/lives.ts) applies the same rule to every input format. E
 
 ### Tracks
 
-A track is `{p, samples, cuts?}`. `p` references a player. Every six consecutive numbers in the flat, non-empty `samples` array are **`[t, x, y, z, yaw, pitch]`**. Times strictly increase within each track. At yaw 0° the player faces positive world X. Positive yaw turns toward positive world Y. Optional `cuts` are strictly increasing sample timestamps after the first sample. A cut begins a new continuous span, for example when the observed pawn changes.
+A track is `{p, samples, cuts?, gaps?}`. `p` references a player. Every six consecutive numbers in the flat, non-empty `samples` array are **`[t, x, y, z, yaw, pitch]`**. Times strictly increase within each track. At yaw 0° the player faces positive world X. Positive yaw turns toward positive world Y. Optional `cuts` are strictly increasing sample timestamps after the first sample. A cut begins a new continuous span, for example when the observed pawn changes.
+
+Optional `gaps` are strictly increasing reset timestamps after the first sample where no position was established. Stop interpolating at the reset and hide the player until another sample arrives. A reset transform can supply a point only when the first following movement is valid, belongs to the same body and life, and arrives within 480 ms. A measured same-tick correction takes precedence. Packet order breaks ties where available. Only inserted transforms count toward `respawnPoses`.
 
 The packer joins known pawn lifetimes, rejects ambiguous ownership and removes parked coordinates using X and Z. It can include typed reset poses. It keeps the last correction at each timestamp, then retains actual samples per time bin and around boundaries such as gaps, returns, cuts and teleports. `sampleHz: 0` keeps distinct source times.
 
