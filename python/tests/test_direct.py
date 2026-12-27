@@ -4,15 +4,23 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 from test_pack import fixture
 from vrfview_bridge import pack
 from vrfview_bridge.combat import match_hits
 from vrfview_bridge.observations import CHECKSUMS
+from vrfview_bridge.source import sample_frames
 
 
 class DirectTests(unittest.TestCase):
+    def test_diagonal_discontinuities_survive_sampling(self):
+        for tick in (40, 49, 50, 51):
+            for delta in ((400, 400, 0), (300, 0, 400)):
+                a = np.array([[0, 0, 0, 0], [tick, *delta], [100, *delta]], dtype=float)
+                np.testing.assert_array_equal(sample_frames(a, 12, [], np.zeros(2, bool)), a)
+
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)

@@ -341,7 +341,7 @@ def sample_frames(frames, hz, boundaries, changes):
     keep = np.r_[True, np.diff(clock * hz // 1000) != 0]
     keep[-1] = True
     gaps = np.diff(clock) > 1000
-    jumps = np.maximum.reduce([np.abs(np.diff(frames[:, i])) for i in (1, 2, 3)]) >= 500
+    jumps = sum(np.square(np.diff(frames[:, i])) for i in (1, 2, 3)) >= 500**2
     edges = np.flatnonzero(changes | gaps | jumps)
     keep[edges] = keep[edges + 1] = True
     indices = np.searchsorted(clock, boundaries)

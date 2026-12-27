@@ -105,8 +105,8 @@ export class MotionReader {
     }
     if (last >= 0) {
       const prev = samples[last]
-      if (changed || t - prev > 1000 || Math.abs(x - samples[last + 1]) >= 500 || Math.abs(y - samples[last + 2]) >= 500 ||
-          Math.abs(z - samples[last + 3]) >= 500 || this.boundaries[sampleAfter(this.boundaries, prev, 1)] <= t) {
+      if (changed || t - prev > 1000 || Math.hypot(x - samples[last + 1], y - samples[last + 2], z - samples[last + 3]) >= 500 ||
+          this.boundaries[sampleAfter(this.boundaries, prev, 1)] <= t) {
         this.pinned.set(id, t)
       } else if (last >= STRIDE && this.pinned.get(id) !== prev &&
           Math.floor(prev * 12 / 1000) === Math.floor(samples[last - STRIDE] * 12 / 1000)) samples.length = last

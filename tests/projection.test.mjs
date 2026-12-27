@@ -500,6 +500,15 @@ test('a self-attributed fall needs a unique hit and an aligned kill counter befo
   assert.deepEqual(await run([...hit, ...hit, score(1)]), [2, undefined, 0])
 })
 
+test('diagonal jumps retain both samples and respect the 50 ms playback threshold on seeks', async () => {
+  for (const tick of [40, 49, 50, 51]) for (const [x, y, z] of [[400, 400, 0], [300, 0, 400]]) {
+    const after = t => ({ ...move(10, t, x), pos_y: 200 + y, pos_z: 5 + z })
+    const replay = new Replay(await loadFiles([manifest(), table('movement', [move(10), after(tick), after(100)])]))
+    const mid = tick <= 50 ? 0 : x * 0.5
+    assert.deepEqual([tick / 2, tick, tick / 2].map(t => replay.pose(1, t).x), [mid, x, mid])
+  }
+})
+
 test('same-tick corrections are resolved before deciding whether a jump needs two samples', async () => {
   const movement = table('movement', [move(10, 0, 10), move(10, 20, 12), move(10, 43, 14),
     move(10, 43, 890), move(10, 55, 895), move(10, 92, 900)])
