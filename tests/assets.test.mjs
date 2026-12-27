@@ -6,6 +6,8 @@ import {
 import { calibration, apply } from '../dist/geometry.js'
 import { damageTable } from '../dist/reference.js'
 import { eventSlot, labelFor, skillWeapon } from '../dist/names.js'
+import { Descriptions } from '../dist/descriptions.js'
+import { setLanguage, t } from '../dist/i18n.js'
 
 const url = part => 'https://media.valorant-api.com/' + part + '/displayicon.png'
 const callout = { regionName: '지점', superRegionName: 'A', location: { x: 100, y: 200 } }
@@ -57,6 +59,29 @@ test('English, Korean and engine identifiers match the active catalogue without 
   assert.equal(labelFor('agents', '케이/오', 'en'), 'KAY/O')
   assert.equal(labelFor('maps', 'Jam', 'ko'), '로터스')
   assert.equal(labelFor('weapons', 'Revolver', 'ko'), '셰리프')
+})
+
+test('ambiguous families use a localized label until an explicit slot identifies the skill', () => {
+  for (const lang of ['ko', 'en']) {
+    setLanguage(lang)
+    for (const [code, kind, a, b] of [['Gumshoe', 'trap', 3, 4], ['Mage', 'wall', 4, 9],
+      ['Nox', 'trap', 4, 5], ['Sarge', 'ground', 4, 9], ['Pandemic', 'ground', 3, 9]]) {
+      const art = new Art(lang), event = { kind, effectAgent: code, t: 0 }
+      const info = new Descriptions({ art, replay: { data: { players: [] } } })
+      const label = info.describe(event)
+      assert.ok(label.includes(t(kind)) && label.includes(art.agent(code)))
+      const skills = new Map()
+      for (const slot of [a, b]) {
+        const key = eventSlot({ ...event, slot }, code)
+        skills.set(key, { slot: key, name: 'skill' + slot, image: {} })
+      }
+      art.abilities.set(code, skills)
+      assert.equal(info.describe(event), label)
+      assert.equal(art.skill(event), undefined)
+      for (const slot of [a, b]) assert.equal(art.skill({ ...event, slot }).name, 'skill' + slot)
+      if (kind === 'ground') assert.equal(art.skill({ ...event, kind: 'cells' }), undefined)
+    }
+  }
 })
 
 test('inventory slots override effect kind, and a victim cannot supply a flash ability', () => {

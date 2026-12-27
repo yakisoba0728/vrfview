@@ -1,4 +1,5 @@
 /** Local labels for offline use and catalog misses. */
+import classes from './classes.js'
 import type { ReplayEvent } from './model.js'
 
 export const normalize = (name?: string) => name?.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') ?? ''
@@ -67,31 +68,18 @@ export type AbilitySlot = typeof slots[number]
 export const slotKeys: Record<AbilitySlot, string> = { Grenade: 'C', Ability1: 'Q', Ability2: 'E', Ultimate: 'X' }
 export const byInventory: Record<number, AbilitySlot> = { 3: 'Grenade', 4: 'Ability1', 5: 'Ability2', 9: 'Ultimate' }
 
-// A Chamber slow requires its source because two abilities can cause it.
-const effects: Record<string, Partial<Record<ReplayEvent['kind'], AbilitySlot>>> = {
-  Jett: { smoke: 'Grenade' },
-  Hush: { blind: 'Ability1' },
-  Miks: { smoke: 'Ability2' },
-  Clove: { smoke: 'Ability2', ground: 'Ability1' },
-  Omen: { smoke: 'Ability2', blind: 'Ability1' },
-  Brimstone: { smoke: 'Ability2', ground: 'Ability1' },
-  Astra: { smoke: 'Ability2', wall: 'Ultimate' },
-  Viper: { smoke: 'Ability1', wall: 'Ability2', ground: 'Grenade' },
-  Harbor: { smoke: 'Ability2', wall: 'Ability1' },
-  Cypher: { smoke: 'Ability1', trap: 'Grenade' },
-  Sage: { wall: 'Grenade', ground: 'Ability1' },
-  Neon: { wall: 'Grenade' },
-  Chamber: { trap: 'Grenade' },
-  Killjoy: { ground: 'Grenade', trap: 'Ability1' },
-  Phoenix: { ground: 'Ability1', wall: 'Grenade', blind: 'Ability2' },
-  Skye: { blind: 'Ability2' },
-  Reyna: { blind: 'Grenade' },
-  Vyse: { ground: 'Grenade', wall: 'Ability1', blind: 'Ability2' },
-  Deadlock: { wall: 'Grenade', trap: 'Ability1' },
-  'KAY/O': { ground: 'Grenade', blind: 'Ability1' },
-  Breach: { blind: 'Ability1' },
-  Gekko: { ground: 'Grenade', blind: 'Ability2' },
-  Iso: { wall: 'Grenade' },
+const effects = new Map<string, AbilitySlot | undefined>([
+  ['Hush/blind', 'Ability1'], ['Omen/blind', 'Ability1'], ['Phoenix/blind', 'Ability2'],
+  ['Skye/blind', 'Ability2'], ['Reyna/blind', 'Grenade'], ['Vyse/blind', 'Ability2'],
+  ['KAY/O/blind', 'Ability1'], ['Breach/blind', 'Ability1'], ['Gekko/blind', 'Ability2'],
+  ['Clove/ground', 'Ability1'], ['KAY/O/ground', 'Grenade'], ['Viper/wall', 'Ability2'],
+])
+// A family alone can identify a skill only when every placement agrees.
+for (const [code, kind, slot] of Object.values(classes.placements)) {
+  if (kind === 'ability') continue
+  const key = labelFor('agents', code) + '/' + kind
+  const value = slot == null ? undefined : byInventory[slot]
+  effects.set(key, effects.has(key) && effects.get(key) !== value ? undefined : value)
 }
 
 export function eventSlot(event: ReplayEvent, agent: string): AbilitySlot | undefined {
@@ -99,7 +87,7 @@ export function eventSlot(event: ReplayEvent, agent: string): AbilitySlot | unde
   if (event.kind === 'revive' && event.caster && ['Sage', 'Clove'].includes(labelFor('agents', agent))) return 'Ultimate'
   if (event.slot !== undefined) return byInventory[event.slot]
   const kind = event.kind === 'patch' || event.kind === 'cells' ? 'ground' : event.kind
-  return effects[labelFor('agents', agent)]?.[kind]
+  return effects.get(labelFor('agents', agent) + '/' + kind)
 }
 
 // Damage reports can use an ability name in the weapon field.

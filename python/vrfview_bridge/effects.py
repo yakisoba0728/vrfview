@@ -41,9 +41,21 @@ class Effects(Actors):
                 continue
             guid, t = row["actor_net_guid"], row["open_ms"]
             path = row.get("class_path")
+            if not path:
+                matches = [life for life in self.lives.get(guid, ()) if life.start == t]
+                if len(matches) == 1:
+                    life = matches[0]
+                    path = life.row.get("class_path")
+                    row = {**life.row, **row, "class_path": path}
+                    if life.end is not None:
+                        row["close_ms"] = (
+                            min(life.end, row["close_ms"]) if row["close_ms"] is not None else life.end
+                        )
             info = placement(path)
-            if not path and row["effect_type"] in FAMILY:
+            if not row.get("class_path") and row["effect_type"] in FAMILY:
                 info = {"kind": FAMILY[row["effect_type"]]}
+            if not info and class_name(path).startswith("Zone_") and class_name(path).endswith("_Smoke"):
+                info = {"kind": "smoke"}
             if info and (guid, t) not in seen:
                 self._zone(guid, row, info, t, row["close_ms"])
                 seen.add((guid, t))

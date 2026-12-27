@@ -136,7 +136,10 @@ export class Descriptions {
     if (e.kind === 'revive' && e.caster) {
       return join(t('revive'), skill?.name, e.caster === e.p ? who : this.name(e.caster) + ' → ' + who)
     }
-    const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) : e.p ? who : e.effectAgent && art.agent(e.effectAgent)
+    const family = e.p && !skill && e.slot === undefined && utility.has(e.kind) && e.kind !== 'blind'
+      ? this.players.get(e.p)?.agent : undefined
+    const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) :
+      e.p ? join(who, family && art.agent(family)) : e.effectAgent && art.agent(e.effectAgent)
     const action = e.emptyPatch ? t('emptyPatch') : e.targeting === 'cursor' ? t('aimPreview') : e.targeting === 'single' ? t('aimSingle') :
       e.targeting === 'multi' ? t('aimMulti', e.points?.length ?? 1) : t(e.summon ? 'summon' : e.kind)
     const key = e.slot !== undefined && byInventory[e.slot]

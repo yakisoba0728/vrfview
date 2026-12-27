@@ -221,6 +221,11 @@ class EffectsTests(unittest.TestCase):
         )
         self.assertEqual(effects.zones[0]["referenceRadius"], 345)
         self.assertNotIn("radius", effects.zones[0])
+        legacy = dict(row, class_path=None, close_ms=None)
+        self.assertEqual(scene(cage, views={"active_effects": [legacy]}).zones, effects.zones[:1])
+        pit = actor(11, "Patch_Pandemic_X_Circular", "Pandemic")
+        (zone,) = scene(pit, views={"active_effects": [dict(legacy, effect_type="damage_zone")]}).zones
+        self.assertEqual((zone["kind"], zone["slot"], zone["end"]), ("ground", 9, 600))
 
     def test_runtime_radius_requires_matching_component_checksum_class_and_start(self):
         cage = actor(2, "Zone_Gumshoe_Q_Cage", "Gumshoe")
