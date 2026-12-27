@@ -127,7 +127,7 @@ An effect may include a roster index `p` for its caster or a public character co
 
 `viaProxy: "Wingman"` on `carry`, `planting`, `plant`, `defusing` or `defuse` preserves the proxy separately from its optional owner `p`. `progress.section` is 1 at halfway and 2 on completion. `defusing.section: 1` records a resumed attempt. Cancellation clears attempt time while retaining a known checkpoint. A late fuse update provides remaining time only.
 
-The packer prefers the verified rounds table for plant sites. A direct projection uses the replicated `PlantedAtSite` and `BombPlantedRPC.PlantSite` enum values. A decoded, located plant with neither enum uses the wire default A. Invalid, truncated or conflicting evidence cannot trigger this default. The diagnostic counters distinguish omitted and conflicting sites.
+Site evidence comes from the rounds report, `PlantedAtSite` and `BombPlantedRPC.PlantSite`. Only adjacent location and nonzero planter fields in that order, with matching packet, time, channel, actor and component, can establish an omitted default A. Truncated calls or conflicting sites prevent this inference. A grouped Valplay call without the original field rows cannot prove adjacency. An explicit site can stand alone.
 
 ## Provenance
 

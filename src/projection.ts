@@ -2,6 +2,7 @@ import classes from './classes.js'
 import { ViewerError } from './i18n.js'
 import { ActorHistory } from './interchange-actors.js'
 import { componentLayouts, Fields, fieldsOf, firingTags, firingWeapon, shot } from './interchange-fields.js'
+import type { FieldOrder } from './interchange-fields.js'
 import { Gear } from './interchange-gear.js'
 import { MotionReader, resetPose } from './interchange-motion.js'
 import type { Reset } from './interchange-motion.js'
@@ -112,7 +113,7 @@ export class Projection {
     }
   }
 
-  private prop(t: number, id: number, k: string, v: unknown, group?: string, component = 0) {
+  private prop(t: number, id: number, k: string, v: unknown, group?: string, component = 0, packet?: unknown) {
     if (component && component !== id && classes.actorOnly.includes(k)) return
     if (k === 'SpawnedCharacter' && time(v) && v) {
       this.claim(v, id)
@@ -156,13 +157,13 @@ export class Projection {
     else {
       if (k === 'Owner' && time(v)) this.gear.record(t, () => this.gear.owner(t, id, v))
       if (actorProperties.has(k)) this.actors.observe(t, id, k, v)
-      if (spikeProperties.has(k)) this.spike.property(t, id, k, v)
+      if (spikeProperties.has(k)) this.spike.property(t, id, k, v, packet, group)
     }
   }
 
-  private rpc(t: number, id: number, component: number, name: string, payload: Row) {
+  private rpc(t: number, id: number, component: number, name: string, payload: Row, order?: FieldOrder) {
     if (wallRpc(name)) this.actors.wall(t, id, name, payload)
-    else if (name.startsWith('Bomb')) this.spike.rpc(t, id, component, name, payload)
+    else if (name.startsWith('Bomb')) this.spike.rpc(t, id, component, name, payload, order)
     else if (name === 'MulticastSetPhase' && time(payload.NewPhase)) this.rounds.phases.push([t, payload.NewPhase])
     else if (name === 'MulticastResetForRespawn') {
       const pose = resetPose(t, payload)
@@ -213,7 +214,9 @@ export class Projection {
       if (table === 'fields') this.fields.flush()
       return
     }
-    this.end = Math.max(this.end, t)
+    const trailingClose = (r.event === 'close' || r.type === 'actor_closed') &&
+      time(this.manifest.duration_ms) && t === this.manifest.duration_ms + 1
+    if (!trailingClose) this.end = Math.max(this.end, t)
     const id = time(r.actor_net_guid) ? r.actor_net_guid : 0
     if (table === 'fields') return this.fields.receive(t, id, r)
     if (table === 'actors') {
@@ -230,8 +233,9 @@ export class Projection {
         this.fields.receive(t, id, { ...layout, group_path: group, object_net_guid: r.object_net_guid,
           value_f64: r.payload[layout.field_name] })
       }
+      const packet = r.packet_id ?? Symbol()
       for (const [k, v] of Object.entries(r.payload)) {
-        if (k !== 'RuntimeRadius') this.prop(t, id, k, v, group, num(r.object_net_guid) ?? 0)
+        if (k !== 'RuntimeRadius') this.prop(t, id, k, v, group, num(r.object_net_guid) ?? 0, packet)
       }
     } else if (r.type === 'valorant_shot_received' && record(r.shot)) {
       const s = r.shot
@@ -288,10 +292,7 @@ export class Projection {
     const { tracks, players, resolve, anonymous } = this.players()
     const events = this.actors.effects(resolve, players)
     const declared = time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0
-    // Ignore a trailing actor close, then extend the last round for published observations.
-    const duration = declared && this.end === declared + 1 &&
-      tracks.every(tr => tr.samples.at(-STRIDE)! <= declared)
-      ? declared : Math.max(this.end, declared)
+    const duration = Math.max(this.end, declared)
     const owner = (id: number, t: number) => {
       const p = resolve(id)
       if (p) return p

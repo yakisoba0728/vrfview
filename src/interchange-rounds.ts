@@ -6,7 +6,7 @@ import type { ReplayEvent, Round, Vec } from './model.js'
 
 type Cast = { state: number, body: number, seen: number, number: number, slot: number, clock: number, phase?: number, at?: Vec }
 
-function castTime(cast: Cast, round: Round, buy: number) {
+function castTime(cast: Cast, round: Round, buy: number, final: boolean) {
   const { phase, clock, seen } = cast
   const { live, post, start, end } = round
   const offset = Math.round(clock * 1000)
@@ -15,7 +15,7 @@ function castTime(cast: Cast, round: Round, buy: number) {
   if (origin === undefined || phase !== undefined && ![2, 3, 4, 5].includes(phase)) return
   const t = origin + offset
   if (phase === 3 && live !== undefined && t >= live) return
-  if (t >= start && t < end && t <= seen + 50) return t
+  if (t >= start && t < end + Number(final) && t <= seen + 50) return t
   return
 }
 
@@ -129,7 +129,7 @@ export class RoundObservations {
     const segments = new Map<number, { round: Round, buy: number }>()
     const rounds = starts.map(({ t, number }, i) => {
       const end = starts[i + 1]?.t ?? duration
-      const phase = (v: number) => this.phases.find(([at, code]) => code === v && at >= t && at < end)?.[0]
+      const phase = (v: number) => this.phases.find(([at, code]) => code === v && at >= t && at < end + Number(i === starts.length - 1))?.[0]
       const result = number === undefined ? undefined : this.results.get(number)
       const winner = team(result?.WinningTeam)
       const attack = !winner ? undefined : result?.WinningTeamRole === 'attacker' ? winner :
@@ -144,7 +144,7 @@ export class RoundObservations {
     })
     for (const cast of this.casts.values()) {
       const epoch = segments.get(cast.number), p = resolve(undefined, cast.state)
-      const t = epoch && castTime(cast, epoch.round, epoch.buy)
+      const t = epoch && castTime(cast, epoch.round, epoch.buy, epoch.round === rounds.at(-1))
       if (p && t !== undefined && owner(cast.body, cast.seen) === p) events.push({ t, p, kind: 'ability', slot: cast.slot, at: cast.at })
       else diag.unplacedCast++
     }

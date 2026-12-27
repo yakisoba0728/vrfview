@@ -169,6 +169,7 @@ class RoundLog:
             last_t,
             max((r["time1"] for r in self.source.timeline), default=0),
             max(tr["samples"][-6] for tr in tracks),
+            max((e["t"] for e in events), default=0),
             starts[-1][0] + 1,
         )
         if not timestamp(end):
@@ -188,13 +189,14 @@ class RoundLog:
             attack = trusted.get("attacker_team")
             if not attack and winner in TEAMS and role in ("attacker", "defender"):
                 attack = winner if role == "attacker" else TEAMS[1 - TEAMS.index(winner)]
-            live = self.phase(trusted, "buy_end_ms", 4, start, stop)
-            post = self.phase(trusted, "post_round_ms", 5, start, stop)
+            limit = stop + (index == len(starts) - 1)
+            live = self.phase(trusted, "buy_end_ms", 4, start, limit)
+            post = self.phase(trusted, "post_round_ms", 5, start, limit)
             if post is not None and live is not None and post < live:
                 self.diag["invalidPhaseOrder"] += 1
                 post = None
-            buy = self.phase(trusted, "start_ms", 3, start, stop)
-            epochs[number] = (start, stop, native if buy is None else buy, live, post)
+            buy = self.phase(trusted, "start_ms", 3, start, limit)
+            epochs[number] = (start, limit, native if buy is None else buy, live, post)
             rounds.append(
                 item(
                     number=index + 1,
@@ -240,6 +242,6 @@ class RoundLog:
                         item(p=self.pawns.get(row.get("word0")), target=self.pawns.get(row.get("word1")))
                     )
             else:
-                spike.annotate(event, segment, checked)
+                spike.annotate(event, segment, checked, final=index == len(rounds) - 1)
             events.append(event)
         events.sort(key=lambda e: (e["t"], e["kind"] in ("fuse", "progress")))

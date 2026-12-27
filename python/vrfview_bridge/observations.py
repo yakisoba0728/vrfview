@@ -4,6 +4,7 @@ import json
 import math
 import re
 import struct
+from typing import NamedTuple
 
 from .lifetimes import path_at
 from .source import CLASSES as _CLASSES
@@ -172,11 +173,22 @@ def _wall_point(export, row, name, member, value):
     return None
 
 
+class FieldOrder(NamedTuple):
+    ordinal: int | None = None
+    packet: int | None = None
+    channel: int | None = None
+    group: str | None = None
+
+
 def event_groups(export, inventory, views=()):
     """Group adjacent selected RPC parameters. A repeated parameter starts a new call."""
     key = None
     ordinal = None
     payload = {}
+
+    def call():
+        return key[0], key[2], key[3], key[-1], payload, FieldOrder(ordinal, key[1], key[4], key[5])
+
     for row, value in export.fields(views):
         field = row["field_name"]
         if field in ACTOR_ONLY and row.get("object_net_guid"):
@@ -215,7 +227,7 @@ def event_groups(export, inventory, views=()):
             continue
         if field in ("ItemSlots", "Contents"):
             if payload:
-                yield key[0], key[2], key[3], key[-1], payload, ordinal
+                yield call()
                 payload = {}
             inventory.observe(row, value)
             continue
@@ -237,9 +249,13 @@ def event_groups(export, inventory, views=()):
         )
         if name.startswith("AbilityCastsThisRound"):
             member = member.split("_", 1)[0]
-        gap = damage and ordinal is not None and row.get("physical_row_ordinal") != ordinal + 1
+        gap = (
+            (damage or name == "BombPlantedRPC")
+            and ordinal is not None
+            and row.get("physical_row_ordinal") != ordinal + 1
+        )
         if payload and (key != current or member in payload or gap):
-            yield key[0], key[2], key[3], key[-1], payload, ordinal
+            yield call()
             payload = {}
         if field == "241":
             value = team_code(row, value)
@@ -251,7 +267,7 @@ def event_groups(export, inventory, views=()):
         ordinal = row.get("physical_row_ordinal")
         payload[member] = value
     if payload:
-        yield key[0], key[2], key[3], key[-1], payload, ordinal
+        yield call()
 
 
 def reset_pose(export, t, values, pawns, actors):

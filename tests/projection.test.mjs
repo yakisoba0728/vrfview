@@ -713,3 +713,35 @@ test('reopened shield items keep their own class and a closed gap supplies no cl
   const m = new Replay(await loadFiles([actors, fields, manifest(), table('movement', [move(10)])]))
   assert.deepEqual([8, 6, 2].map(t => player(m, t).armorType), ['Light', null, 'Heavy'])
 })
+
+test('site A needs adjacent ordered physical members, while a measured site stands alone', async () => {
+  const marker = table('events', [{ group: 'spikePlanted', time1: 800 }])
+  const actorRows = table('actors', [actor(40, '/Game/Bomb/TimedBomb_C', 800)])
+  const rows = rpc(800, 99, 'BombPlantedRPC', { PlantLocation: '(1,2,3)', BombPlanter: 10 })
+    .map(row => ({ ...row, channel_index: 7, object_net_guid: 55 }))
+  const [loc, who] = rows
+  const site = field(801, 40, 'PlantedAtSite', 1)
+  async function plant(fields) {
+    const doc = await loadFiles([manifest(), actorRows, marker, table('fields', fields), table('movement', [move(10)])])
+    return doc.events.find(e => e.kind === 'plant')
+  }
+  assert.equal((await plant(rows)).site, 'A')
+  assert.equal((await plant([site])).site, 'B')
+  for (const fields of [[who], [loc], [who, loc], [loc, { ...who, channel_index: 1 }], [loc, { ...who, packet_id: 2 }],
+    [loc, field(800, 99, 'Unrelated', 7), who], [loc, who, field(800, 99, 'BombPlantedRPC', 0)],
+    [loc, who, field(800, 99, 'BombPlantedRPC.PlantSite', 2), site]]) {
+    assert.equal((await plant(fields)).site, undefined)
+  }
+})
+
+test('the last tick is inclusive for phase and site evidence and shared seams belong to the next round', async () => {
+  const events = table('events', [{ time1: 0, group: 'roundStarted', word0: 1 }, { time1: 8999, group: 'spikePlanted' },
+    { time1: 9000, group: 'roundStarted', word0: 2 }, { time1: 9001, group: 'spikePlanted' }])
+  const fields = table('fields', [...rpc(9000, 99, 'MulticastSetPhase', { NewPhase: 4 }),
+    ...rpc(9001, 99, 'MulticastSetPhase', { NewPhase: 5 }),
+    ...rpc(9001, 99, 'BombPlantedRPC', { PlantLocation: '(45,35,1)', BombPlanter: 10, PlantSite: 1 })])
+  const doc = await loadFiles([events, fields, table('movement', [move(10)]), manifest()])
+  assert.deepEqual(doc.rounds.map(r => [r.live, r.post, r.end]), [[undefined, undefined, 9000], [9000, 9001, 9001]])
+  assert.deepEqual(doc.events.filter(e => e.kind === 'plant').map(e => [e.p, e.at, e.site]),
+    [[undefined, undefined, undefined], [1, [45, 35, 1], 'B']])
+})

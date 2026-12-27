@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .observations import agent, class_name, coords, item, xyz
+from .observations import FieldOrder, agent, class_name, coords, item, xyz
 from .source import finite, timestamp
 
 OUTCOMES = {"planted", "cancelled", "superseded", "open_at_end", "completed", "bomb_closed"}
@@ -36,19 +36,30 @@ class SpikeLog:
         self.open = {}
         self.bombs = defaultdict(list)
 
-    def observe(self, t, actor, component, name, values, events):
+    def observe(self, t, actor, component, name, values, events, order=None):
+        order = order or FieldOrder()
         value = values.get("")
-        cls = class_name(self.actors.classes.get(actor))
+        life = self.actors.current(actor, t, order.packet)
+        cls = class_name(life.row.get("class_path")) if life else None
         key = actor, component
         if name == "BombPlantedRPC":
             if "" in values or "PlantSite" in values:
                 self.sites.append((t, site_name(values.get("PlantSite"))))
+            complete = bool(
+                actor
+                and component
+                and timestamp(order.packet)
+                and timestamp(order.channel)
+                and order.ordinal is not None
+                and list(values) == ["PlantLocation", "BombPlanter"]
+                and (not order.group or order.group.endswith("Comp_BombEvents_C_ClassNetCache"))
+            )
             self.calls["plant"].append(
-                (t, values.get("BombPlanter"), xyz(values.get("PlantLocation"), self.diag))
+                (t, values.get("BombPlanter"), xyz(values.get("PlantLocation"), self.diag), complete)
             )
             self._close(key, t, "planted")
         elif name == "BombDefusedRPC":
-            self.calls["defuse"].append((t, values.get("DefusingCharacter"), None))
+            self.calls["defuse"].append((t, values.get("DefusingCharacter"), None, False))
         elif name == "BombPlantStartRPC" and "spike_interactions" not in self.views:
             self._close(key, t, "superseded")
             event = self.open[key] = {"kind": "planting", "t": t}
@@ -180,22 +191,26 @@ class SpikeLog:
             if carrier := self._carrier(t, end, owner, report):
                 events.append(carrier)
 
-    def annotate(self, event, segment, checked):
+    def annotate(self, event, segment, checked, *, final=False):
         kind, t = event["kind"], event["t"]
         if kind not in self.calls:
             return
-        start, end = segment["start"], segment["end"]
-        calls = [(time, guid, at) for time, guid, at in self.calls[kind] if start <= time < end]
+        start, end = segment["start"], segment["end"] + final
+        calls = [call for call in self.calls[kind] if start <= call[0] < end]
         near = [call for call in calls if abs(call[0] - t) <= 50]
-        time, guid, at = near[0] if len(near) == 1 else calls[0] if len(calls) == 1 else (t, None, None)
+        time, guid, at, complete = (
+            near[0] if len(near) == 1 else calls[0] if len(calls) == 1 else (t, None, None, False)
+        )
         if kind == "plant":
+            reports = [site for ms, site in self.sites if start <= ms < end]
+            default = len(calls) == 1 and complete and at is not None and timestamp(guid) and guid > 0
             if checked and checked["plant_ms"] == t:
                 at = coords(checked, "plant", self.diag) or at
                 guid = checked["planter_guid"] or guid
-                site = site_name(checked["plant_site"])
-            else:
-                reports = [site for ms, site in self.sites if start <= ms < end]
-                site = observed_site(reports, at is not None and bool(guid), self.diag)
+                reported = site_name(checked["plant_site"])
+                if reported and (reported != "A" or reports):
+                    reports.append(reported)
+            site = observed_site(reports, default, self.diag)
             event.update(item(at=at, site=site))
         elif checked:
             guid = checked["defuser_guid"] or guid

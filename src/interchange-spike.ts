@@ -3,11 +3,12 @@ import { actorName, agentCode, num, vector } from './interchange.js'
 import type { Resolve, Row } from './interchange.js'
 import { finite, timestamp } from './model.js'
 import type { Player, ReplayEvent, Round, Vec } from './model.js'
-import { roundIndex } from './time.js'
+import type { FieldOrder } from './interchange-fields.js'
+import { inRound, roundIndex } from './time.js'
 
 type Interaction = { event: ReplayEvent, actor?: number }
 type BombWrite = { t: number, actor: number, key: string, value: number }
-type Call = { t: number, actor?: number, at?: Vec }
+type Call = { t: number, actor?: number, at?: Vec, complete?: boolean }
 const loose = new Set(['EquippableGroundPickup', 'EquippablePickupProjectile', 'GroundPickup', 'PickupProjectile'])
 
 export class SpikeObservations {
@@ -34,7 +35,7 @@ export class SpikeObservations {
     this.sites.push({ t, site: timestamp(v) ? 'ABC'[v] : undefined })
   }
 
-  rpc(t: number, id: number, component: number, name: string, payload: Row) {
+  rpc(t: number, id: number, component: number, name: string, payload: Row, order?: FieldOrder) {
     const key = id + '/' + component
     if (name === 'BombPlantStartRPC') {
       this.stop(key, t, 'superseded')
@@ -44,18 +45,21 @@ export class SpikeObservations {
     } else if (name === 'BombPlantCancelRPC') this.stop(key, t, 'cancelled')
     else if (name === 'BombPlantedRPC') {
       this.stop(key, t, 'planted')
-      this.calls.plant.push({ t, at: vector(payload.PlantLocation), actor: num(payload.BombPlanter) })
+      const complete = !!id && !!component && timestamp(order?.packet) && timestamp(order?.channel) &&
+        Object.keys(payload).join() === 'PlantLocation,BombPlanter' &&
+        (!order?.group || String(order.group).endsWith('Comp_BombEvents_C_ClassNetCache'))
+      this.calls.plant.push({ t, at: vector(payload.PlantLocation), actor: num(payload.BombPlanter), complete })
       if ('PlantSite' in payload || '' in payload) this.site(t, payload.PlantSite)
     } else if (name === 'BombDefusedRPC') this.calls.defuse.push({ t, actor: num(payload.DefusingCharacter) })
   }
 
-  property(t: number, id: number, k: string, v: unknown) {
-    const life = this.actors.life(id, t), leaf = actorName(life?.path)
+  property(t: number, id: number, k: string, v: unknown, packet?: unknown, group?: string) {
+    const life = this.actors.life(id, t, num(packet)), leaf = actorName(life?.path)
     if (k === 'Owner') {
       if (leaf === 'BombEquippable') this.owners.push({ t, actor: timestamp(v) ? v : 0, item: id })
       return
     }
-    if (leaf && leaf !== 'TimedBomb') return
+    if (this.actors.known(id) && leaf !== 'TimedBomb' || group && actorName(group) !== 'TimedBomb') return
     if (k === 'PlantedAtSite') this.site(t, v)
     if (timestamp(v) && (k === 'BombDefuseState' || k === 'CurrentDefuser' || k === 'CurrentDefuseSection')) {
       const bomb = 'bomb/' + id + '/' + life?.t
@@ -108,20 +112,19 @@ export class SpikeObservations {
     }
     for (const e of events) {
       if (e.kind !== 'plant' && e.kind !== 'defuse') continue
-      const segment = rounds[roundIndex(rounds, e.t)]
-      const inside = ({ t }: { t: number }) => segment.start <= t && t < segment.end
+      const i = roundIndex(rounds, e.t)
+      const inside = ({ t }: { t: number }) => inRound(rounds, i, t)
       if (!inside(e)) continue
       const matches = this.calls[e.kind].filter(inside)
       const near = matches.filter(call => Math.abs(e.t - call.t) <= 50)
       const call = near.length === 1 ? near[0] : matches.length === 1 ? matches[0] : undefined
-      if (!call) continue
-      Object.assign(e, operator(call.actor, call.t))
+      if (call) Object.assign(e, operator(call.actor, call.t))
       if (e.kind !== 'plant') continue
-      e.at = call.at
+      if (call?.at) e.at = call.at
       const reports = this.sites.filter(inside), names = new Set(reports.map(r => r.site).filter(Boolean))
       if (names.size === 1) e.site = [...names][0]
       else if (names.size > 1) diag.conflictingPlantSite++
-      else if (e.at && call.actor && !reports.length) {
+      else if (matches.length === 1 && call?.complete && e.at && timestamp(call.actor) && call.actor && !reports.length) {
         e.site = 'A'
         diag.omittedPlantSite++
       } else diag.unknownPlantSite++

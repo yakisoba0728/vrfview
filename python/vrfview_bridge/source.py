@@ -65,7 +65,7 @@ DIRECT = {
     "firearms": r"CurrentState|AuthResourceAmount",
     "actor_tracks": r"ReplicatedMovement",
     "armor": r"CurrentRegenPool|MulticastNotifySetLife\.(NewLife|bNewAlive)",
-    "spike_interactions": r"BombDefuseState",
+    "spike_interactions": r"BombDefuseState|BombDefuse(StartRPC(\.Defuser)?|StopRPC|CheckpointReachedRPC\..+)",
 }
 
 # No source filenames, account or match identifiers, opaque fields or user-authored strings.

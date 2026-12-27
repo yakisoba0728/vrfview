@@ -59,9 +59,8 @@ class Projection:
         kills = {}
         recovered, timer_ends = set(), set()
         guns = None if "firearms" in self.views else Firearms()
-        for t, actor, component, name, values, ordinal in event_groups(
-            self.source, self.inventory, self.views
-        ):
+        for t, actor, component, name, values, order in event_groups(self.source, self.inventory, self.views):
+            ordinal = order.ordinal
             self.last_t = max(self.last_t, t)
             value = values.get("")
             state, body = self.states.get(actor), self.pawns.get(actor)
@@ -141,7 +140,7 @@ class Projection:
                 if point:
                     self.effects.walls[actor].append((t, point))
             else:
-                self.spike.observe(t, actor, component, name, values, self.events)
+                self.spike.observe(t, actor, component, name, values, self.events, order)
             if body and name.startswith("Multicast"):
                 self.changes.extend(
                     snapshot_fields(self.source, body, actor, t, values, ordinal, self.balances)

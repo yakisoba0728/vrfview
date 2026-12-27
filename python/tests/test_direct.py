@@ -336,3 +336,54 @@ class DirectTests(unittest.TestCase):
         self.field(2200, 21, "AuthResourceAmount", 8, object_net_guid=100)
         rows = [r for r in self.project()["states"] if r["p"] == 2 and "magazineAmmo" in r]
         self.assertEqual([(r["t"], r["magazineAmmo"]) for r in rows], [(52, 10), (800, 9), (2200, 8)])
+
+    def test_omitted_site_needs_adjacent_rows_on_one_packet_channel_and_component(self):
+        self.rows = [r for r in self.rows if not r["field_name"].startswith("BombPlantedRPC")]
+        self.rows[0]["channel_index"] = None
+        base = list(self.rows)
+        self.field(801, 88, "BombPlantedRPC.PlantLocation", "(1,2,3)", object_net_guid=70, channel_index=5)
+        self.field(801, 88, "BombPlantedRPC.BombPlanter", 10, object_net_guid=70, channel_index=5)
+        loc, who = self.rows[-2:]
+
+        def site(*rows):
+            self.rows = [*base, *rows]
+            return next(e.get("site") for e in self.project()["events"] if e["kind"] == "plant")
+
+        self.assertEqual(site(loc, who), "A")
+        for rows in [
+            (loc,),
+            (who,),
+            (who, loc),
+            (loc, dict(who, channel_index=6)),
+            (loc, dict(who, packet_id=802)),
+            (loc, dict(who, field_name="Unrelated"), who),
+            (loc, who, dict(who, field_name="BombPlantedRPC")),
+        ]:
+            self.assertIsNone(site(*rows))
+        self.assertEqual(
+            site(
+                dict(
+                    who,
+                    field_name="PlantedAtSite",
+                    actor_net_guid=40,
+                    object_net_guid=None,
+                    compatible_checksum=None,
+                    value_i64=1,
+                )
+            ),
+            "B",
+        )
+
+    def test_final_plant_and_phase_use_last_tick_only_in_final_round(self):
+        path = self.root / "events.parquet"
+        rows = pq.read_table(path).to_pylist()
+        rows[-1].update(group="spikePlanted", time1=9999)
+        pq.write_table(pa.Table.from_pylist(rows), path)
+        self.rpc(9999, 88, "BombPlantedRPC", PlantLocation="(40,50,1)", BombPlanter=12, PlantSite=2)
+        self.rpc(9999, 88, "MulticastSetPhase", NewPhase=5)
+        doc = self.project()
+        self.assertEqual(doc["rounds"][-1]["end"], 9999)
+        self.assertEqual(doc["rounds"][-1]["post"], 9999)
+        self.assertEqual(
+            doc["events"][-1], {"kind": "plant", "t": 9999, "p": 2, "site": "C", "at": [40, 50, 1]}
+        )

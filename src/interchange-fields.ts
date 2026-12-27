@@ -6,28 +6,29 @@ import { num, shotDirections, str, vector, weapon } from './interchange.js'
 import type { Row } from './interchange.js'
 import { record, timestamp } from './model.js'
 
-const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|RecoverWhileDowned|EndDownedTimer|ResetForRespawn|ReceivePlayerResurrectEvent|ReceivePlayerTemporaryDeathEvent(?:_Point|_Base)?|AddSmokeScreenPoint|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
+const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|RecoverWhileDowned|EndDownedTimer|ResetForRespawn|ReceivePlayerResurrectEvent|ReceivePlayerTemporaryDeathEvent(?:_Point|_Base)?|AddSmokeScreenPoint|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel|DefuseStart|DefuseStop|DefuseCheckpointReached)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
 const properties = new Set([...Object.keys(classes.checksums).filter(k => !k.includes('.')), '241', 'Multicast Destroy Smoke',
   'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
-type Call = (t: number, actor: number, component: number, name: string, payload: Row) => void
-type Packet = { t: number, actor: number, component: number, name: string, packet: unknown, channel: unknown, group: unknown, payload: Row }
+export type FieldOrder = { packet: unknown, channel: unknown, group: unknown }
+type Call = (t: number, actor: number, component: number, name: string, payload: Row, order?: FieldOrder) => void
+type Packet = FieldOrder & { t: number, actor: number, component: number, name: string, payload: Row }
 
 /** Preserve individual calls when a packet repeats a function or parameter. */
 export class Fields {
   private pending?: Packet
   constructor(private actors: ActorHistory, private gear: Gear, private diag: Record<string, number>, private call: Call,
-    private property: (t: number, actor: number, name: string, value: unknown, group?: string, component?: number) => void) {}
+    private property: (t: number, actor: number, name: string, value: unknown, group?: string, component?: number, packet?: unknown) => void) {}
 
   flush() {
     if (!this.pending) return
     const { t, actor, component, name, payload } = this.pending
-    this.call(t, actor, component, name, payload)
+    this.call(t, actor, component, name, payload, this.pending)
     this.pending = undefined
   }
 
   receive(t: number, actor: number, row: Row) {
     const k = str(row.field_name)
-    if (this.pending?.name.startsWith('MulticastNotifyDamage_') && !k?.startsWith(this.pending.name + '.')) this.flush()
+    if ((this.pending?.name.startsWith('MulticastNotifyDamage_') || this.pending?.name === 'BombPlantedRPC') && !k?.startsWith(this.pending.name + '.')) this.flush()
     if (!k) return
     let value = row.value_i64 ?? row.value_f64 ?? row.value_bool ?? row.value_str
     const component = num(row.object_net_guid) ?? 0
@@ -52,7 +53,7 @@ export class Fields {
       if (component && classes.actorOnly.includes(k)) return
       this.flush()
       const raw = k === '241' && row.bit_count === 8 && (row.raw_bits === '00' || row.raw_bits === '01')
-      this.property(t, actor, k, value ?? (raw ? Number(row.raw_bits) : undefined), str(row.group_path), component)
+      this.property(t, actor, k, value ?? (raw ? Number(row.raw_bits) : undefined), str(row.group_path), component, row.packet_id)
       return
     }
     const dot = k.indexOf('.'), name = dot === -1 ? k : k.slice(0, dot)

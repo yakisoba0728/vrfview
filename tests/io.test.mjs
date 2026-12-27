@@ -52,8 +52,8 @@ test('Valplay actor, property, RPC, shot and server timeline rows resolve with n
   assert.deepEqual(b.events[0].extraVectors, [[0.8, 0.6, 0]])
   assert.equal(b.events[1].target, 1)
   assert.deepEqual(b.events[2].at, [1, 2, 3])
-  assert.equal(b.events[2].site, 'A')
-  assert.equal(b.provenance.diagnostics.omittedPlantSite, 1)
+  assert.equal(b.events[2].site, undefined)
+  assert.equal(b.provenance.diagnostics.unknownPlantSite, 1)
   assert.ok(!JSON.stringify(b).includes('discard'))
 })
 
