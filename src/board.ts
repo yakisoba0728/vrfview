@@ -69,7 +69,7 @@ export class Board {
     this.info = new Descriptions(this)
     this.overlays = Array.from(canvas.parentElement!.querySelectorAll<HTMLElement>(
       '#zoom, #following, #scale, #tools, #heat-legend, #spotlight'))
-    const bounds = boundsOf(replay.data.tracks)
+    const bounds = boundsOf(replay)
     this.camera = new Camera(bounds)
     this.terrain = new Terrain(replay, bounds)
     this.ctx = canvas.getContext('2d', { alpha: false })!

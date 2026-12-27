@@ -414,7 +414,7 @@ export class Projection {
     }
     layers.identifiedDeaths = layers.kill
     return validate({
-      format: 'vrfview', version: 1, map: publicMap(this.manifest), players, rounds, states, tracks, events,
+      format: 'vrfview', version: 1, map: publicMap(this.manifest, this.diagnostics), players, rounds, states, tracks, events,
       provenance: { source: this.mode, build: publicBuild(this.manifest.replay_build), redacted: true,
         vrfkitVersion: null, roster: anonymous ? 'actors' : 'players', notes: this.notes, counts, layers, diagnostics: this.diagnostics,
         manifest: { quality: metrics(this.manifest.quality), adapter: metrics(this.manifest.adapter),

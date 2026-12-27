@@ -136,7 +136,7 @@ def counters(data: dict, depth=0) -> dict:
     return result
 
 
-def public(data: dict) -> tuple[dict, dict]:
+def public(data: dict, diag=None) -> tuple[dict, dict]:
     safe = counters({key: data[key] for key in PUBLIC_NUMBERS if key in data})
     for key in ("quality", "counts", "stats"):
         if isinstance(data.get(key), dict):
@@ -151,12 +151,24 @@ def public(data: dict) -> tuple[dict, dict]:
     ):
         safe["replay_build"] = build
     levels = data.get("level_names_and_times")
+    roots = {}
     for item in levels if isinstance(levels, list) else ():
         url = item.get("name") if isinstance(item, dict) else None
-        if isinstance(url, str) and re.fullmatch(
-            r"/Game/Maps/(?:[A-Za-z0-9_]{1,48}/){0,4}[A-Za-z0-9_]{1,48}", url
+        if (
+            isinstance(url, str)
+            and re.fullmatch(
+                r"/Game/Maps/(?:[A-Za-z0-9_]{1,48}/){0,4}[A-Za-z0-9_]{1,48}", url, re.IGNORECASE | re.ASCII
+            )
+            and not re.search(
+                r"/(?:(?:main)?menu(?:map)?|frontend|lobby|loading)(?:/|$)|[a-f0-9]{32}", url, re.IGNORECASE
+            )
         ):
-            return safe, {"name": url.rsplit("/", 1)[-1], "url": url}
+            roots.setdefault(url.lower(), url)
+    if len(roots) == 1:
+        url = next(iter(roots.values()))
+        return safe, {"name": url.rsplit("/", 1)[-1], "url": url}
+    if roots and diag is not None:
+        diag["multipleMaps"] = len(roots)
     return safe, {"name": "Unknown map"}
 
 

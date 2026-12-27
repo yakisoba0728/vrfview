@@ -33,6 +33,20 @@ class ProjectionTests(unittest.TestCase):
     def save_manifest(self):
         (self.root / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
 
+    def test_automatic_map_fit_requires_a_single_played_level(self):
+        levels = self.manifest["level_names_and_times"] = [
+            {"name": "/Game/Maps/Menu/MainMenu", "time_ms": 0},
+            {"name": "/Game/Maps/Duality/Duality", "time_ms": 10},
+            {"name": "/game/maps/duality/duality", "time_ms": 100},
+        ]
+        self.save_manifest()
+        self.assertEqual(pack(self.root)["map"], {"name": "Duality", "url": levels[1]["name"]})
+        levels.append({"name": "/Game/Maps/Triad/Triad", "time_ms": 2100})
+        self.save_manifest()
+        doc = pack(self.root)
+        self.assertEqual(doc["map"], {"name": "Unknown map"})
+        self.assertEqual(doc["provenance"]["diagnostics"]["multipleMaps"], 2)
+
     def test_unverified_death_payloads_retain_only_the_marker(self):
         valid = {
             "group": "characterDeath",

@@ -317,7 +317,7 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     if type(hz) is not int or not 0 <= hz <= 1000:
         raise ValueError("Export sampling rate must be between 0 and 1000")
     source = Export(Path(root).resolve())
-    manifest, level = public(source.manifest)
+    manifest, level = public(source.manifest, source.diag)
     provenance = {
         "source": "vrfkit",
         "vrfkitVersion": version_text(version) or manifest.get("vrfkit_version"),

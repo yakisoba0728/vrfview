@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { heatmap, Replay } from '../dist/playback.js'
 import { defuseFraction } from '../dist/spike.js'
 import { validate } from '../dist/model.js'
+import { boundsOf } from '../dist/geometry.js'
+import { density, landmarks } from '../dist/terrain.js'
 
 const kill = (t, p, target, extra = {}) => ({ t, kind: 'kill', p, target, ...extra })
 const damage = (t, p, target, amount, lethal = true) => ({ t, kind: 'damage', p, target, amount, lethal })
@@ -24,6 +26,22 @@ function replay(events, extra) {
 }
 const at = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 const tags = (m, e, i = 0) => m.analysis[i].kills.get(e) ?? {}
+
+test('map landmarks and fit exclude swaps, gaps and post-death outliers outside the current interval', () => {
+  const setup = [{ number: 1, start: 0, end: 500, attack: 'Red' }, { number: 2, start: 500, end: 1700, attack: 'Blue' },
+    { number: 3, start: 2200, end: 3000, attack: 'Blue' }]
+  const sample = (t, x) => [t, x, 0, 0, 0, 0]
+  const track = { p: 1, samples: [sample(0, 10), sample(500, 1200), sample(1400, 1250), sample(1600, 50000), sample(1800, 40000)].flat() }
+  const match = replay([kill(1500, 6, 1), { t: 1800, kind: 'plant', site: 'A', at: [10000, 0, 0] }], { rounds: setup, tracks: [track] })
+  const results = landmarks(match)
+  assert.equal(results.length, 2)
+  assert.equal(results.find(r => r.kind === 'attack').point[0], 10)
+  assert.ok(results.find(r => r.kind === 'defend').point[0] >= 1200)
+  assert.equal(boundsOf(match).maxX, 1700)
+  const empty = replay([], { rounds: setup, tracks: [{ p: 1, samples: sample(1900, 50000) }] })
+  assert.equal(boundsOf(empty).maxX, 450)
+  assert.equal(density(empty, boundsOf(empty)).middleZ, 0)
+})
 
 test('interpolation stops at the last living sample, including an exact death tick', () => {
   for (const exact of [false, true]) {

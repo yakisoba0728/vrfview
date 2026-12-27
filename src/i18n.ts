@@ -313,6 +313,7 @@ export const messages = {
   imageLoaded: ['Image opened. Use More → Align map image to adjust it.', '이미지를 열었습니다. 설정·정보에서 맵 이미지를 맞추세요.'],
   storageError: ['Storage unavailable. The image will only last for this session.', '저장할 수 없어 현재 세션에서만 이미지를 사용합니다.'],
   mapUnknown: ['Map name unknown. Alignment only lasts for this session.', '맵 이름이 없어 현재 세션에서만 맞춤 설정을 사용합니다.'],
+  multipleMaps: ['Multiple maps · automatic alignment off', '여러 맵 감지 · 자동 정렬 해제'],
   aligned: ['Alignment applied.', '맵 이미지 맞춤 설정을 적용했습니다.'], alignedSaved: ['Map image aligned.', '맵 이미지를 맞췄습니다.'],
   pointError: ['Choose two different points on each surface.', '지도와 이미지에서 각각 서로 다른 두 지점을 선택하세요.'],
   error: ['Could not read this file. Check the file type and try again.', '파일을 읽을 수 없습니다. 파일 형식을 확인하고 다시 시도하세요.'],

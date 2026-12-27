@@ -1,5 +1,6 @@
-import { finite, record, spatial, STRIDE } from './model.js'
-import type { Point, Track } from './model.js'
+import { finite, record, spatial } from './model.js'
+import type { Point } from './model.js'
+import type { Replay } from './playback.js'
 
 export type Bounds = { minX: number, minY: number, maxX: number, maxY: number }
 export type Matrix = [number, number, number, number, number, number]
@@ -33,15 +34,13 @@ export function orientation(o: Orientation): Matrix {
   return compose([cos, sin, -sin, cos, 0, 0], scaling(o.flipX ? -1 : 1, o.flipY ? -1 : 1))
 }
 
-export function boundsOf(tracks: Track[]): Bounds {
+export function boundsOf(replay: Replay): Bounds {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
-  for (const { samples } of tracks) {
-    for (let i = 0; i < samples.length; i += STRIDE) {
-      const x = samples[i + 1], y = samples[i + 2]
-      minX = Math.min(x, minX); maxX = Math.max(x, maxX)
-      minY = Math.min(y, minY); maxY = Math.max(y, maxY)
-    }
-  }
+  replay.forEachPosition((_p, _round, x, y) => {
+    minX = Math.min(x, minX); maxX = Math.max(x, maxX)
+    minY = Math.min(y, minY); maxY = Math.max(y, maxY)
+  })
+  if (minX === Infinity) return { minX: -450, minY: -450, maxX: 450, maxY: 450 }
   const pad = Math.max(450, Math.max(maxX - minX, maxY - minY) * 0.04)
   return { minX: minX - pad, maxX: maxX + pad, minY: minY - pad, maxY: maxY + pad }
 }

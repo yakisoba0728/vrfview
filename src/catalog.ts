@@ -51,6 +51,7 @@ function matches(group: Group, name: string, ...alternates: (string | undefined)
 }
 
 export function findMap(catalog: AssetRecord[], map: Bundle['map']) {
+  if (map.name === 'Unknown map' && !map.url) return
   const unique = (rows: AssetRecord[]) => rows.length === 1 ? rows[0] : undefined
   const path = (m: AssetRecord) => m.mapUrl?.split('/').at(-1)
   return unique(catalog.filter(m => !!m.mapUrl && m.mapUrl.toLowerCase() === map.url?.toLowerCase())) ??

@@ -955,3 +955,13 @@ test('roster membership survives an absent or parked track and respawn cuts foll
     assert.equal(replay.pose(2, 100).x, 315)
   }
 })
+
+test('a menu and repeated map root permit automatic alignment while two played maps disable it', async () => {
+  const project = names => loadFiles([manifest({ level_names_and_times: names.map((name, i) => ({ name, time_ms: i * 5 })) }),
+    table('movement', [move(10)])])
+  const roots = ['/Game/Maps/Menu/MainMenu', '/Game/Maps/Triad/Triad', '/game/maps/triad/triad']
+  assert.deepEqual((await project(roots)).map, { name: 'Triad', url: roots[1] })
+  const doc = await project([...roots, '/Game/Maps/Duality/Duality'])
+  assert.deepEqual(doc.map, { name: 'Unknown map' })
+  assert.equal(doc.provenance.diagnostics.multipleMaps, 2)
+})

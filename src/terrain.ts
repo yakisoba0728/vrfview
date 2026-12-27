@@ -6,6 +6,7 @@ import type { Bounds, Camera, Matrix } from './geometry.js'
 import { side } from './model.js'
 import type { Point } from './model.js'
 import type { Replay } from './playback.js'
+import { lastSeekTime } from './time.js'
 import type { ImageLayer } from './assets.js'
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
@@ -13,20 +14,22 @@ type Landmark = { point: Point, label: string, kind: 'attack' | 'defend' | 'site
 
 /** Median spawns resist players leaving early. Group only unlabelled plants by proximity. */
 export function landmarks(replay: Replay) {
+  if (replay.data.provenance.diagnostics.multipleMaps) return []
   const groups = new Map<string, Point[]>()
   const add = (label: string, point: Point) => {
     if (!groups.has(label)) groups.set(label, [])
     groups.get(label)!.push(point)
   }
-  for (const r of replay.data.rounds) {
+  for (const [index, r] of replay.data.rounds.entries()) {
+    const sample = Math.min(r.start + 850, lastSeekTime(replay.data.rounds, index))
     for (const player of replay.data.players) {
       const team = side(player.team, r)
       if (team === 'unknown') continue
-      const pose = replay.pose(player.id, Math.min(r.start + 850, r.end))
+      const pose = replay.pose(player.id, sample, true)
       if (pose) add(team, [pose.x, pose.y])
     }
   }
-  const plants = replay.data.events.filter(e => e.kind === 'plant' && e.at)
+  const plants = replay.events.flatMap(rows => rows.filter(e => e.kind === 'plant' && e.at && !e.estimate))
   for (const e of plants) if (e.site) add(e.site, [e.at![0], e.at![1]])
   let unknown = 0
   for (const e of plants) {
@@ -84,7 +87,7 @@ export function density(replay: Replay, bounds: Bounds) {
       }
     }
   }
-  const middleZ = median(elevations)
+  const middleZ = median(elevations) ?? 0
   for (let k = 0; k < occupied.length; k++) {
     if (!occupied[k]) continue
     const [x, y] = point(k % width, Math.floor(k / width))

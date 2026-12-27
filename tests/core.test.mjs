@@ -234,7 +234,7 @@ test('spike attempts expire at observed ends and remain seekable after restarts'
 })
 
 test('movement footprint yields closed corridors and robust spawns and plant sites', () => {
-  const field = density(replay, boundsOf(data.tracks))
+  const field = density(replay, boundsOf(replay))
   assert.ok(field.cells.length > 100)
   const outlines = boundaries(field)
   assert.ok(outlines.length > 2)

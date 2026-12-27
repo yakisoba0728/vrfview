@@ -96,14 +96,18 @@ export function metrics(v: unknown, depth = 0): Row {
 }
 
 /** Only known, public metadata and equipment names travel into a redacted projection. */
-export function publicMap(manifest: Row) {
+export function publicMap(manifest: Row, diag: Record<string, number>) {
   const levels = manifest.level_names_and_times
+  const roots = new Map<string, string>()
   if (Array.isArray(levels)) for (const level of levels) {
     const url = record(level) && str(level.name)
-    if (url && /^\/Game\/Maps\/(?:[a-z0-9_]{1,48}\/){0,4}[a-z0-9_]{1,48}$/i.test(url)) {
-      return { name: url.split('/').at(-1)!, url }
-    }
+    if (!url || !/^\/Game\/Maps\/(?:[a-z0-9_]{1,48}\/){0,4}[a-z0-9_]{1,48}$/i.test(url) ||
+        /\/(?:(?:main)?menu(?:map)?|frontend|lobby|loading)(?:\/|$)|[a-f0-9]{32}/i.test(url)) continue
+    if (!roots.has(url.toLowerCase())) roots.set(url.toLowerCase(), url)
   }
+  const [url] = roots.values()
+  if (roots.size === 1) return { name: url.split('/').at(-1)!, url }
+  if (roots.size) diag.multipleMaps = roots.size
   return { name: 'Unknown map' }
 }
 
