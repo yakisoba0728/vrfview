@@ -5,6 +5,14 @@ export function observePaint() {
   const ctx = CanvasRenderingContext2D.prototype
   const { drawImage, fillText } = ctx
   const qa = window.paintQA = { frames: 0, images: [], text: [] }
+  qa.project = (x, y) => {
+    const map = qa.catalog, board = document.getElementById('board'), rect = board.getBoundingClientRect()
+    const point = qa.map.matrix.transformPoint({
+      x: y * map.xMultiplier + map.xScalarToAdd,
+      y: x * map.yMultiplier + map.yScalarToAdd,
+    })
+    return { x: point.x * rect.width / board.width, y: point.y * rect.height / board.height }
+  }
   ctx.drawImage = function (source, ...args) {
     const result = drawImage.call(this, source, ...args)
     if (this.canvas.id === 'board') {
@@ -107,7 +115,6 @@ export async function indexArtwork(cacheName, locale) {
 export async function inspectPaint() {
   const qa = window.paintQA, map = qa.catalog
   const images = [...document.images].filter(img => img.checkVisibility({ visibilityProperty: true }))
-  const board = document.getElementById('board'), viewport = board.getBoundingClientRect()
   const metrics = { visible: images.length, broken: 0, unverified: 0, untranslated: 0, overlaps: 0,
     miniatures: 0, map: 0, labels: 0, projected: 0, canvas: {}, roster: {}, feed: {}, log: {}, icons: {} }
   const count = (group, kind) => { group[kind] = (group[kind] ?? 0) + 1 }
@@ -137,12 +144,7 @@ export async function inspectPaint() {
     const labels = []
     for (const c of map.callouts) {
       const title = [c.superRegionName, c.regionName].filter(Boolean).join(' ')
-      const expected = qa.map.matrix.transformPoint({
-        x: c.location.y * map.xMultiplier + map.xScalarToAdd,
-        y: c.location.x * map.yMultiplier + map.yScalarToAdd,
-      })
-      expected.x *= viewport.width / board.width
-      expected.y *= viewport.height / board.height
+      const expected = qa.project(c.location.x, c.location.y)
       for (const label of qa.text.filter(v => v.text === title && !labels.includes(v))) {
         const distance = Math.hypot(label.x - expected.x, label.y - expected.y)
         if (distance > 1 && (!['Site', '지점', '스파이크 지점'].includes(c.regionName) || distance > 92)) continue
@@ -171,7 +173,7 @@ export function layoutIssues() {
     }
   }
   for (const el of document.querySelectorAll('.players, .player, #objective')) {
-    if (el.scrollHeight > el.clientHeight + 1) issues.add('clipped roster or objective')
+    if (el.scrollHeight > el.clientHeight + 1) issues.add('clipped ' + (el.id || el.classList[0]))
   }
   const rect = s => document.querySelector(s).getBoundingClientRect()
   const feed = rect('#feed')
@@ -188,11 +190,13 @@ export function layoutIssues() {
   return [...issues]
 }
 
-/** Pick a recorded death from its painted CSS-pixel portrait, without an app test hook. */
-export function ghostPoint(id) {
+export function ghostPoint(id, position) {
   const q = window.paintQA, board = document.getElementById('board'), rect = board.getBoundingClientRect()
   const photo = document.querySelector('.player[data-player="' + id + '"] .portrait-image')?.src
-  const ghost = q.marks.find(m => m.source.src === photo && m.alpha < 0.8 && m.width >= 14)
+  // Opponents can have the same agent portrait. Check the recorded death position too.
+  const point = q.project(...position)
+  const ghost = q.marks.find(m => m.source.src === photo && m.alpha < 0.8 && m.width >= 14 &&
+    Math.hypot(m.x - point.x, m.y - point.y) < 1)
   if (!ghost || !q.text.some(m => m.text === '×' && Math.hypot(m.x - ghost.x, m.y - ghost.y) < 23)) return
   return [rect.left + ghost.x, rect.top + ghost.y]
 }

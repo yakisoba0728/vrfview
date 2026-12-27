@@ -159,7 +159,8 @@ async function verify({ name, replay }, lang, base, client) {
     await tick()
   }
   const pos = () => js('Number(document.getElementById("seek").value)')
-  const layout = async () => assert.deepEqual(await js(invoke(layoutIssues)), [], 'Layout ' + name + ' ' + lang)
+  const layout = async () => assert.deepEqual(await js(invoke(layoutIssues)), [],
+    'Layout ' + name + ' ' + lang + ' ' + await js('innerWidth + "×" + innerHeight'))
   let checked = 0
   const inspect = async () => {
     const result = await js(invoke(inspectPaint))
@@ -238,7 +239,7 @@ async function verify({ name, replay }, lang, base, client) {
   const highlight = await inspect()
   assert.ok(highlight.feed.weapon > 0 && highlight.icons.spike, 'Missing feed weapons or Spike')
   assert.ok(await js('document.querySelector(".kill-weapon b")?.textContent==="HS"'))
-  for (const [w, h] of [[1381, 800], [1280, 720], [1024, 768], [390, 844], [1500, 920]]) {
+  for (const [w, h] of [[1381, 800], [1280, 720], [1152, 845], [1024, 768], [390, 844], [1500, 920]]) {
     await resize(w, h)
     await layout()
     if (w === 1280) await capture('-laptop')
@@ -355,7 +356,7 @@ async function verify({ name, replay }, lang, base, client) {
   assert.ok(ghost, 'No durable recorded death')
   const death = replay.frame(ghost.t + 2300)
   await seek(death)
-  const xy = await js(invoke(ghostPoint, ghost.target))
+  const xy = await js(invoke(ghostPoint, ghost.target, replay.engagement(ghost).to))
   assert.ok(xy, 'Death portrait must persist after the engagement flash')
   await mouse('mouseMoved', ...xy)
   await check('!document.getElementById("board-tip").hidden')
@@ -364,7 +365,7 @@ async function verify({ name, replay }, lang, base, client) {
   await clickAt(...xy)
   if (await js('!document.getElementById("player-choices").hidden')) {
     const entry = '#player-choices [data-kill="' + replay.killIndex.get(ghost) + '"]'
-    assert.ok(await js(`document.querySelector(${JSON.stringify(entry)}).title.includes("${expected}")`))
+    assert.ok(await js(`document.querySelector(${JSON.stringify(entry)})?.title.includes("${expected}")`))
     await click(entry)
   } else {
     assert.ok(hint.includes(expected) && hint.includes(format(lang, 'headshot')) && hint.includes('→'))
