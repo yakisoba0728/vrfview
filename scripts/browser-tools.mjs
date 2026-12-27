@@ -1,4 +1,3 @@
-/** Shared local origin and Chromium controls for offline and live verification. */
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
@@ -6,16 +5,20 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { until } from './chrome.mjs'
 
-export async function viewerServer(packed) {
+export async function viewerServer(packed, sparse) {
   const server = createServer((req, res) => {
-    const path = req.url.split('?')[0]
-    if (packed && path === '/sample.vrfview.json.gz') {
+    const path = req.url.split('?')[0].replace(/^\/vrfview\//, '/')
+    if (sparse && path === '/sparse.vrfview.json') {
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify(sparse))
+    } else if (packed && path === '/sample.vrfview.json.gz') {
       res.setHeader('Content-Type', 'application/gzip')
       res.end(packed)
     } else {
       const file = path === '/' ? 'index.html' : path.slice(1)
-      if (!/^[a-z0-9-]+\.(?:html|js|css)$/.test(file) || !existsSync(join('dist', file))) { res.writeHead(404); res.end(); return }
-      const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[file.split('.')[1]]
+      if (!/^(?:[a-z0-9-]+\.(?:html|js|css)|LICENSE|NOTICE\.md)$/.test(file) ||
+        !existsSync(join('dist', file))) { res.writeHead(404); res.end(); return }
+      const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[file.split('.')[1]] ?? 'text/plain; charset=utf-8'
       res.setHeader('Content-Type', mime)
       res.end(readFileSync(join('dist', file)))
     }

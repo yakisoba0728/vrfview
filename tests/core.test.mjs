@@ -13,6 +13,19 @@ const data = demo()
 const replay = new Replay(data)
 const initial = data.rounds[DEMO_ROUND]
 
+test('replay reuses each movement array and transferred samples keep wire precision', () => {
+  const tracks = data.tracks.map(track => ({ ...track, samples: new Float64Array(track.samples) }))
+  const imported = new Replay({ ...data, tracks })
+  for (const { p, samples } of tracks) {
+    assert.equal(imported.tracks.get(p), samples)
+    assert.equal(replay.tracks.get(p), data.tracks.find(row => row.p === p).samples)
+  }
+  for (const t of [initial.start, DEMO_TIME, initial.end, DEMO_TIME - 123.5]) {
+    assert.deepEqual(imported.frame(t), replay.frame(t))
+  }
+  assert.throws(() => validate({ ...data, tracks }), /track stride/)
+})
+
 test('camera inverts all 16 orientations and preserves the world point under the cursor', () => {
   const camera = new Camera({ minX: -1100, maxX: 2400, minY: -3300, maxY: 2100 })
   camera.width = 1044; camera.height = 526
@@ -58,6 +71,7 @@ test('binary search, yaw wrap, downward pitch, teleports and sparse intervals', 
   assert.deepEqual(interpolate(a, 51), { x: 50, y: 100, z: 50, yaw: 0, pitch: 0 })
   assert.equal(interpolate(a, 1200).x, 100)
   assert.equal(interpolate(a, 3000).x, 3000)
+  assert.equal(interpolate([1, 0, 0, 20, 0, 0, 81, 0, 0, 1900, 0, 0], 40).z, 20)
 })
 
 test('schema rejects duplicate identities, clocks, malformed geometry and non-finite tracks', () => {
@@ -163,6 +177,29 @@ test('heat bins count observed positions and distinguish kill from death coordin
   assert.notDeepEqual(heat('kills'), heat('deaths'))
 })
 
+test('position counts stop at death, resume at revival and include the final replay tick', () => {
+  const rounds = [{ number: 1, start: 100, end: 500, attack: 'Red' },
+    { number: 2, start: 600, end: 800, attack: 'Blue' }]
+  const match = new Replay(validate({ ...data, rounds, players: [
+    { id: 1, label: 'One', team: 'Red', agent: null }, { id: 2, label: 'Two', team: 'Blue', agent: null },
+  ], tracks: [{ p: 1, samples: [0, 100, 200, 300, 400, 500, 600, 800].flatMap(t => [t, t, 50, 0, 0, 0]) }],
+  states: [], events: [{ kind: 'kill', t: 200, p: 2, target: 1 }, { kind: 'revive', t: 400, p: 1 }] }))
+  const x = (all, who) => heatmap(match, rounds[1], { mode: 'positions', who, all }, 100).map(b => b.point[0])
+  assert.deepEqual(x(true, 'all'), [150, 250, 450, 650, 850])
+  assert.deepEqual(x(true, 'attack'), [150, 250, 450])
+  assert.deepEqual(x(false, 'all'), [650, 850])
+})
+
+test('fight heatmaps omit stale shooters and use a recorded death when a fresh pose is absent', () => {
+  const round = { number: 1, start: 0, end: 3000 }
+  const match = new Replay(validate({ ...data, rounds: [round], tracks: [
+    { p: 1, samples: [0, 50, 20, 0, 0, 0] }, { p: 2, samples: [0, 20, 10, 0, 0, 0] },
+  ], states: [], events: [{ kind: 'kill', p: 1, target: 2, t: 3000, at: [520, 650, 0] }] }))
+  const bins = mode => heatmap(match, round, { mode, who: 'all', all: false }, 100)
+  assert.deepEqual(bins('kills'), [])
+  assert.deepEqual(bins('deaths'), [{ point: [550, 650], count: 1 }])
+})
+
 test('effect motion respects observed timestamps and rejects malformed coordinates', () => {
   const event = { t: 100, kind: 'smoke', at: [1, 2, 3], motion: [200, 4, 5, 6, 500, 7, 8, 9] }
   assert.deepEqual(positionAt(event, 150), [1, 2, 3])
@@ -171,6 +208,16 @@ test('effect motion respects observed timestamps and rejects malformed coordinat
   assert.deepEqual(positionAt(event, 500), [7, 8, 9])
   for (const motion of [[1, 1, 2], [200, 0, NaN, 2], [200, 0, 1, 2, 150, 0, 1, 2]]) {
     assert.throws(() => validate({ ...data, events: [{ ...event, motion }] }))
+  }
+})
+
+test('map targeting requires a caster, a stationary click or an observed cursor window', () => {
+  const event = { t: 150, p: 1, kind: 'ability', slot: 5, at: [2, 3, 4], targeting: 'single' }
+  const cursor = { ...event, targeting: 'cursor', end: 200, motion: [165, 4, 5, 6] }
+  validate({ ...data, events: [event, cursor] })
+  for (const e of [{ ...cursor, end: 165 }, { ...cursor, end: undefined }, { ...event, p: undefined },
+    { ...event, slot: 3 }, { ...event, points: [[2, 3], [4, 5]] }, { ...cursor, targeting: 'single' }]) {
+    assert.throws(() => validate({ ...data, events: [e] }))
   }
 })
 
@@ -200,7 +247,7 @@ test('spike attempts expire at observed ends and remain seekable after restarts'
 })
 
 test('movement footprint yields closed corridors and robust spawns and plant sites', () => {
-  const field = density(replay, boundsOf(data.tracks))
+  const field = density(replay, boundsOf(replay))
   assert.ok(field.cells.length > 100)
   const outlines = boundaries(field)
   assert.ok(outlines.length > 2)

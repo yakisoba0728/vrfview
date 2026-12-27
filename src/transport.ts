@@ -4,8 +4,8 @@ import { svg } from './glyphs.js'
 import type { Hud } from './hud.js'
 import { t } from './i18n.js'
 import type { ReplayEvent } from './model.js'
-import { roundIndex } from './time.js'
-import { active, button, el, input, select } from './ui.js'
+import { lastSeekTime, liveStart, roundIndex } from './time.js'
+import { active, button, el, input, select, setDisabled } from './ui.js'
 
 type Controls = { refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean }
 type Selection = { time: number, event?: ReplayEvent }
@@ -27,14 +27,14 @@ export class Transport {
     button('forward').onclick = () => this.skip(5000)
     const speeds = select('speeds')
     speeds.value = '1'
-    speeds.onchange = () => { this.speed = Number(speeds.value); speeds.blur() }
+    speeds.onchange = () => { this.speed = Number(speeds.value) }
     button('previous').onclick = () => this.round(this.index - 1)
     button('next').onclick = () => this.round(this.index + 1)
     const loop = button('loop')
     active(loop, false)
     loop.onclick = () => { this.loop = !this.loop; active(loop, this.loop); this.ui.refresh() }
     button('live').onclick = () => {
-      const live = this.board.replay.data.rounds[this.index].live
+      const live = liveStart(this.board.replay.data.rounds[this.index])
       if (live !== undefined) this.jump(live)
     }
     button('first-hit').onclick = () => this.action(this.board.replay.firstAction(this.index))
@@ -45,8 +45,14 @@ export class Transport {
     this.play(false)
   }
 
-  private get index() { return roundIndex(this.board.replay.data.rounds, this.time) }
+  get index() { return roundIndex(this.board.replay.data.rounds, this.time) }
   frame() { return this.board.replay.frame(this.time) }
+
+  localize() {
+    button('play').setAttribute('aria-label', t(this.running ? 'pause' : 'play'))
+    const banner = el('round-banner')
+    if (!banner.hidden) banner.textContent = t('roundBegin', this.board.replay.data.rounds[this.index].number)
+  }
 
   dispose() {
     this.clear()
@@ -102,7 +108,7 @@ export class Transport {
     this.last = 0
     const toggle = button('play')
     toggle.innerHTML = svg(value ? 'pause' : 'play')
-    toggle.setAttribute('aria-label', t(value ? 'pause' : 'play'))
+    this.localize()
     this.ui.refresh()
   }
 
@@ -164,9 +170,8 @@ export class Transport {
       }
     }
     this.last = this.running ? now : 0
-    const next = button('next-kill')
-    next.disabled = !this.nextKill()
-    next.title = t(next.disabled ? 'noNextKill' : 'nextKillHint')
+    const next = this.nextKill()
+    setDisabled('next-kill', !next, t(next ? 'nextKillHint' : 'noNextKill'))
     return this.frame()
   }
 
@@ -175,9 +180,11 @@ export class Transport {
   private scrubber() {
     const slider = input('seek'), { timeline } = this.hud
     let drag: { id: number, x: number, moved: boolean, resume: boolean, time: number } | undefined
-    const bound = (time: number) => {
-      const rounds = this.board.replay.data.rounds
-      return Math.min(time, rounds[this.index].end - Number(this.index < rounds.length - 1))
+    const { rounds } = this.board.replay.data
+    const bound = (time: number) => clamp(time, rounds[this.index].start, lastSeekTime(rounds, this.index))
+    const restore = (time: number, resume: boolean) => {
+      this.seek(time)
+      this.play(resume && this.time < rounds.at(-1)!.end)
     }
     slider.oninput = () => { if (!drag && !this.ui.blocked()) this.seek(bound(Number(slider.value))) }
     slider.onkeydown = e => {
@@ -199,21 +206,20 @@ export class Transport {
       slider.setPointerCapture(e.pointerId)
       drag = { id: e.pointerId, x: e.clientX, moved: false, resume: this.running, time: this.time }
       this.play(false)
-      timeline.preview(e.clientX, this.frame())
+      timeline.preview(e.clientX, this.index)
     }
     slider.onpointermove = e => {
       if (drag && drag.id !== e.pointerId) return
-      if (drag && (drag.moved ||= Math.abs(e.clientX - drag.x) >= (e.pointerType === 'touch' ? 8 : 4))) {
-        this.seek(bound(timeline.target(e.clientX, this.frame(), false).time))
-      }
-      timeline.preview(e.clientX, this.frame(), !drag?.moved)
+      if (drag) drag.moved ||= Math.abs(e.clientX - drag.x) >= (e.pointerType === 'touch' ? 8 : 4)
+      const target = timeline.preview(e.clientX, this.index, !drag?.moved)
+      if (drag?.moved) this.seek(bound(target.time))
     }
     slider.onpointerup = e => {
       if (drag?.id !== e.pointerId) return
       const { moved, resume } = drag
       drag = undefined
-      const target = timeline.target(e.clientX, this.frame(), !moved)
-      if (moved) { this.seek(bound(target.time)); this.play(resume) }
+      const target = timeline.target(e.clientX, this.index, !moved)
+      if (moved) restore(bound(target.time), resume)
       else this.jump(bound(target.time), target.event)
       timeline.hide()
       slider.blur()
@@ -222,8 +228,7 @@ export class Transport {
       if (drag) {
         const { time, resume } = drag
         drag = undefined
-        this.seek(time)
-        this.play(resume)
+        restore(time, resume)
       }
       timeline.hide()
     }

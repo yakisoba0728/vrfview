@@ -4,18 +4,20 @@ import { BoardInput } from './board-input.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
-import { guide, initializeControls, Inspector, translateControls } from './controls.js'
+import { initializeControls, Inspector, translateControls } from './controls.js'
 import type { Panel } from './controls.js'
 import type { Tool } from './drawing.js'
 import { Hud } from './hud.js'
-import { active, button, el, input, select } from './ui.js'
+import { active, button, el, input, select, setDisabled } from './ui.js'
 import { errorNotice, initialLanguage, language, number, setLanguage, t as tr } from './i18n.js'
 import type { InlineValue, MessageKey, Notice } from './i18n.js'
 import { fileControls } from './file-controls.js'
 import { MapControls } from './map-controls.js'
 import type { Bundle } from './model.js'
 import { ReplayReader } from './reader.js'
+import { clearGuide, guide } from './reference.js'
 import { Transport } from './transport.js'
+import { roundEntry } from './time.js'
 import { Replay } from './playback.js'
 import type { Heat } from './playback.js'
 
@@ -36,13 +38,14 @@ try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !
 setLanguage(initialLanguage(query))
 initializeControls()
 let notice: Notice | undefined
+const workspace = el('workspace')
 let demoMap: 'Foundry' | 'Bind' = query.get('demo') === 'foundry' ? 'Foundry' : 'Bind'
 
 function message(key?: MessageKey, hold = false, ...values: InlineValue[]) {
+  if (!hold && workspace.ariaBusy === 'true') return
   const toast = el('toast')
   clearTimeout(toastTimeout)
   notice = key ? { key, values } : undefined
-  el('workspace').setAttribute('aria-busy', String(hold))
   toast.hidden = !key
   toast.textContent = key ? tr(key, ...values) : ''
   if (key && !hold) toastTimeout = window.setTimeout(() => { toast.hidden = true; notice = undefined }, 3800)
@@ -68,14 +71,17 @@ function render(now: number) {
     hud.invalidate()
   }
   const frame = transport.tick(now)
+  const timeline = hud.timeline.measure()
   board.draw(frame, now)
+  pointer.refreshHover()
   maps.annotate()
-  hud.update(frame)
+  hud.update(frame, timeline)
   canvas.classList.toggle('zoomed', board.camera.zoom > 1)
-  button('undo').disabled = button('clear').disabled = !board.sketch.count(frame.index)
+  const empty = !board.sketch.count(frame.index)
+  setDisabled('undo', empty)
+  setDisabled('clear', empty)
   if (transport.running || board.animating) refresh()
 }
-const frame = () => transport.frame()
 function setTool(tool: Tool) {
   pointer.cancel()
   board.sketch.tool = tool
@@ -86,7 +92,7 @@ function setTool(tool: Tool) {
 }
 function showStage() {
   // On small displays the roster sits below the map in the same scroll area.
-  el('workspace').scrollTop = 0
+  workspace.scrollTop = 0
 }
 function follow(id?: number) {
   pointer.hide()
@@ -122,7 +128,7 @@ function openPanel(which: Panel, trigger: HTMLElement) {
   if (maps.calibrating) { maps.cancel(false); syncLayers() }
   canvas.classList.remove('draw')
   inspector.show(which, trigger)
-  if (which === 'events' && inspector.open) hud.log.filter(undefined, frame().index)
+  if (which === 'events' && inspector.open) hud.log.filter(undefined, transport.index)
 }
 function drawing(show: boolean) {
   if (show && maps.calibrating) return
@@ -136,7 +142,7 @@ function help() {
   resumeAfterHelp = transport.running ? transport : undefined
   pointer.hide()
   transport.play(false)
-  guide(board.art)
+  guide(board.art, board.info.players.get(board.follow ?? 0)?.agent)
   dialog.showModal()
 }
 function switchLanguage() {
@@ -148,7 +154,7 @@ function switchLanguage() {
   translateControls()
   hud.localize()
   maps.localize()
-  button('play').setAttribute('aria-label', tr(transport.running ? 'pause' : 'play'))
+  transport.localize()
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
   el('tip').hidden = true
   pointer.hide()
@@ -156,7 +162,7 @@ function switchLanguage() {
   loadAssets(document.body.classList.contains('pending'))
 }
 function loadAssets(defer = false) {
-  el('legend').replaceChildren()
+  clearGuide()
   board.art.dispose()
   const art = board.art = new Art()
   input('assets').checked = assetsEnabled
@@ -176,7 +182,7 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   pointer?.dispose()
   board?.dispose()
   board = next
-  const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : data.rounds[0].live ?? data.rounds[0].start
+  const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : roundEntry(data.rounds[0])
   board.hideResults = input('hide-results').checked
   hud = new Hud(board)
   transport = new Transport(board, hud, { refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open }, start)
@@ -210,10 +216,10 @@ function showAfterLoadError() {
 }
 
 const reader = new ReplayReader({
-  loading: step => { transport.play(false); message(step, true) },
-  ready: bundle => install(bundle),
+  loading: step => { transport.play(false); workspace.ariaBusy = 'true'; message(step, true) },
+  ready: bundle => { workspace.ariaBusy = 'false'; install(bundle) },
   progress: rows => message('readingRows', true, number(rows)),
-  fail: notice => { showAfterLoadError(); message(notice.key, false, ...notice.values) },
+  fail: notice => { workspace.ariaBusy = 'false'; showAfterLoadError(); message(notice.key, false, ...notice.values) },
 })
 
 fileControls({
@@ -225,6 +231,7 @@ fileControls({
 
 function showDemo(map: typeof demoMap) {
   reader.cancel()
+  workspace.ariaBusy = 'false'
   message()
   demoMap = map
   install(demo(demoMap), true)
@@ -242,11 +249,11 @@ button('zoom-in').onclick = () => centerZoom(1.25)
 button('zoom-out').onclick = () => centerZoom(0.8)
 button('reset').onclick = reset
 button('following').onclick = reset
-button('undo').onclick = () => { board.sketch.undo(frame().index); refresh() }
-button('clear').onclick = () => { board.sketch.clear(frame().index); refresh() }
+button('undo').onclick = () => { board.sketch.undo(transport.index); refresh() }
+button('clear').onclick = () => { board.sketch.clear(transport.index); refresh() }
 button('help').onclick = help
 button('draw').onclick = () => drawing(el('tools').hidden)
-button('all-kills').onclick = () => { openPanel('events', button('all-kills')); hud.log.filter('kill', frame().index) }
+button('all-kills').onclick = () => { openPanel('events', button('all-kills')); hud.log.filter('kill', transport.index) }
 for (const side of ['attack', 'defend']) {
   button('compact-' + side).onclick = () => {
     const group = el(side + '-players')
@@ -260,7 +267,7 @@ dialog.onclose = () => {
   resumeAfterHelp = undefined
 }
 input('hide-results').onchange = () => { board.hideResults = input('hide-results').checked; hud.invalidate(); refresh() }
-button('current-event').onclick = () => { hud.log.filter(undefined, frame().index); refresh() }
+button('current-event').onclick = () => { hud.log.filter(undefined, transport.index); refresh() }
 button('close').onclick = () => inspector.close()
 button('heat').onclick = toggleHeat
 input('assets').onchange = () => {
@@ -271,7 +278,7 @@ input('assets').onchange = () => {
 function preset(detail = false) {
   board.preset = detail ? 'analyze' : 'watch'
   board.layers = defaultLayers()
-  if (detail) Object.assign(board.layers, { guns: true, health: true, labels: true, shots: true, damage: true, cones: true, cells: true })
+  if (detail) Object.assign(board.layers, { guns: true, health: true, labels: true, shots: true, damage: true, cones: true, cells: true, targeting: true })
   board.trail = detail ? 3 : 0
   board.heat = { mode: 'positions', who: 'all', all: false }
   syncLayers()
@@ -327,6 +334,7 @@ document.addEventListener('click', event => {
 
 window.onkeydown = e => {
   if (dialog.open || e.defaultPrevented || e.isComposing) return
+  if (e.repeat && /^(?:Escape|\?|h|\d)$/i.test(e.key)) return
   if (e.key === 'Escape') {
     if (pointer.dismiss()) return
     if (maps.calibrating) maps.cancel()
@@ -350,7 +358,7 @@ window.onkeydown = e => {
   }
   const key = e.key.toLowerCase()
   if (key === 'arrowleft' || key === 'arrowright') {
-    transport.round(frame().index + (key === 'arrowleft' ? -1 : 1))
+    transport.round(transport.index + (key === 'arrowleft' ? -1 : 1))
   } else if (key === 'j' || key === 'l') transport.skip(key === 'j' ? -5000 : 5000)
   else if (key === 'v') button('live').click()
   else if (key === 'k') button('next-kill').click()
@@ -376,8 +384,7 @@ window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })
 new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(canvas)
-// The HUD measures the current frame after drawing. Repaint its newly occupied
-// areas once even if the user pauses exactly when a panel or callout appears.
+// HUD layout can change after painting, including on a paused frame.
 const overlays = new ResizeObserver(refresh)
 for (const node of board.overlays) overlays.observe(node)
 // Moving between displays can change the backing resolution without a CSS resize.

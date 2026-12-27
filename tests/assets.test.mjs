@@ -1,10 +1,14 @@
 import test from 'node:test'
+import { browserGlobal } from './browser-globals.mjs'
 import assert from 'node:assert/strict'
 import {
   Art, calloutName, catalog, findAbility, findAgent, findGear, findMap, findWeapon, maxAge, mediaURL, trimCatalog,
 } from '../dist/assets.js'
 import { calibration, apply } from '../dist/geometry.js'
+import { damageTable } from '../dist/reference.js'
 import { eventSlot, labelFor, skillWeapon } from '../dist/names.js'
+import { Descriptions } from '../dist/descriptions.js'
+import { setLanguage, t } from '../dist/i18n.js'
 
 const url = part => 'https://media.valorant-api.com/' + part + '/displayicon.png'
 const callout = { regionName: '지점', superRegionName: 'A', location: { x: 100, y: 200 } }
@@ -58,6 +62,29 @@ test('English, Korean and engine identifiers match the active catalogue without 
   assert.equal(labelFor('weapons', 'Revolver', 'ko'), '셰리프')
 })
 
+test('ambiguous families use a localized label until an explicit slot identifies the skill', () => {
+  for (const lang of ['ko', 'en']) {
+    setLanguage(lang)
+    for (const [code, kind, a, b] of [['Gumshoe', 'trap', 3, 4], ['Mage', 'wall', 4, 9],
+      ['Nox', 'trap', 4, 5], ['Sarge', 'ground', 4, 9], ['Pandemic', 'ground', 3, 9]]) {
+      const art = new Art(lang), event = { kind, effectAgent: code, t: 0 }
+      const info = new Descriptions({ art, replay: { data: { players: [] } } })
+      const label = info.describe(event)
+      assert.ok(label.includes(t(kind)) && label.includes(art.agent(code)))
+      const skills = new Map()
+      for (const slot of [a, b]) {
+        const key = eventSlot({ ...event, slot }, code)
+        skills.set(key, { slot: key, name: 'skill' + slot, image: {} })
+      }
+      art.abilities.set(code, skills)
+      assert.equal(info.describe(event), label)
+      assert.equal(art.skill(event), undefined)
+      for (const slot of [a, b]) assert.equal(art.skill({ ...event, slot }).name, 'skill' + slot)
+      if (kind === 'ground') assert.equal(art.skill({ ...event, kind: 'cells' }), undefined)
+    }
+  }
+})
+
 test('inventory slots override effect kind, and a victim cannot supply a flash ability', () => {
   assert.deepEqual([3, 4, 5, 9].map(slot => eventSlot({ kind: 'ability', slot }, 'Phoenix')),
     ['Grenade', 'Ability1', 'Ability2', 'Ultimate'])
@@ -77,10 +104,10 @@ test('inventory slots override effect kind, and a victim cannot supply a flash a
 })
 
 test('fixed requests accept only provider paths for the requested game assets', async t => {
-  for (const path of ['gear/light', 'gamemodes/basic', 'agents/roles/init', 'agents/a/abilities/ability1']) {
+  for (const path of ['gear/light', 'gamemodes/basic', 'agents/roles/init', 'agents/a/abilities/ability1', 'agents/a/abilities/passive']) {
     assert.equal(mediaURL(url(path)), url(path))
   }
-  for (const path of ['agents/a/abilities/passive', 'images/x', 'gear/x/y', 'agents/a/abilities/ability3']) {
+  for (const path of ['agents/a/abilities/test', 'images/x', 'gear/x/y', 'agents/a/abilities/ability3']) {
     assert.equal(mediaURL(url(path)), undefined)
   }
   assert.equal(mediaURL('https://user@media.valorant-api.com/maps/id/displayicon.png'), undefined)
@@ -103,24 +130,19 @@ test('fixed requests accept only provider paths for the requested game assets', 
 
 test('art decodes once per URL, updates a paused board, and refreshes expired media and catalogues', async t => {
   const entries = new Map(), requests = []
-  const replace = (key, value) => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
-    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key])
-    Object.defineProperty(globalThis, key, { configurable: true, value })
-  }
-  replace('caches', { open: async () => ({
+  browserGlobal(t, 'caches', { value: { open: async () => ({
     match: async key => entries.get(key)?.clone(),
     put: async (key, value) => entries.set(key, value),
     delete: async key => entries.delete(key),
-  }) })
+  }) } })
   let rejectNextDecode = false
-  replace('Image', class {
+  browserGlobal(t, 'Image', { value: class {
     async decode() {
       if (!rejectNextDecode) return
       rejectNextDecode = false
       throw new Error('Unreadable image')
     }
-  })
+  } })
   const records = { maps: [map], agents: [agent], gear, weapons: [rifle], gamemodes: [mode],
     'gamemodes/equippables': [{ displayName: 'Golden Gun' }], currencies: [{ displayName: 'Kingdom Credits' }] }
   t.mock.method(globalThis, 'fetch', async address => {
@@ -155,7 +177,6 @@ test('art decodes once per URL, updates a paused board, and refreshes expired me
   requests.length = 0
   await run()
   assert.equal(requests.length, 0)
-  // A bad cache entry is evicted and fetched again. Only that PNG needs a request.
   rejectNextDecode = true
   await run()
   assert.equal(requests.length, 1)
@@ -175,7 +196,7 @@ test('art decodes once per URL, updates a paused board, and refreshes expired me
   assert.ok(retained[0].endsWith('.png'))
 })
 
-test('manual map alignment works in memory when storage is unavailable and leaves calibrated maps alone', () => {
+test('manual map alignment works in memory when storage is unavailable and leaves calibrated maps alone', t => {
   const art = new Art('ko')
   const transform = calibration(map)
   const image = {}
@@ -183,21 +204,14 @@ test('manual map alignment works in memory when storage is unavailable and leave
   assert.equal(art.align(), false)
   assert.equal(art.map.transform, transform)
 
-  // An inaccessible local storage provider must not prevent a session-only fit.
-  const prior = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Unavailable') } })
-  try {
-    art.map = undefined
-    art.adjustable = { image, key: 'test-key' }
-    assert.equal(art.align(transform), false)
-    assert.equal(art.map.image, image)
-    assert.equal(art.map.transform, transform)
-    assert.equal(art.align(), false)
-    assert.equal(art.map, undefined)
-  } finally {
-    if (prior) Object.defineProperty(globalThis, 'localStorage', prior)
-    else delete globalThis.localStorage
-  }
+  browserGlobal(t, 'localStorage', { get() { throw new Error('Unavailable') } })
+  art.map = undefined
+  art.adjustable = { image, key: 'test-key' }
+  assert.equal(art.align(transform), false)
+  assert.equal(art.map.image, image)
+  assert.equal(art.map.transform, transform)
+  assert.equal(art.align(), false)
+  assert.equal(art.map, undefined)
 })
 
 test('only actual Spike and Creds match the public equippable and currency catalogues', async () => {
@@ -237,6 +251,43 @@ test('catalogues retain localized shop, weapon, agent accent and concise ability
   assert.doesNotMatch(JSON.stringify(records), /unused/)
 })
 
+test('range profiles keep finite damage in distance order and omit invalid pellet counts', () => {
+  const near = { rangeStartMeters: 0, rangeEndMeters: 8, headDamage: 28, bodyDamage: 14, legDamage: 11.899999 }
+  const far = { ...near, rangeStartMeters: 8, rangeEndMeters: 15, bodyDamage: 9 }
+  const records = trimCatalog({ data: [{ ...rifle, weaponStats: { shotgunPelletCount: 15,
+    damageRanges: [far, { ...near, headDamage: -1 }, near, { ...far, legDamage: null }, { ...far, rangeEndMeters: 1 }] } },
+  { ...rifle, weaponStats: { shotgunPelletCount: -1, damageRanges: ['unused'] } }] })
+  assert.deepEqual(records[0].weaponStats.damageRanges, [near, far])
+  assert.deepEqual(trimCatalog({ data: JSON.parse(JSON.stringify(records)) }), records)
+  assert.match(damageTable(records[0]), /15 pellets per shot.*0–8 m.*11\.9.*8–15 m/s)
+  assert.equal(records[1].weaponStats.shotgunPelletCount, undefined)
+  assert.equal(damageTable(records[1]), '')
+})
+
+test('game formatting is removed while descriptions, passive artwork and weapon stats survive cache reads', () => {
+  const passive = url('agents/example/abilities/passive')
+  const records = trimCatalog({ data: [
+    { ...agent, description: '요원 <teal>설명</>.', role: { ...agent.role, description: '타격대 설명.' },
+      abilities: [{ ...agent.abilities[0], description: '<whitebold>장착</> 후 <debuffred>사용</>합니다.' },
+        { slot: 'Passive', displayName: '표류', displayIcon: passive, description: '<teal>공중</>에서 사용합니다.' }] },
+    { ...gear[0], description: '피해를 일부 흡수합니다.' },
+    { ...rifle, weaponStats: { reloadTimeSeconds: 2.5, wallPenetration: 'EWallPenetrationDisplayType::High' } },
+    { ...rifle, weaponStats: { reloadTimeSeconds: -1, wallPenetration: 'Unknown' } },
+  ] })
+  assert.deepEqual(trimCatalog({ data: JSON.parse(JSON.stringify(records)) }), records)
+  assert.equal(records[0].abilities.length, 1)
+  assert.equal(records[0].abilities[0].instructions, '장착 후 사용합니다.')
+  assert.equal(records[0].passive.displayIcon, passive)
+  assert.equal(records[0].passive.description, '공중에서 사용합니다.')
+  assert.equal(records[0].description, '요원 설명.')
+  assert.equal(records[1].description, '피해를 일부 흡수합니다.')
+  assert.equal(records[2].weaponStats.reloadTimeSeconds, 2.5)
+  assert.equal(records[2].weaponStats.wallPenetration, 'High')
+  assert.equal(records[3].weaponStats.reloadTimeSeconds, undefined)
+  assert.equal(records[3].weaponStats.wallPenetration, undefined)
+  assert.doesNotMatch(JSON.stringify(records), /[<>]/)
+})
+
 test('ability damage sources map to verified slots across Korean and English', () => {
   for (const [en, ko, agent, slot] of [
     ['Paint Shells', '페인트탄', 'Raze', 'Ability2'], ['Showstopper', '대미 장식', 'Raze', 'Ultimate'],
@@ -252,11 +303,10 @@ test('ability damage sources map to verified slots across Korean and English', (
 })
 
 test('malformed reduced records are evicted before a clean fetch', async t => {
-  const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches')
-  t.after(() => previous ? Object.defineProperty(globalThis, 'caches', previous) : delete globalThis.caches)
   let removed = false
-  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => ({
-    match: async () => Response.json({ data: [null, {}] }, { headers: { 'x-vrfview-cached-at': String(Date.now()) } }),
+  browserGlobal(t, 'caches', { value: { open: async () => ({
+    match: async () => Response.json({ data: [null, {}] }, { headers: {
+      'x-vrfview-cached-at': String(Date.now()), 'x-vrfview-catalog': '2' } }),
     delete: async () => { removed = true },
     put: async () => {},
   }) } })
@@ -266,12 +316,10 @@ test('malformed reduced records are evicted before a clean fetch', async t => {
 })
 
 test('an empty main catalogue is recoverable and cannot replace valid stale data', async t => {
-  const before = Object.getOwnPropertyDescriptor(globalThis, 'caches')
-  t.after(() => before ? Object.defineProperty(globalThis, 'caches', before) : delete globalThis.caches)
   let rows = [], deleted = 0, writes = 0, stale = false
-  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => ({
+  browserGlobal(t, 'caches', { value: { open: async () => ({
     match: async () => Response.json({ data: rows }, {
-      headers: { 'x-vrfview-cached-at': String(Date.now() - (stale ? maxAge + 10 : 0)) },
+      headers: { 'x-vrfview-cached-at': String(Date.now() - (stale ? maxAge + 10 : 0)), 'x-vrfview-catalog': '2' },
     }),
     delete: async () => { deleted++ },
     put: async () => { writes++ },
@@ -279,21 +327,23 @@ test('an empty main catalogue is recoverable and cannot replace valid stale data
   const online = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [rifle] }))
   const load = () => catalog('weapons', new AbortController().signal)
   assert.equal((await load())[0].displayName, rifle.displayName)
+  assert.equal(online.mock.callCount(), 1)
   assert.equal(deleted, 1)
   assert.equal(writes, 1)
   rows = [rifle]
   stale = true
   online.mock.mockImplementation(async () => Response.json({ data: [] }))
   assert.equal((await load())[0].displayName, rifle.displayName)
+  assert.equal(online.mock.callCount(), 2)
+  assert.equal(deleted, 1)
   assert.equal(writes, 1)
   rows = [null]
   await assert.rejects(load)
+  assert.equal(online.mock.callCount(), 3)
   assert.equal(deleted, 2)
 })
 
 test('a dedicated item takes precedence and a disposed art generation releases pending decodes', async t => {
-  const before = Object.getOwnPropertyDescriptor(globalThis, 'Image')
-  t.after(() => before ? Object.defineProperty(globalThis, 'Image', before) : delete globalThis.Image)
   const spike = url('gamemodeequippables/spike'), credits = url('currencies/credits')
   const records = { maps: [map], agents: [agent], gear, weapons: [rifle], gamemodes: [mode],
     'gamemodes/equippables': [{ displayName: 'Spike', displayIcon: spike }],
@@ -314,7 +364,7 @@ test('a dedicated item takes precedence and a disposed art generation releases p
   t.mock.method(URL, 'revokeObjectURL', address => released.push(address))
   let pending
   const began = Promise.withResolvers()
-  Object.defineProperty(globalThis, 'Image', { configurable: true, value: class {
+  browserGlobal(t, 'Image', { value: class {
     async decode() { if (pending) { began.resolve(); await pending.promise } }
   } })
   const data = { map: { name: 'Bind' }, players: [], states: [], events: [{ weapon: 'Spike' }] }
@@ -363,9 +413,7 @@ test('minimap portraits are prepared before secondary skills and sharp portraits
   const records = { maps: [map], agents: [person], gear, weapons: [rifle], gamemodes: [mode],
     'gamemodes/equippables': [], currencies: [] }
   const requested = []
-  const before = Object.getOwnPropertyDescriptor(globalThis, 'Image')
-  t.after(() => before ? Object.defineProperty(globalThis, 'Image', before) : delete globalThis.Image)
-  Object.defineProperty(globalThis, 'Image', { configurable: true, value: class { async decode() {} } })
+  browserGlobal(t, 'Image', { value: class { async decode() {} } })
   const began = Promise.withResolvers(), finish = Promise.withResolvers()
   let broken
   t.mock.method(globalThis, 'fetch', async address => {

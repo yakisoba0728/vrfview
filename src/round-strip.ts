@@ -81,7 +81,7 @@ export class RoundStrip {
     const clutches = replay.analysis[i].clutches.map(c => join(info.name(c.p), t('clutch', c.against),
       c.won === undefined ? undefined : t(c.won ? 'won' : 'lost')))
     const economy = this.prices[i].Red || this.prices[i].Blue ? [value('Red'), value('Blue')].join('  /  ') : ''
-    return [roundCaption(r), join(t('scoreAfter', score.Red, score.Blue), t('killCount', replay.kills[i].length),
+    return [roundCaption(r), join(t('scoreAfter', score.Red, score.Blue), t('killCount', replay.kills[i].filter(e => replay.lives.credited.has(e)).length),
       t('roundLength', timeText(r.end - r.start))), economy, ...clutches].filter(Boolean).join('\n')
   }
 

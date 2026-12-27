@@ -1,12 +1,12 @@
-/** Build a multiscale occupancy field once, independently of the current camera. */
 import { apply, clamp, distance, inverse } from './geometry.js'
 import { t } from './i18n.js'
 import type { Labels } from './labels.js'
 import { foundryFloor } from './foundry.js'
 import type { Bounds, Camera, Matrix } from './geometry.js'
-import { side, STRIDE } from './model.js'
+import { side } from './model.js'
 import type { Point } from './model.js'
 import type { Replay } from './playback.js'
+import { lastSeekTime } from './time.js'
 import type { ImageLayer } from './assets.js'
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
@@ -14,20 +14,22 @@ type Landmark = { point: Point, label: string, kind: 'attack' | 'defend' | 'site
 
 /** Median spawns resist players leaving early. Group only unlabelled plants by proximity. */
 export function landmarks(replay: Replay) {
+  if (replay.data.provenance.diagnostics.multipleMaps) return []
   const groups = new Map<string, Point[]>()
   const add = (label: string, point: Point) => {
     if (!groups.has(label)) groups.set(label, [])
     groups.get(label)!.push(point)
   }
-  for (const r of replay.data.rounds) {
+  for (const [index, r] of replay.data.rounds.entries()) {
+    const sample = Math.min(r.start + 850, lastSeekTime(replay.data.rounds, index))
     for (const player of replay.data.players) {
       const team = side(player.team, r)
       if (team === 'unknown') continue
-      const pose = replay.pose(player.id, Math.min(r.start + 850, r.end))
+      const pose = replay.pose(player.id, sample, true)
       if (pose) add(team, [pose.x, pose.y])
     }
   }
-  const plants = replay.data.events.filter(e => e.kind === 'plant' && e.at)
+  const plants = replay.events.flatMap(rows => rows.filter(e => e.kind === 'plant' && e.at && !e.estimate))
   for (const e of plants) if (e.site) add(e.site, [e.at![0], e.at![1]])
   let unknown = 0
   for (const e of plants) {
@@ -54,15 +56,12 @@ export function density(replay: Replay, bounds: Bounds) {
   const height = Math.ceil((bounds.maxY - bounds.minY) / size) + 1
   const counts = new Uint32Array(width * height), z = new Float64Array(counts.length)
   const point = (i: number, j: number): Point => [bounds.minX + size * i, bounds.minY + size * j]
-  for (const sample of replay.tracks.values()) {
-    for (let i = 0; i < sample.length; i += STRIDE) {
-      const col = Math.floor((sample[i + 1] - bounds.minX) / size)
-      const row = Math.floor((sample[i + 2] - bounds.minY) / size)
-      const index = row * width + col
-      counts[index]++
-      z[index] += sample[i + 3]
-    }
-  }
+  replay.forEachPosition((_p, _round, x, y, altitude) => {
+    const col = Math.floor((x - bounds.minX) / size), row = Math.floor((y - bounds.minY) / size)
+    const index = row * width + col
+    counts[index]++
+    z[index] += altitude
+  })
   const occupied = new Uint8Array(counts.length)
   const cells: Cell[] = []
   const radius = clamp(Math.round(230 / size), 2, 4)
@@ -88,7 +87,7 @@ export function density(replay: Replay, bounds: Bounds) {
       }
     }
   }
-  const middleZ = median(elevations)
+  const middleZ = median(elevations) ?? 0
   for (let k = 0; k < occupied.length; k++) {
     if (!occupied[k]) continue
     const [x, y] = point(k % width, Math.floor(k / width))
@@ -121,8 +120,7 @@ function simplify(line: Point[], epsilon: number): Point[] {
   return line.filter((_, i) => keep[i])
 }
 
-/** Align near-axial edges at their midpoint. Keep the measured corner when
- * snapping would displace it by more than two occupancy cells. */
+/** Limit axial snapping to two cells of displacement. */
 export function alignEdges(loop: Point[], size: number) {
   const lines = loop.slice(1).map(([x, y], i) => {
     const [x0, y0] = loop[i]

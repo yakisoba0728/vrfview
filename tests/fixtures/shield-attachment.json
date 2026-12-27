@@ -1,0 +1,18 @@
+[
+  ["pawn0 bind attach", 1, 0],
+  ["pawn0 omit bind attach omit", 1, 0],
+  ["bind pawn0 omit attach", 1, 0],
+  ["attach pawn7 bind", 1, 7],
+  ["pawn7 bind attach", 2, null],
+  ["pawn0 bind attach omit", 2, null],
+  ["bind pawn7 attach", 1, 7],
+  ["pawn7 omit bind attach", 1, null],
+  ["item9 pawn0 bind attach omit", 1, 0],
+  ["pawn0 item9 bind attach", 1, 9],
+  ["item0 omit bind attach", 1, 0],
+  ["bind attach item9 pawn0 omit", 1, 0],
+  ["bind attach pawn0 item9 omit", 1, null],
+  ["prior bind attach", 1, null],
+  ["pawn7 bind attach empty attach", 1, null],
+  ["item9 bind attach empty attach", 1, null]
+]

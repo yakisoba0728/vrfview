@@ -1,5 +1,3 @@
-/** Static UI translation and generated control groups. */
-import type { Art } from './assets.js'
 import { tools } from './drawing.js'
 import type { Tool } from './drawing.js'
 import { svg } from './glyphs.js'
@@ -7,12 +5,12 @@ import type { Icon } from './glyphs.js'
 import { displayOptions, localized, t, translatePage } from './i18n.js'
 import type { MessageKey } from './i18n.js'
 import { speeds } from './playback.js'
-import { el, image, select } from './ui.js'
+import { el, select } from './ui.js'
 
 const groups = {
   map: ['image', 'callouts', 'markers', 'corridors', 'grid', 'drawings'],
   players: ['players', 'labels', 'cones', 'health', 'guns', 'height', 'dead'],
-  skills: ['ability', 'smoke', 'wall', 'ground', 'cells', 'trap', 'blind', 'shots', 'damage', 'kills', 'spike'],
+  skills: ['ability', 'targeting', 'summon', 'smoke', 'wall', 'ground', 'cells', 'trap', 'blind', 'shots', 'damage', 'kills', 'spike'],
 } as const satisfies Record<string, (keyof typeof displayOptions)[]>
 
 const keys: [MessageKey, string[]][] = [
@@ -21,18 +19,6 @@ const keys: [MessageKey, string[]][] = [
   ['shortcutRound', ['←', '→']], ['shortcutFollow', ['1–9', '0']], ['shortcutReset', ['R']],
   ['shortcutHeat', ['H']], ['shortcutUndo', ['Ctrl / ⌘', 'Z']], ['shortcutClose', ['Esc']], ['shortcutHelp', ['?']],
 ]
-
-export function guide(art: Art) {
-  const smoke = Array.from(art.abilities.keys(), agent => art.skill({ t: 0, kind: 'smoke' }, agent)).find(skill => skill?.image)
-  const sample = (kind: string, key: MessageKey, content = '') => `<div><span aria-hidden="true" class="sample ${kind}">${content}</span><p>${t(key)}</p></div>`
-  el('legend').innerHTML = [
-    sample('rings', 'legendTeams'), sample('cone', 'legendCone'),
-    sample('smoke', 'legendSmoke', image(smoke?.image, 'skill', smoke?.name ?? '')),
-    sample('timer', 'legendSpike', image(art.spike, 'spike', t('objective')) || 'S'),
-    sample('kill-line', 'legendKill', '×'), sample('stats', 'legendBadges', '1vX'),
-    sample('stats', 'legendBuy', t('full')), sample('tracer', 'legendCombat'), sample('stats', 'legendStats', 'K/D/A'),
-  ].join('')
-}
 
 export function initializeControls() {
   for (const item of document.querySelectorAll<HTMLElement>('[data-icon]')) item.innerHTML = svg(item.dataset.icon as Icon)
@@ -66,7 +52,6 @@ export function translateControls() {
 const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings' } as const
 export type Panel = keyof typeof panels
 
-/** Keyboard and pointer users can open the same panel and return to its trigger. */
 export class Inspector {
   private root = el('inspector')
   private opener?: HTMLElement

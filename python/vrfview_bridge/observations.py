@@ -1,79 +1,25 @@
-"""Resolve replay-local identifiers, typed fields and actor lifetimes."""
-
 from __future__ import annotations
 
 import json
+import math
 import re
-from collections import Counter
+import struct
+from typing import NamedTuple
 
-from .source import finite, timestamp
+from .lifetimes import ActorClasses, path_at
+from .source import BOMB_FIELDS, WALL_RPCS, ExportError, finite, timestamp
+from .source import CLASSES as _CLASSES
 
-WEAPONS = {
-    "ak": "Vandal",
-    "carbine": "Phantom",
-    "burst": "Bulldog",
-    "battlerifle": "Warden",
-    "dmr": "Guardian",
-    "mp5": "Spectre",
-    "vector": "Stinger",
-    "leversniper": "Marshal",
-    "boltsniper": "Operator",
-    "doublesniper": "Outlaw",
-    "pumpshotgun": "Bucky",
-    "autoshotgun": "Judge",
-    "lmg": "Ares",
-    "hmg": "Odin",
-    "revolver": "Sheriff",
-    "luger": "Ghost",
-    "slim": "Shorty",
-    "autopistol": "Frenzy",
-    "compact": "Compact Pistol",
-    "basepistol": "Classic",
-    "melee": "Melee",
-    "bomb": "Spike",
-}
-
-
-# Observed equippable or damage-causer packages. Class letters alone can
-# differ from the public hotkeys (notably FRAG/ment and Shock Bolt).
-ABILITY_PACKAGES = {
-    "Gun_Deadeye_Q_Pistol": "Headhunter",
-    "Gun_Deadeye_X_Giantslayer_Prototype_FireRatePrototype": "Tour de Force",
-    "Ability_Cashew_E_Airstrike": "Guided Salvo",
-    "GameObject_Cashew_E_Explosion": "Guided Salvo",
-    "GameObject_Cashew_Q_ShellShockGrenade": "Special Delivery",
-    "Ability_Cashew_X_Airstrike": "Armageddon",
-    "Gun_Sprinter_X_HeavyLightningGun_Production": "Overdrive",
-    "Ability_Grenadier_Q_BasicSemtex": "FRAG/ment",
-    "Ability_Wushu_X_Dagger_Production": "Blade Storm",
-    "Ability_Clay_4_ClusterGrenade": "Paint Shells",
-    "Projectile_Clay_4_Projectile_Secondary": "Paint Shells",
-    "Ability_Clay_X_RocketLauncher": "Showstopper",
-    "Ability_Hunter_X_LaserMulti": "Hunter's Fury",
-    "GameObject_Hunter_4_ExplosiveBolt_Explosion": "Shock Bolt",
-    "Ability_Phoenix_4_Molotov_Production": "Hot Hands",
-    "Ability_Aggrobot_C_ExplodeyPatch": "Mosh Pit",
-}
-PUBLIC_WEAPONS = (
-    set(WEAPONS.values())
-    | set(ABILITY_PACKAGES.values())
-    | {
-        "Unarmed",
-        "Bandit",
-        "Boom Bot",
-        "Blast Pack",
-        "Nanoswarm",
-        "Turret",
-        "Orbital Strike",
-        "Incendiary",
-        "Snake Bite",
-        "Aftershock",
-        "Annihilation",
-        "Blaze",
-        "Trapwire",
-        "Razorvine",
-    }
-)
+CHECKSUMS = _CLASSES["checksums"]
+ACTOR_ONLY = set(_CLASSES["actorOnly"])
+RUNTIME_RADII = set(_CLASSES["runtimeRadii"])
+SLOTS = {int(handle): row for handle, row in _CLASSES["slots"].items()}
+AGENT_CODES = [row[2] if len(row) > 2 else row[0] for row in _CLASSES["agentNames"]]
+AGENTS = {code.lower(): code for code in AGENT_CODES}
+WEAPONS = _CLASSES["weapons"]
+ABILITY_PACKAGES = {k.lower(): v for k, v in _CLASSES["abilities"].items()}
+DAMAGE_TYPES = _CLASSES["damageTypes"]
+PUBLIC_WEAPONS = set(WEAPONS.values()) | set(ABILITY_PACKAGES.values()) | {"Unarmed", "Bandit"}
 
 
 def weapon(path):
@@ -86,7 +32,7 @@ def weapon(path):
             return None
         return WEAPONS.get(kind)
     if "/Characters/" in path and "/Ability_" in path:
-        key = parts[-1].split(".")[-1].removesuffix("_C")
+        key = parts[-1].split(".")[-1].lower().removesuffix("_c")
         return ABILITY_PACKAGES.get(key)
     return None
 
@@ -96,9 +42,16 @@ def armor_type(path):
     return next((k for k in ("Heavy", "Light", "Plasma") if name.startswith(k + "ArmorItem")), None)
 
 
+def damage_label(name, path, damage_type):
+    key = (damage_type or "").split(".")[-1].rsplit("/", 1)[-1].removesuffix("_C")
+    if key in DAMAGE_TYPES:
+        return DAMAGE_TYPES[key]
+    return name if name in PUBLIC_WEAPONS else weapon(path)
+
+
 def agent(path):
     found = re.search(r"/Characters/([A-Za-z]{2,24})/", path or "")
-    return found.group(1) if found else None
+    return AGENTS.get(found.group(1).lower()) if found else None
 
 
 def item(**fields):
@@ -121,30 +74,49 @@ def xyz(value, diag):
     return None
 
 
+def fragment_key(row):
+    return tuple(
+        row.get(k)
+        for k in (
+            "actor_net_guid",
+            "object_net_guid",
+            "time_ms",
+            "item_id",
+            "physical_row_ordinal",
+            "entry_index",
+            "item_index",
+        )
+    )
+
+
 def coords(row, prefix, diag):
     return xyz([row.get(prefix + "_" + axis) for axis in "xyz"], diag)
 
 
-def utility(path):
-    """Only placed actors. Projectiles and persistent ability items are not zones."""
-    leaf = path.rsplit("/", 1)[-1].lower()
-    if not leaf.startswith(("zone_", "gameobject_", "patch_", "pawn_")):
-        return None
-    if any(k in leaf for k in ("smoke", "darkcover", "nebula", "dome")) and "screen" not in leaf:
-        return "smoke"
-    if any(k in leaf for k in ("wall", "barrier", "toxicscreen", "smokescreen")):
-        return "wall"
-    if any(k in leaf for k in ("tripwire", "trap", "alarmbot", "cage")):
-        return "trap"
-    if leaf.startswith("patch_") or any(k in leaf for k in ("molly", "molotov", "nanoswarm", "slowfield")):
-        return "ground"
+def class_name(path):
+    return (path or "").rsplit("/", 1)[-1].split(".")[0].removesuffix("_C")
+
+
+def placement(path):
+    # Exact actor classes exclude projectile, attachment and manager lookalikes.
+    row = _CLASSES["placements"].get(class_name(path))
+    if row and (agent(path) or "").casefold() == row[0].casefold():
+        result = item(kind=row[1], slot=row[2], referenceRadius=row[3] if len(row) > 3 else None)
+        if row[1] == "ability":
+            result["summon"] = True
+        return result
     return None
+
+
+def summon_slot(path):
+    row = _CLASSES["summons"].get(class_name(path))
+    return row[1] if row and (agent(path) or "").casefold() == row[0].casefold() else None
 
 
 def identity(export, redact):
     roster = export.manifest.get("players") or []
     if not isinstance(roster, list) or not roster:
-        raise ValueError("Export has no manifest players")
+        raise ExportError("Export has no manifest players")
     players, states, pawns, subjects = [], {}, {}, {}
     conflicts = set()
     ambiguous_subjects = set()
@@ -152,7 +124,7 @@ def identity(export, redact):
         state = entry["actor_net_guid"]
         subject = entry.get("subject")
         if not timestamp(state) or not state or state in states:
-            raise ValueError("Export repeats or omits a player state")
+            raise ExportError("Export repeats or omits a player state")
         player = len(players) + 1
         states[state] = player
         if not isinstance(subject, str) or not 0 < len(subject) <= 256:
@@ -169,9 +141,8 @@ def identity(export, redact):
                     conflicts.add(pawn)
                 pawns[pawn] = player
         players.append(row)
-    # Resolve all lifetime claims before projecting fields. A contradiction
-    # discovered later must also invalidate earlier damage and movement.
-    for state, pawn in export.spawns():
+    # Late ownership conflicts also invalidate earlier damage and motion.
+    for state, pawn in export.spawns(CHECKSUMS["SpawnedCharacter"]):
         if state not in states or not timestamp(pawn) or not pawn:
             continue
         if pawns.setdefault(pawn, states[state]) != states[state]:
@@ -194,92 +165,229 @@ def team_code(row, value):
         return None
     if value is None and row.get("bit_count") == 8 and row.get("raw_bits") in (b"\0", b"\1"):
         value = row["raw_bits"][0]
-    return {0: "Red", 1: "Blue"}.get(value)
+    return {0: "Red", 1: "Blue"}.get(value) if type(value) is int else None
 
 
-def event_groups(export, inventory):
+SCREEN = "GameObject_Pandemic_E_SmokeScreenManager"
+
+
+def _wall_point(export, row, name, member, value):
+    leaves, fields, *_ = WALL_RPCS[name]
+    actor, t = row["actor_net_guid"], row["time_ms"]
+    if isinstance(export.classes, ActorClasses):
+        life = export.classes.current(actor, t, row.get("packet_id"))
+        if not life or life.end == t:
+            return None
+    path = path_at(export.classes, actor, t)
+    leaf = class_name(path)
+    if (
+        not path
+        or leaf not in leaves
+        or not (leaf == SCREEN and agent(path) == "Pandemic" or placement(path))
+        or row.get("object_net_guid")
+        or row.get("group_path") != path + "_ClassNetCache"
+        or member not in fields
+        or row.get("compatible_checksum") != fields[member]
+        or row.get("bit_count") != 192
+    ):
+        return None
+    typed = xyz(value, export.diag)
+    raw = row.get("raw_bits")
+    if raw is None:
+        return typed
+    if not isinstance(raw, bytes) or len(raw) != 24:
+        return None
+    encoded = xyz(struct.unpack("<3d", raw), export.diag)
+    return encoded if value is None or typed == encoded else None
+
+
+class FieldOrder(NamedTuple):
+    ordinal: int | None = None
+    packet: int | None = None
+    channel: int | None = None
+    group: str | None = None
+
+    def precedes(self, other):
+        if self.packet is not None and other.packet is not None and self.packet != other.packet:
+            return self.packet < other.packet
+        return self.ordinal is None or other.ordinal is None or self.ordinal <= other.ordinal
+
+
+UNKNOWN_ORDER = FieldOrder()
+
+
+def cast_capacity(row):
+    """The parent follows its sparse children and starts with a packed array length."""
+    raw, bits = row.get("raw_bits"), row.get("bit_count")
+    if row.get("compatible_checksum") not in (None, 576266545):
+        return -1
+    if raw is None:
+        return 0 if bits == 16 and row.get("value_i64") == 0 else None
+    if (
+        not timestamp(bits)
+        or bits < 16
+        or len(raw) != (bits + 7) // 8
+        or row.get("handle") not in (None, 2)
+        or row.get("group_path")
+        and not row["group_path"].endswith(".Comp_AbilityStatisticsReplicator_C")
+    ):
+        return -1
+    size = raw[0] >> 1
+    if raw[0] & 1:
+        if bits < 24 or raw[1] & 1 or raw[1] == 0:
+            return -1
+        size += (raw[1] >> 1) << 7
+    if size > 4096 or (not size and (bits != 16 or raw[1])):
+        return -1
+    return size
+
+
+def event_groups(export, inventory, views=()):
     """Group adjacent selected RPC parameters. A repeated parameter starts a new call."""
     key = None
+    ordinal = None
     payload = {}
-    for row, value in export.fields():
+
+    def call():
+        return key[0], key[2], key[3], key[-1], payload, FieldOrder(ordinal, key[1], key[4], key[5])
+
+    for row, value in export.fields(views):
         field = row["field_name"]
+        if field in ACTOR_ONLY and row.get("object_net_guid"):
+            continue
+        if field == "RuntimeRadius" and (
+            row.get("group_path") != "/Script/ShooterGame.AbilityRadiusComponent"
+            or row.get("compatible_checksum") is None
+            or export.registry.get(row.get("object_net_guid")) != ("AbilityRadius", row["actor_net_guid"])
+        ):
+            continue
+        if field in ("CurrentState", "AuthResourceAmount"):
+            name, outer = export.registry.get(row.get("object_net_guid"), (None, None))
+            amount = field == "AuthResourceAmount"
+            if name not in (("MagazineAmmo", "ReserveAmmo") if amount else ("EquippableStateMachine",)):
+                continue
+            group = row.get("group_path")
+            layout = "/Script/ShooterGame." + (
+                "AmmoComponent" if amount else "EquippableStateMachineComponent"
+            )
+            if (
+                outer != row["actor_net_guid"]
+                or (group and group != layout)
+                or (
+                    row.get("compatible_checksum") is None
+                    and (group or not weapon(path_at(export.classes, outer, row["time_ms"], item=True)))
+                )
+            ):
+                export.diag["unverifiedFieldLayout"] += 1
+                continue
+        check = field
+        if field.startswith("MulticastReceivePlayerTemporaryDeathEvent"):
+            check = field.replace("_Point.", ".").replace("_Base.", ".")
+        if check in CHECKSUMS and row.get("compatible_checksum") not in (None, CHECKSUMS[check]):
+            if field != "SpawnedCharacter":  # Already counted while building the roster.
+                export.diag["unverifiedFieldLayout"] += 1
+            if field not in BOMB_FIELDS:
+                continue
+            value = None
         if field in ("ItemSlots", "Contents"):
+            if payload:
+                yield call()
+                payload = {}
             inventory.observe(row, value)
             continue
         actor = row["actor_net_guid"]
         name, _, member = field.partition(".")
-        current = (row["time_ms"], row.get("packet_id"), actor, row.get("object_net_guid"), name)
+        group = row.get("group_path")
+        damage = name.startswith("MulticastNotifyDamage_")
+        if damage and group and group != "/Script/ShooterGame.DamageableComponent_ClassNetCache":
+            export.diag["unverifiedFieldLayout"] += 1
+            continue
+        current = (
+            row["time_ms"],
+            row.get("packet_id"),
+            actor,
+            row.get("object_net_guid"),
+            row.get("channel_index"),
+            group,
+            name,
+        )
         if name.startswith("AbilityCastsThisRound"):
             member = member.split("_", 1)[0]
-        if payload and (key != current or member in payload):
-            yield key[0], key[2], key[-1], payload
+        gap = (
+            (damage or name == "BombPlantedRPC")
+            and ordinal is not None
+            and row.get("physical_row_ordinal") != ordinal + 1
+        )
+        if payload and (key != current or member in payload or gap):
+            yield call()
             payload = {}
         if field == "241":
             value = team_code(row, value)
+        elif name in WALL_RPCS:
+            value = _wall_point(export, row, name, member, value)
+            if not value:
+                export.diag["rejectedWallPoint"] += 1
+        elif field == "AbilityCastsThisRound":
+            value = cast_capacity(row)
         key = current
+        ordinal = row.get("physical_row_ordinal")
         payload[member] = value
     if payload:
-        yield key[0], key[2], key[-1], payload
+        yield call()
 
 
-def snapshot_fields(export, player, t, payload):
-    for key, section in payload.items():
-        if not key.endswith(".ChangedComponent") or not section:
-            continue
-        result = payload.get(key.removesuffix("ChangedComponent") + "LifeResult")
-        if not finite(result):
-            continue
-        name, owner = export.registry.get(section, (None, None))
-        if name == "HealthDamageSection":
-            yield {"t": t, "p": player, "hp": result}
-        elif name == "AttachedDamageSection" and "ArmorItem" in export.classes.get(owner, ""):
-            yield {"t": t, "p": player, "armor": result}
-
-
-def armor_changes(entries, pawns, diag):
-    """An item identifies armor type. Only an observed balance identifies its current HP."""
-    owners, inventory = {}, {}
-    for row in entries:
-        section, t = row["section_net_guid"], row["time_ms"]
-        if not section:
-            diag["missingArmorSection"] += 1
-            continue
-        previous = owners.get(section)
-        if "life" in row:
-            life = row["life"]
-            if previous and finite(life) and inventory.get(previous) == section:
-                yield {"p": previous, "t": t, "armor": life}
-            else:
-                diag["unplacedArmorLife"] += 1
-            continue
-        player = pawns.get(row["character_net_guid"])
-        if player == previous and (not player or inventory.get(player) == section):
-            continue
-        if previous and inventory.get(previous) == section:
-            inventory.pop(previous)
-            yield {"p": previous, "t": t, "armorType": None, "armor": None}
-        owners[section] = player
-        if player:
-            inventory[player] = section
-            kind = armor_type(row["item_class"])
-            yield {"p": player, "t": t, "armorType": kind, "armor": None}
+def reset_pose(export, t, values, pawns, actors, packet):
+    actor = values.get("ShooterCharacter")
+    if actor not in pawns or not actors.current(actor, t, packet):
+        return
+    rotation, at, scale = (xyz(values.get(k), export.diag) for k in ("249", "Translation", "Scale3D"))
+    if not at or not rotation or rotation[:2] != [0, 0] or abs(rotation[2]) > 1 or scale != [1, 1, 1]:
+        return
+    yaw = math.degrees(2 * math.asin(rotation[2])) % 360
+    return {"time_ms": t, "body": actor, "at": at, "yaw": yaw % 360, "packet": packet}
 
 
 def tag_table(manifest):
-    groups = [
-        g
-        for g in manifest.get("net_field_export_groups", []) or []
-        if g.get("path") == "NetworkGameplayTagNodeIndex"
-    ]
+    exports = manifest.get("net_field_export_groups")
+    if not isinstance(exports, list):
+        return {}
+    groups = [g for g in exports if isinstance(g, dict) and g.get("path") == "NetworkGameplayTagNodeIndex"]
     if len(groups) != 1:
         return {}
     fields = groups[0].get("fields", [])
-    tags = {f["handle"]: f.get("name") for f in fields}
+    if not isinstance(fields, list):
+        return {}
+    tags = {
+        f["handle"]: f["name"]
+        for f in fields
+        if isinstance(f, dict) and timestamp(f.get("handle")) and isinstance(f.get("name"), str)
+    }
     return tags if len(tags) == len(fields) else {}
 
 
 def quantity(value):
     return value if finite(value) else None
+
+
+def shot_directions(vectors, count, diag):
+    count = int(count) if finite(count) and count >= 0 and int(count) == count else None
+    rays = [v for value in vectors[:15] if (v := xyz(value, diag))]
+    if any(v is not None for v in vectors[len(rays) :]) or count is not None and count != len(rays):
+        diag["incompleteShots"] += 1
+    return item(projectileCount=count, vector=rays[0] if rays else None, extraVectors=rays[1:] or None)
+
+
+def firing_event(t, p, at, firing, diag):
+    return item(
+        t=t,
+        p=p,
+        kind="shot",
+        at=xyz(at, diag),
+        weapon=weapon(firing["weapon_class"]),
+        ammo=quantity(firing.get("ammo_remaining")),
+        burst=quantity(firing.get("burst_shot_number")),
+        **shot_directions(firing.get("attack_vectors") or [], firing.get("projectile_count"), diag),
+    )
 
 
 def shot(export, t, raw, tags, states):
@@ -297,100 +405,11 @@ def shot(export, t, raw, tags, states):
     if not p:
         return None
     instance = export.registry.get(values.get("FiringState.FiringState"), (None, None))[1]
-    return item(
-        t=t,
-        kind="shot",
-        p=p,
-        at=xyz(raw.get("248"), export.diag),
-        vector=xyz(values.get("FiringState.AttackVector.1"), export.diag),
-        weapon=weapon(export.classes.get(instance)),
-        ammo=quantity(values.get("FiringState.AmmoRemaining")),
-        burst=quantity(values.get("FiringState.BurstShotNumber")),
-    )
-
-
-def coverage(bundle, export, views):
-    events = Counter(e["kind"] for e in bundle["events"])
-    snapshots = Counter(
-        k for s in bundle["states"] for k, v in s.items() if k not in ("p", "t") and v is not None
-    )
-    totals = {
-        "movement": sum(len(t["samples"]) // 6 for t in bundle["tracks"]),
-        "rounds": len(bundle["rounds"]),
-        "players": len(bundle["players"]),
-        "teams": sum(p["team"] is not None for p in bundle["players"]),
+    firing = {
+        "weapon_class": path_at(export.classes, instance, t, item=True),
+        "ammo_remaining": values.get("FiringState.AmmoRemaining"),
+        "burst_shot_number": values.get("FiringState.BurstShotNumber"),
+        "attack_vectors": [values.get(f"FiringState.AttackVector.{i}") for i in range(1, 16)],
+        "projectile_count": values.get("FiringState.NumProjectiles"),
     }
-    sources = {
-        "kill": "events",
-        "damage": "fields",
-        "smoke": "actors",
-        "ground": "actors",
-        "trap": "actors",
-        "wall": "actors",
-        "blind": "blinds",
-        "shot": "fields",
-        "plant": "events",
-        "planting": "fields",
-        "defuse": "events",
-        "explode": "events",
-        "carry": "fields",
-        "drop": "fields",
-        "defusing": "fields",
-        "fuse": "fields",
-        "progress": "fields",
-        "switch": "events",
-        "revive": "fields",
-        "ability": "fields",
-        "ultimate": "fields",
-        "patch": "ground_volumes",
-        "cells": "cellular_patches",
-    }
-    layers = {key: "present" for key in totals}
-    if len(bundle["tracks"]) < totals["players"]:
-        layers["movement"] = "partial"
-    totals["loadouts"] = sum(len(r.get("loadouts", ())) for r in bundle["rounds"])
-    layers["loadouts"] = (
-        "present"
-        if totals["loadouts"] == totals["players"] * totals["rounds"]
-        else "partial"
-        if totals["loadouts"]
-        else "unavailable"
-    )
-    if totals["teams"] < totals["players"]:
-        layers["teams"] = "partial" if totals["teams"] else "unavailable"
-    if not any(r.get("live") is not None for r in bundle["rounds"]):
-        layers["rounds"] = "partial"
-    for name, origin in sources.items():
-        totals[name] = events[name]
-        layers[name] = (
-            "present"
-            if events[name]
-            else "empty"
-            if origin in views or origin in export.tables
-            else "unavailable"
-        )
-    for key in ("hp", "armor", "armorType", "credits", "weapon", "ult", "assists"):
-        totals[key] = snapshots[key]
-        layers[key] = "present" if snapshots[key] else "unavailable"
-    if totals["armorType"]:
-        bundle["provenance"]["notes"].append(
-            "Armor ownership is independent of section life. A new item clears an older balance."
-        )
-    if not tag_table(export.manifest) and "firing" not in views and not totals["shot"]:
-        layers["shot"] = "unavailable"
-    for key in ("smoke", "ground", "wall", "trap", "blind", "patch", "cells", "planting", "defusing"):
-        if events[key] and any(
-            e["kind"] == key
-            and ("end" not in e or (key in ("smoke", "ground", "trap") and "radius" not in e))
-            for e in bundle["events"]
-        ):
-            layers[key] = "partial"
-    totals["actorMotion"] = sum(len(e.get("motion", [])) // 4 for e in bundle["events"])
-    layers["actorMotion"] = (
-        "present" if totals["actorMotion"] else "empty" if "actor_tracks" in views else "unavailable"
-    )
-    if any(events[key] for key in ("smoke", "ground", "trap")):
-        bundle["provenance"]["notes"].append(
-            "Effect lifetimes follow actor opens and closes. Dashed symbols have no recorded radius."
-        )
-    bundle["provenance"].update(counts=totals, layers=layers)
+    return firing_event(t, p, raw.get("248"), firing, export.diag)

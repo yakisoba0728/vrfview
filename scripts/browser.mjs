@@ -88,7 +88,49 @@ try {
   await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: work })
   await resize(1500, 920)
-  // Browser preference, persisted switch and explicit URL override, in that order.
+  await send('Page.navigate', { url: base + '/vrfview/?lang=en&assets=off&bundle=sample.vrfview.json.gz' })
+  await check('document.getElementById("map-name")?.textContent==="Test grid" && document.getElementById("workspace").ariaBusy==="false"')
+  for (const file of ['LICENSE', 'NOTICE.md']) {
+    const link = await js(`document.querySelector('a[href="./${file}"]').href`)
+    assert.equal(link, base + '/vrfview/' + file)
+    assert.equal(await js(`fetch("${link}").then(r => r.text())`), readFileSync(file, 'utf8'))
+  }
+  assert.ok(await js(`(async () => {
+    const gzip = await (await fetch('./sample.vrfview.json.gz')).blob()
+    const json = await new Response(gzip.stream().pipeThrough(new DecompressionStream('gzip'))).text()
+    const worker = new Worker('./import-worker.js', { type: 'module' })
+    const read = (content, name) => new Promise((done, fail) => {
+      const reject = () => { clearTimeout(timer); fail(new Error('Worker failed on ' + name)) }
+      const timer = setTimeout(reject, 8000)
+      worker.onmessage = ({ data }) => { if (data.progress === undefined) { clearTimeout(timer); done(data) } }
+      worker.onerror = worker.onmessageerror = reject
+      worker.postMessage([new File([content], name)])
+    })
+    const equal = doc => doc?.tracks.every(tr => tr.samples instanceof Float64Array) &&
+      JSON.stringify(doc, (_, v) => v instanceof Float64Array ? [...v] : v) === json
+    try {
+      for (const [data, name] of [[json, 'same.json'], [gzip, 'same.json.gz']]) {
+        if (!equal((await read(data, name)).bundle)) return false
+      }
+      const rejected = await read(gzip.slice(0, gzip.size - 8), 'incomplete.json.gz')
+      if (rejected.error?.key !== 'jsonError' || 'bundle' in rejected) return false
+      if (!equal((await read(gzip, 'recovery.json.gz')).bundle)) return false
+    } finally { worker.terminate() }
+    const choose = (id, file) => {
+      const transfer = new DataTransfer(), picker = document.getElementById(id)
+      transfer.items.add(file)
+      picker.files = transfer.files
+      picker.dispatchEvent(new Event('change'))
+    }
+    choose('file', new File([json], 'same.json'))
+    const toast = document.getElementById('toast')
+    const message = toast.textContent
+    choose('image-file', new File(['{}'], 'unsupported.json'))
+    await Promise.resolve()
+    return document.getElementById('workspace').ariaBusy === 'true' && !toast.hidden && message === toast.textContent
+  })()`))
+  await check('document.getElementById("workspace").ariaBusy==="false" && document.getElementById("save-demo").hidden')
+  assert.equal(assetURLs.length, 0)
   const userAgent = await js('navigator.userAgent')
   await send('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'ko-KR,ko' })
   await send('Page.navigate', { url: base + '/?assets=off' })
@@ -318,7 +360,6 @@ try {
   await click('#map-remove')
   await tick()
   assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
-  // Browser-encoded PNG from a synthetic test swatch, delivered via the drop handler.
   await js(`(async()=>{
     const swatch=document.createElement('canvas'), paint=swatch.getContext('2d')
     paint.fillStyle='#d98032';paint.fillRect(0,0,300,150)
@@ -410,8 +451,7 @@ try {
   await offline(false)
   await check('navigator.onLine===true')
   await click('#close')
-  // For example, Team Deathmatch maps provide a minimap PNG but zero scale.
-  // Require manual alignment and persist only the six coordinates, across locales.
+  // Some Team Deathmatch maps need a manual fit that survives a language change.
   const practice = join(work, 'practice.vrfview.json.gz')
   writeFileSync(practice, gzipSync(JSON.stringify({ ...sample, map: { name: 'Practice', url: '/Game/Maps/Practice/Practice' } })))
   await file('#file', [practice])
@@ -477,6 +517,29 @@ try {
     interaction[lang] = await reviewChecks(input)
     await key('4')
     await verifyOverlays(input)
+    const shield = join(work, 'shield.json')
+    const start = sample.rounds[0].start
+    writeFileSync(shield, JSON.stringify({ ...sample, map: { name: 'Shield test' }, events: [],
+      states: [{ p: 1, t: start + 100, armor: 0 }, { p: 1, t: start + 200, armorType: null, armor: 0 },
+        { p: 1, t: start + 300, armorType: 'Plasma', armor: 9, regenPool: 31, hp: 100, overheal: 20 },
+        { p: 1, t: start + 400, armor: 25, regenPool: 0, overheal: 0 },
+        { p: 1, t: start + 500, armorType: null, armor: 0 }] }))
+    await file('#file', [shield])
+    await check('document.getElementById("map-name").textContent==="Shield test"')
+    await js('window.shieldCard = document.querySelector(\'.player[data-player="1"]\')')
+    for (const offset of [100, 200, 100, 300, 400, 500, 400, 300, 200]) {
+      await js(`{const s=document.getElementById("seek");s.value=${start + offset};s.dispatchEvent(new Event("input"))}`)
+      await tick()
+      const [title, value, bonus] = await js(`(() => {
+        const card = window.shieldCard, row = card.querySelector('.armor')
+        return [card.isConnected && row.title, row.textContent.trim(), card.querySelector('.vitals em')?.textContent ?? '']
+      })()`)
+      assert.equal(bonus, offset === 300 ? '+20' : '')
+      if (offset === 300 || offset === 400) {
+        assert.ok(title.includes((lang === 'ko' ? '남은 재생량 ' : 'Regen reserve ') + (offset === 300 ? 31 : 0)))
+        assert.ok(value.endsWith(offset === 300 ? '9' : '25'))
+      } else assert.equal(title, (lang === 'ko' ? ['방어구', '방어구 미장착'] : ['Armor', 'No shield equipped'])[offset === 100 ? 0 : 1])
+    }
   }
   // Optional local-only packer smoke. No screenshots after the synthetic section.
   const inputs = JSON.parse(process.env.VRFVIEW_SMOKE_INPUTS || '[]')

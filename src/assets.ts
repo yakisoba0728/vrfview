@@ -19,6 +19,7 @@ export type ImageLayer = {
 const BASE = 'https://valorant-api.com/v1/'
 const paths = { maps: 'maps', agents: 'agents?isPlayableCharacter=true', weapons: 'weapons', gear: 'gear',
   gamemodes: 'gamemodes', equippables: 'gamemodes/equippables', currencies: 'currencies' }
+const catalogVersion = '2'
 export type Catalog = Record<keyof typeof paths, AssetRecord[]>
 export const cacheName = 'vrfview-imagery-v4'
 export const maxAge = 24 * 60 * 60 * 1000
@@ -31,7 +32,8 @@ async function request<T>(url: string, signal: AbortSignal, decode: (response: R
   } catch { /* Private browsing and insecure origins may have no Cache Storage. */ }
   signal.throwIfAborted()
   const age = Date.now() - Number(hit?.headers.get('x-vrfview-cached-at'))
-  if (hit && (globalThis.navigator?.onLine === false || age >= 0 && age < maxAge)) {
+  const current = url.endsWith('.png') || hit?.headers.get('x-vrfview-catalog') === catalogVersion
+  if (hit && (globalThis.navigator?.onLine === false || current && age >= 0 && age < maxAge)) {
     try { return await decode(hit) } catch {
       hit = undefined
       try { await cache?.delete(url) } catch { /* A successful fetch can replace it. */ }
@@ -45,10 +47,10 @@ async function request<T>(url: string, signal: AbortSignal, decode: (response: R
       credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
     })
     if (!response.ok) throw new Error('Imagery unavailable')
-    // Date is not consistently exposed over CORS. Stamp reduced JSON and media ourselves.
+    // CORS can hide Date, so cache entries carry a local timestamp.
     const headers = { 'x-vrfview-cached-at': String(Date.now()) }
     const result = url.endsWith('.png') ? new Response(await response.blob(), { headers }) :
-      Response.json({ data: trimCatalog(await response.json()) }, { headers })
+      Response.json({ data: trimCatalog(await response.json()) }, { headers: { ...headers, 'x-vrfview-catalog': catalogVersion } })
     signal.throwIfAborted()
     // Never replace a working image with a truncated response, even for HTTP 200.
     const decoded = await decode(cache ? result.clone() : result)
@@ -94,7 +96,6 @@ export function release(image?: HTMLImageElement) {
 export type AssetState = 'off' | 'loading' | 'ready' | 'partial' | 'fallback'
 export type Skill = { name: string, slot: AbilitySlot, image?: HTMLImageElement, description?: string }
 
-/** Each replay and language has its own generation. Decode each requested image once. */
 export class Art {
   map?: ImageLayer
   // Some Team Deathmatch icons have no usable coordinate multipliers.
@@ -111,6 +112,8 @@ export class Art {
   callouts: Callout[] = []
   names = new Map<string, string>()
   roles = new Map<string, string>()
+  profiles = new Map<string, AssetRecord>()
+  passiveIcons = new Map<string, HTMLImageElement>()
   portraits = new Map<string, HTMLImageElement>()
   roleIcons = new Map<string, HTMLImageElement>()
   weapons = new Map<string, HTMLImageElement>()
@@ -138,7 +141,6 @@ export class Art {
     this.fullSize.clear()
   }
 
-  /** Map tokens always use the small portrait. Request the larger roster image once, on demand. */
   cardPortrait(name: string, selected: boolean) {
     const upgrade = selected && this.upgrades.get(name)
     if (upgrade) {
@@ -156,6 +158,7 @@ export class Art {
   armor(name: string) { return this.gearNames.get(name) ?? labelFor('gear', name, this.lang) }
 
   skill(event: ReplayEvent, caster?: string | null) {
+    if (event.viaProxy) return this.abilities.get('AggroBot')?.get('Ability1')
     if (event.weapon) return this.weaponSkills.get(event.weapon)
     // In older bundles a lone p on a blind is the victim, never the caster.
     const agent = event.effectAgent ?? (event.kind === 'blind' && !event.target ? null : caster)
@@ -228,8 +231,13 @@ export class Art {
     for (const e of bundle.events) {
       if (e.weapon) equipment.add(e.weapon)
       if (e.effectAgent) agents.add(e.effectAgent)
+      if (e.viaProxy) agents.add('AggroBot')
     }
     for (const s of bundle.states) if (s.weapon) equipment.add(s.weapon)
+    for (const r of bundle.rounds ?? []) for (const loadout of r.loadouts ?? []) {
+      if (loadout.primary) equipment.add(loadout.primary)
+      if (loadout.sidearm) equipment.add(loadout.sidearm)
+    }
     const characters = async () => {
       const list = await catalog('agents', signal, this.lang)
       const primary: Promise<void>[] = [], secondary: (() => Promise<void>)[] = []
@@ -238,6 +246,9 @@ export class Art {
         const a = findAgent(list, name)
         if (!a) { this.failed = true; continue }
         this.names.set(name, a.displayName)
+        this.profiles.set(name, a)
+        const passive = a.passive?.displayIcon
+        if (passive) secondary.push(() => load(passive, image => this.passiveIcons.set(name, image)))
         if (a.accent) this.accents.set(name, a.accent)
         if (a.role) {
           this.roles.set(name, a.role.displayName)

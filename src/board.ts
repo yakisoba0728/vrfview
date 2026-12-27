@@ -1,6 +1,6 @@
 import { Art } from './assets.js'
 import type { ImageLayer } from './assets.js'
-import { Descriptions, join } from './descriptions.js'
+import { Descriptions, join, lifeStatus } from './descriptions.js'
 import { Sketch } from './drawing.js'
 import { apply, boundsOf, Camera, clamp, distance, imageBounds } from './geometry.js'
 import type { Matrix } from './geometry.js'
@@ -14,16 +14,16 @@ import { color, cone, disc, heading, project, ring, TAU, text } from './paint.js
 import type { Ctx } from './paint.js'
 import { side, STRIDE } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
-import { heatmap, Replay, sampleAfter } from './playback.js'
-import type { Frame, Heat, PlayerFrame } from './playback.js'
+import { angleDelta, continuous, heatmap, Replay, sampleAfter } from './playback.js'
+import type { Frame, Heat, PlayerFrame, Pose } from './playback.js'
 import { Terrain, polyline } from './terrain.js'
 
 export type Layer = keyof typeof displayOptions | 'heat'
-const optional = new Set<Layer>(['grid', 'guns', 'heat', 'health', 'height', 'labels', 'cones', 'shots', 'damage', 'cells'])
+const optional = new Set<Layer>(['grid', 'guns', 'heat', 'health', 'height', 'labels', 'cones', 'shots', 'damage', 'cells', 'targeting'])
 export const defaultLayers = () => Object.fromEntries([...Object.keys(displayOptions), 'heat'].map(k =>
   [k, !optional.has(k as Layer)])) as Record<Layer, boolean>
 
-export type Target = { p: number, q: Point, radius: number, death?: ReplayEvent }
+export type Target = { p: number, q: Point, radius: number, death?: ReplayEvent, pose?: Pose }
 
 export function nearby(targets: Target[], point: Point, selected?: number, touch = false) {
   return targets.filter(t => distance(t.q, point) <= Math.max(t.radius, touch ? 22 : 16)).sort((a, b) =>
@@ -61,7 +61,7 @@ export class Board {
   private hitTargets: Target[] = []
   private travel?: { start: number, zoom: number, from: Point }
   readonly overlays: HTMLElement[]
-  hotspots: { q: Point, title: string }[] = []
+  hotspots: { q: Point, title?: string, event?: ReplayEvent }[] = []
   labels!: Labels
   private fitted?: ImageLayer
 
@@ -69,7 +69,7 @@ export class Board {
     this.info = new Descriptions(this)
     this.overlays = Array.from(canvas.parentElement!.querySelectorAll<HTMLElement>(
       '#zoom, #following, #scale, #tools, #heat-legend, #spotlight'))
-    const bounds = boundsOf(replay.data.tracks)
+    const bounds = boundsOf(replay)
     this.camera = new Camera(bounds)
     this.terrain = new Terrain(replay, bounds)
     this.ctx = canvas.getContext('2d', { alpha: false })!
@@ -98,14 +98,21 @@ export class Board {
   title(target: Target) {
     if (target.death) return join(this.info.detail(target.death), t('inspectDeath'))
     const agent = this.info.players.get(target.p)?.agent
+    const pose = target.pose
     return join(agent && this.art.agent(agent), this.follow === target.p ? t('unfollow') :
-      t('followHint', this.info.name(target.p)))
+      t('followHint', this.info.name(target.p)), pose && t('aim', (Math.round(pose.yaw) % 360 + 360) % 360,
+      Math.round(angleDelta(0, pose.pitch))))
   }
   tooltip(screen: Point) {
     const hits = this.pick(screen)
     if (hits.length > 1) return join(t('selectPlayer'), ...hits.map(h => this.info.name(h.p)))
     if (hits.length) return this.title(hits[0])
-    return this.hotspots.find(({ q }) => distance(q, screen) < 16)?.title ?? ''
+    let spot, nearest = 16
+    for (const mark of this.hotspots) {
+      const d = distance(mark.q, screen)
+      if (d < nearest || spot && d === nearest) { spot = mark; nearest = d }
+    }
+    return spot?.event ? this.info.detail(spot.event) : spot?.title ?? ''
   }
 
   get animating() { return !!this.travel }
@@ -188,7 +195,8 @@ export class Board {
     }
     for (const e of frame.effects) effect(this, e, frame, matrix)
     if (layers.players) {
-      for (const p of players) if (p.deadAt === undefined && (layers.cones || this.preset === 'watch' && p.id === this.follow)) {
+      for (const p of players) if (p.deadAt === undefined && p.temporary !== 'down' &&
+          (layers.cones || this.preset === 'watch' && p.id === this.follow)) {
         cone(ctx, position(p), heading(matrix, p.pose!.yaw), p.id === this.follow ? clamp(camera.scale * 1580, 55, 165) : clamp(camera.scale * 1100, 36, 105), color(side(p.team, frame.round)))
       }
     }
@@ -201,7 +209,7 @@ export class Board {
       for (const p of ordered) {
         const q = position(p)
         const radius = this.player(p, frame, q, p.pose ? heading(matrix, p.pose.yaw) : 0)
-        this.hitTargets.push({ p: p.id, q, radius: radius + 5, death: p.death })
+        this.hitTargets.push({ p: p.id, q, radius: radius + 5, death: p.death, pose: p.pose })
       }
     }
     if (official && layers.callouts) callouts(this, matrix)
@@ -212,14 +220,14 @@ export class Board {
     const samples = this.replay.tracks.get(p.id)
     if (!samples) return
     const end = Math.min(p.deadAt ?? t, t)
-    const start = Math.max(t - this.trail * 1000, round.start)
+    const start = Math.max(t - this.trail * 1000, this.replay.motionBounds(p.id, end, round)[0])
     if (start >= end) return
     const { ctx } = this
     ctx.beginPath()
     let last: Point | undefined
     for (let i = sampleAfter(samples, start - 1); i < samples.length && samples[i] <= end; i += STRIDE) {
       const q = apply(matrix, samples[i + 1], samples[i + 2])
-      if (!last || distance(q, last) > this.camera.scale * 1600 || samples[i] - samples[i - STRIDE] > 1250) ctx.moveTo(...q)
+      if (!last || !continuous(samples, i - STRIDE, i)) ctx.moveTo(...q)
       else ctx.lineTo(...q)
       last = q
     }
@@ -299,7 +307,8 @@ export class Board {
       if (player.hp !== undefined) ring(ctx, q, r + 3.6, player.hp / 100, player.hp < 40 ? '#ffc04a' : '#eaffff', 1.4)
       if (player.armor != null) text(ctx, String(Math.ceil(player.armor)), x + r + 7, y + 9, 10, '#a3d2ff')
     }
-    const captions = [(layers.labels || selected && this.preset === 'watch') && name, layers.guns && player.weapon && art.weapon(player.weapon)]
+    const life = lifeStatus(player)
+    const captions = [(layers.labels || selected && this.preset === 'watch') && name, life || layers.guns && this.info.equipped(player).name]
       .filter((v): v is string => !!v)
     if (captions.length) {
       ctx.font = '700 11.5px system-ui, "Noto Sans CJK KR", sans-serif'

@@ -1,16 +1,30 @@
-/** Localized descriptions shared by the canvas, roster, timeline and event list. */
 import { findGear, findWeapon } from './catalog.js'
+import type { AssetRecord } from './catalog.js'
 import type { Art, Skill } from './assets.js'
-import { number, outcomeName, playerLabel, roundResult, t } from './i18n.js'
+import { assistNames, localized, number, outcomeName, playerLabel, roundResult, t } from './i18n.js'
 import { side } from './model.js'
-import type { Player, ReplayEvent, Round } from './model.js'
-import { slotKeys } from './names.js'
-import { objective, preciseTime, roundIndex } from './playback.js'
+import type { Player, ReplayEvent, Round, State } from './model.js'
+import { byInventory, slotKeys } from './names.js'
+import { objective, preciseTime, roundIndex, utility } from './playback.js'
 import type { Replay } from './playback.js'
 import type { KillTags } from './tactics.js'
 import { escapeHTML as esc, image } from './ui.js'
 
 export const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
+export const headshot = (e: ReplayEvent) => e.hitRegion ? e.hitRegion === 'head' : e.head
+export const hitDetails = (e: ReplayEvent) => join(
+  headshot(e) ? t('headshot') : e.hitRegion === 'legs' ? t('legshot') : e.hitRegion === 'normal' && t('normalHit'),
+  e.zoomed && t('zoomedHit'), e.wallbang && t('wallbang'))
+export const lifeStatus = ({ temporary }: Pick<State, 'temporary'>) =>
+  temporary && t(temporary === 'down' ? 'downed' : 'returned')
+
+export function equipmentInfo(item?: AssetRecord) {
+  const shop = item?.shopData, stats = item?.weaponStats
+  return join(shop?.categoryText, shop && t('currentShop', number(shop.cost)), item?.description,
+    stats?.fireRate && t('fireRate', number(stats.fireRate)), stats?.magazineSize && t('magazine', stats.magazineSize),
+    stats?.reloadTimeSeconds && t('reloadTime', number(stats.reloadTimeSeconds)),
+    stats?.wallPenetration && t(`wall${stats.wallPenetration}`))
+}
 
 export function roundCaption(r: Round) {
   const winner = side(r.winner, r)
@@ -42,24 +56,37 @@ export class Descriptions {
     return player ? playerLabel(player.label, this.view.replay.data.provenance.redacted) : t('unknown')
   }
 
+  operator(id?: number, proxy?: ReplayEvent['viaProxy']) {
+    return proxy ? t('wingman') + (id ? ' (' + this.name(id) + ')' : '') : this.name(id)
+  }
+
   weaponHint(weapon: string) {
     const { art } = this.view
     const skill = art.weaponSkills.get(weapon)
     if (skill) return skillHint(skill)
-    const item = findWeapon(art.weaponCatalog, weapon)
-    const shop = item?.shopData, stats = item?.weaponStats
-    return join(art.weapon(weapon), shop?.categoryText, shop && t('currentShop', number(shop.cost)),
-      stats?.fireRate && t('fireRate', Number(stats.fireRate.toFixed(3))), stats?.magazineSize && t('magazine', stats.magazineSize))
+    return join(art.weapon(weapon), equipmentInfo(findWeapon(art.weaponCatalog, weapon)))
   }
 
   shieldHint(armor: string) {
     const { art } = this.view
-    const shop = findGear(art.gearCatalog, armor)?.shopData
-    return join(art.armor(armor), shop && t('currentShop', number(shop.cost)))
+    return join(art.armor(armor), equipmentInfo(findGear(art.gearCatalog, armor)))
+  }
+
+  equipped({ agent, equippedSlot, weapon }: Pick<Player, 'agent'> & Partial<State>) {
+    const { art } = this.view
+    const slot = equippedSlot && byInventory[equippedSlot]
+    const skill = (agent && slot && art.abilities.get(agent)?.get(slot)) || (weapon && art.weaponSkills.get(weapon))
+    const name = skill && skill.name || (weapon ? art.weapon(weapon) : slot ? join(t('ability'), slotKeys[slot]) : undefined)
+    return {
+      name,
+      image: skill ? skill.image : weapon ? art.weapons.get(weapon) : undefined,
+      type: skill ? 'skill' : 'weapon',
+      hint: skill ? skillHint(skill) : weapon ? this.weaponHint(weapon) : name ?? t('noWeapon'),
+    }
   }
 
   skill(e: ReplayEvent) {
-    return this.view.art.skill(e, this.players.get(e.p ?? 0)?.agent)
+    return this.view.art.skill(e, this.players.get(e.caster ?? e.p ?? 0)?.agent)
   }
 
   spike() {
@@ -92,15 +119,36 @@ export class Descriptions {
     const skill = this.skill(e)
     const weapon = e.weapon ? art.weapon(e.weapon) : skill?.name
     if (e.kind === 'kill' || e.kind === 'damage') {
-      const hit = e.kind === 'damage' && e.amount !== undefined ? t('damageAmount', Math.round(e.amount)) : t(e.kind)
-      return join(hit, who + ' → ' + this.name(e.target), weapon, e.head && t('headshot'),
-        e.wallbang && t('wallbang'), e.lethal && t('lethal'))
+      const hit = e.kind === 'damage' && e.amount !== undefined ? t('damageAmount', number(e.amount)) : t(e.kind)
+      const assists = e.assists?.map(a => this.name(a.p) + (a.kind ? ' (' + localized(assistNames[a.kind]) + ')' : ''))
+      return join(hit, who + ' → ' + this.name(e.target), weapon, hitDetails(e), e.lethal && t('lethal'),
+        e.taken !== undefined && e.taken !== e.amount && t('damageTaken', number(e.taken)),
+        e.credit && t('killCredit', this.name(e.credit)), e.postPlant && t('postPlantKill'),
+        assists?.length && t('assistedBy', assists.join(', ')))
     }
-    if (e.kind === 'shot') return join(t('shot'), who, weapon, e.burst !== undefined && t('burst', e.burst), e.ammo !== undefined && t('ammo', e.ammo))
+    if (e.kind === 'shot') {
+      const observed = e.vector ? 1 + (e.extraVectors?.length ?? 0) : 0
+      return join(t('shot'), who, weapon, e.projectileCount === 1 ? t('oneProjectile') :
+        e.projectileCount !== undefined && t('projectiles', e.projectileCount),
+        observed !== e.projectileCount && (observed > 0 || e.projectileCount !== undefined) && t('observedDirections', observed),
+        e.burst !== undefined && t('burst', e.burst), e.ammo !== undefined && t('ammo', e.ammo))
+    }
     if (e.kind === 'defusing' && e.active === false) return t('defuseStop')
-    const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) : e.p ? who : e.effectAgent && art.agent(e.effectAgent)
-    const action = t(e.kind)
-    const ability = skill && skill.name + ' (' + slotKeys[skill.slot] + ')'
+    if (objective.has(e.kind)) {
+      return join(t(e.kind), e.site && t('site', e.site), (e.p || e.viaProxy) && this.operator(e.p, e.viaProxy),
+        e.section === 1 && t('halfDefused'), e.outcome && outcomeName(e.outcome))
+    }
+    if (e.kind === 'revive' && e.caster) {
+      return join(t('revive'), skill?.name, e.caster === e.p ? who : this.name(e.caster) + ' → ' + who)
+    }
+    const family = e.p && !skill && e.slot === undefined && utility.has(e.kind) && e.kind !== 'blind'
+      ? this.players.get(e.p)?.agent : undefined
+    const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) :
+      e.p ? join(who, family && art.agent(family)) : e.effectAgent && art.agent(e.effectAgent)
+    const action = e.emptyPatch ? t('emptyPatch') : e.targeting === 'cursor' ? t('aimPreview') : e.targeting === 'single' ? t('aimSingle') :
+      e.targeting === 'multi' ? t('aimMulti', e.points?.length ?? 1) : t(e.summon ? 'summon' : e.kind)
+    const key = e.slot !== undefined && byInventory[e.slot]
+    const ability = skill ? skill.name + ' (' + slotKeys[skill.slot] + ')' : key && slotKeys[key]
     return join(skill?.name === action ? '' : action, ability, e.site && t('site', e.site), actor, e.outcome && outcomeName(e.outcome))
   }
 
@@ -109,8 +157,21 @@ export class Descriptions {
     const r = replay.data.rounds[roundIndex(replay.data.rounds, e.t)]
     const skill = this.skill(e)
     const kill = e.kind === 'kill' && replay.engagement(e)
+    const caster = e.kind === 'blind' && !e.target ? undefined : e.p
+    const team = side(this.players.get(caster ?? 0)?.team, r)
+    const effect = (utility.has(e.kind) || e.summon) && join(
+      team !== 'unknown' && t(team), e.end !== undefined ? t('duration', number((e.end - e.t) / 1000)) : t('missingEnd'),
+      e.kind === 'blind' && e.seconds != null && t('initialBlind', number(e.seconds)),
+      e.fadeAt !== undefined && t('fading', preciseTime(e.fadeAt - r.start)),
+      e.radius ? t(e.kind === 'ground' ? 'outerRadius' : 'measuredRadius', number(e.radius / 100)) :
+        e.referenceRadius && t('referenceRadius', number(e.referenceRadius / 100)),
+      e.summon && (e.radius || e.referenceRadius) && t('rangeNote'),
+      e.wallPath && t(e.wallPath === 'planned' ? 'wallPlanned' : 'wallCenter'),
+      e.segments && t('segmentCount', e.segments.length), e.kind === 'trap' && e.points?.length === 2 && t('endpointLine'),
+    )
     return join(preciseTime(e.t - r.start), this.describe(e), ...badgeText(kill && kill.tags || undefined),
       kill && kill.meters !== undefined && t('distance', kill.meters.toFixed(1)),
-      kill && kill.damage !== undefined && t('hitDamage', Math.round(kill.damage)), skill?.description)
+      kill && kill.damage !== undefined && t('hitDamage', Math.round(kill.damage)), effect,
+      e.targeting && t(e.targeting === 'cursor' ? 'aimNote' : 'clickNote'), skill?.description)
   }
 }

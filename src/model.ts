@@ -1,3 +1,5 @@
+import classes from './classes.js'
+
 /** Portable v1 wire types. Coordinates are Unreal centimetres, time is replay milliseconds. */
 export type Team = 'Red' | 'Blue'
 export type Side = 'attack' | 'defend' | 'unknown'
@@ -13,9 +15,17 @@ export type Player = {
 export type ArmorType = 'Heavy' | 'Light' | 'Plasma'
 /** A complete inventory observation at buy-end. Null denotes an explicitly empty slot. */
 export type Loadout = { p: number, primary: string | null, sidearm: string | null, armorType: ArmorType | null }
+export type Clutch = { p: number, against: number, t: number, end?: number, won?: boolean }
+type Contact = { t: number, p: number, target: number }
+export type AssistKind = 'Smoke' | 'Blind' | 'Reveal' | 'Heal' | 'Suppression' | 'CombatBuff' | 'Slow' |
+  'Concussion' | 'Resurrection' | 'Detain' | 'Decay' | 'Vulnerable'
+export const assistKinds = classes.assistTags
 export type Round = {
   number: number
   sourceNumber?: number
+  sourceBase?: 0 | 1
+  scoreAward?: boolean
+  hasPlayedResult?: boolean
   start: number
   live?: number
   post?: number
@@ -24,15 +34,23 @@ export type Round = {
   winner?: Team
   result?: string
   loadouts?: Loadout[]
+  tactics?: { firstHit?: Contact, firstKill?: Contact, clutches?: Clutch[] }
 }
 export type State = {
   t: number
   p: number
+  temporary?: 'instant' | 'down' | null
   hp?: number
+  overheal?: number
   armor?: number | null
   armorType?: ArmorType | null
+  regenPool?: number | null
   credits?: number
   weapon?: string | null
+  equippedSlot?: 3 | 4 | 5 | 9
+  magazineAmmo?: number | null
+  reserveAmmo?: number | null
+  reloading?: boolean | null
   ult?: number
   ultReady?: boolean
   assists?: number
@@ -48,19 +66,37 @@ export type ReplayEvent = {
   kind: Kind
   p?: number
   target?: number
+  caster?: number
+  credit?: number
+  assists?: { p: number, kind?: AssistKind }[]
+  tradeMs?: number
+  postPlant?: boolean
   end?: number
   at?: Vec
   vector?: Vec
+  extraVectors?: Vec[]
+  projectileCount?: number
   points?: Point[]
   times?: number[]
   /** Observed updates to the event's starting position, interleaved t,x,y,z. */
   motion?: number[]
   outcome?: 'planted' | 'cancelled' | 'superseded' | 'open_at_end' | 'completed' | 'bomb_closed'
   radius?: number
+  referenceRadius?: number
+  emptyPatch?: true
+  fadeAt?: number
+  segments?: { t: number, end?: number, points: [Point, Point] }[]
+  wallPath?: 'centerline' | 'planned'
   site?: string
   weapon?: string
   amount?: number
-  seconds?: number
+  taken?: number
+  seconds?: number | null
+  section?: 0 | 1 | 2 | null
+  viaProxy?: 'Wingman'
+  summon?: true
+  openedAt?: number
+  targeting?: 'cursor' | 'single' | 'multi'
   ammo?: number
   burst?: number
   slot?: number
@@ -69,14 +105,18 @@ export type ReplayEvent = {
   active?: boolean
   lethal?: boolean
   head?: boolean
+  hitRegion?: 'normal' | 'head' | 'legs'
+  zoomed?: boolean
   wallbang?: boolean
   estimate?: boolean
 }
 export const STRIDE = 6
-export type Track = { p: number, samples: number[] }
+export type Samples = number[] | Float64Array
+export type Track<T extends Samples = number[]> = { p: number, samples: T, cuts?: number[], gaps?: number[] }
 export type Status = 'present' | 'partial' | 'empty' | 'unavailable'
 export type Provenance = {
   source: string
+  projection?: string
   build: string | null
   vrfkitVersion: string | null
   redacted: boolean
@@ -96,7 +136,7 @@ export type Bundle = {
   map: { name: string, url?: string }
   players: Player[]
   rounds: Round[]
-  tracks: Track[]
+  tracks: Track<Samples>[]
   events: ReplayEvent[]
   states: State[]
   provenance: Provenance
@@ -115,8 +155,7 @@ const label = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 export const timestamp = (v: unknown): v is number => finite(v) && Number.isSafeInteger(v) && v >= 0
 export const spatial = (v: unknown): v is number => finite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER
 const point = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(spatial)
-// The provenance panel formats this tree as JSON. Reject out-of-range JSON
-// exponents and excessive nesting before handing the bundle to the UI.
+// Keep metadata safe to stringify in the details panel.
 function metadata(v: unknown, depth = 0): boolean {
   if (depth > 64) return false
   if (v === null || typeof v === 'string' || typeof v === 'boolean' || finite(v)) return true
@@ -127,7 +166,6 @@ function check(ok: unknown, field: string): asserts ok {
   if (!ok) throw new Error('Invalid vrfview v1 bundle · ' + field)
 }
 
-/** Validate once before constructing indices. Never render unknown HTML from a replay. */
 export function validate(value: unknown): Bundle {
   check(record(value) && value.format === 'vrfview' && value.version === 1, 'expected format vrfview and version 1')
   check(record(value.map) && label(value.map.name), 'map name')
@@ -152,6 +190,28 @@ export function validate(value: unknown): Bundle {
     check((r.winner === undefined || team(r.winner)) && (r.attack === undefined || team(r.attack)), 'round team')
     check(r.result === undefined || label(r.result), 'round result')
     check(r.sourceNumber === undefined || timestamp(r.sourceNumber), 'source number')
+    check(r.sourceBase === undefined || !i && (r.sourceBase === 0 || r.sourceBase === 1), 'source numbering')
+    check((r.scoreAward === undefined || typeof r.scoreAward === 'boolean') &&
+      (r.hasPlayedResult === undefined || typeof r.hasPlayedResult === 'boolean') &&
+      !(r.scoreAward && r.hasPlayedResult), 'played result')
+    if (r.tactics !== undefined) {
+      check(record(r.tactics), 'round tactics')
+      for (const e of [r.tactics.firstHit, r.tactics.firstKill]) {
+        check(e === undefined || record(e) && timestamp(e.t) && e.t >= r.start &&
+          (e.t < r.end || i === value.rounds.length - 1 && e.t === r.end) &&
+          id(e.p) && id(e.target) && e.p !== e.target, 'first contact')
+      }
+      const windows = r.tactics.clutches
+      if (windows !== undefined) {
+        check(Array.isArray(windows), 'clutch windows')
+        for (const w of windows) {
+          check(record(w) && timestamp(w.t) && w.t >= r.start && w.t < r.end && id(w.p) &&
+            timestamp(w.against) && w.against > 0 && w.against < ids.size &&
+            (w.end === undefined || timestamp(w.end) && w.end > w.t && w.end <= r.end) &&
+            (w.won === undefined || typeof w.won === 'boolean'), 'clutch window')
+        }
+      }
+    }
     if (r.loadouts !== undefined) {
       check(r.live !== undefined && Array.isArray(r.loadouts), 'loadout snapshots')
       const seen = new Set<number>()
@@ -170,6 +230,25 @@ export function validate(value: unknown): Bundle {
     check(record(track) && finite(track.p) && id(track.p) && !tracked.has(track.p), 'track player')
     const a = track.samples
     check(Array.isArray(a) && a.length > 0 && a.length % STRIDE === 0, 'track stride')
+    const cuts = track.cuts
+    if (cuts !== undefined) {
+      check(Array.isArray(cuts), 'track cuts')
+      let offset = STRIDE
+      for (const cut of cuts) {
+        check(timestamp(cut), 'track cut timestamp')
+        while (offset < a.length && a[offset] < cut) offset += STRIDE
+        check(a[offset] === cut, 'track cut order')
+        offset += STRIDE
+      }
+    }
+    if (track.gaps !== undefined) {
+      check(Array.isArray(track.gaps), 'track gaps')
+      let previous = a[0]
+      for (const gap of track.gaps) {
+        check(timestamp(gap) && gap > previous, 'track gap order')
+        previous = gap
+      }
+    }
     for (let i = 0; i < a.length; i += STRIDE) {
       check(timestamp(a[i]) && (!i || a[i] > a[i - STRIDE]), 'movement time order')
       for (let j = 1; j < STRIDE; j++) check(spatial(a[i + j]), 'movement outside numeric range')
@@ -190,32 +269,97 @@ export function validate(value: unknown): Bundle {
         check(label(e.kind) && kinds.has(e.kind), 'event kind')
         check(e.effectAgent === undefined || (label(e.effectAgent) && /^[a-z]{2,24}$/i.test(e.effectAgent)), 'effect agent')
         check(e.target === undefined || id(e.target), 'target player')
+        check(e.caster === undefined || e.kind === 'revive' && id(e.caster), 'revive caster')
+        check(e.credit === undefined || e.kind === 'damage' && id(e.credit), 'kill credit')
+        if (e.hitRegion !== undefined || e.zoomed !== undefined) {
+          check(e.kind === 'damage' || e.kind === 'kill', 'hit details')
+          if (e.hitRegion !== undefined) {
+            check(e.hitRegion === 'normal' || e.hitRegion === 'head' || e.hitRegion === 'legs', 'hit region')
+            check(e.head === undefined || e.head === (e.hitRegion === 'head'), 'headshot flag')
+          }
+          check(e.zoomed === undefined || typeof e.zoomed === 'boolean', 'zoom flag')
+        }
+        check(e.postPlant === undefined || e.kind === 'kill' && typeof e.postPlant === 'boolean', 'post-plant kill')
+        check(e.tradeMs === undefined || e.kind === 'kill' && timestamp(e.tradeMs) && e.tradeMs > 0 && e.tradeMs <= 5000, 'trade timing')
+        if (e.assists !== undefined) {
+          check(e.kind === 'kill' && Array.isArray(e.assists), 'kill assists')
+          for (const a of e.assists) {
+            check(record(a) && id(a.p) && (a.kind === undefined || assistKinds.includes(a.kind as AssistKind)), 'assist')
+          }
+        }
         check(e.end === undefined || (timestamp(e.end) && e.end >= e.t), 'effect duration')
         check(e.at === undefined || point(e.at, 3), 'event position')
         check(e.vector === undefined || point(e.vector, 3), 'event direction')
+        check(e.projectileCount === undefined || e.kind === 'shot' && timestamp(e.projectileCount), 'projectile count')
+        if (e.extraVectors !== undefined) {
+          check(e.kind === 'shot' && e.vector !== undefined && Array.isArray(e.extraVectors) &&
+            e.extraVectors.length <= 14 && e.extraVectors.every(v => point(v, 3)), 'additional shot directions')
+        }
         check(e.site === undefined || label(e.site), 'site')
+        check(e.section === undefined || e.kind === 'progress' && (e.section === 0 || e.section === 1 || e.section === 2 || e.section === null) ||
+          e.kind === 'defusing' && e.section === 1, 'defuse section')
+        check(e.viaProxy === undefined || e.viaProxy === 'Wingman' &&
+          ['carry', 'planting', 'plant', 'defusing', 'defuse'].includes(e.kind), 'spike proxy')
+        check(e.summon === undefined || e.summon === true && e.kind === 'ability' &&
+          finite(e.slot) && [3, 4, 5, 9].includes(e.slot) && e.end !== undefined && e.at !== undefined, 'summon')
+        check(e.openedAt === undefined || e.summon && timestamp(e.openedAt) && e.openedAt <= e.t, 'summon opening')
+        if (e.targeting !== undefined) {
+          check(e.kind === 'ability' && !e.summon && id(e.p) && (e.slot === 5 || e.slot === 9) &&
+            e.at !== undefined && (e.targeting === 'single' || e.targeting === 'multi' ||
+              e.targeting === 'cursor' && e.end !== undefined && e.end > e.t), 'map targeting')
+          check(e.targeting === 'multi' || e.points === undefined, 'multiple targets')
+          check(e.targeting === 'cursor' || e.motion === undefined, 'moving click')
+        }
         check(e.outcome === undefined || (typeof e.outcome === 'string' &&
-          ['planted', 'cancelled', 'superseded', 'open_at_end', 'completed', 'bomb_closed'].includes(e.outcome)),
+          classes.spikeOutcomes.includes(e.outcome)),
           'interaction result')
         if (e.motion !== undefined) {
           const a = e.motion
           check(Array.isArray(a) && a.length > 0 && a.length % 4 === 0, 'actor motion stride')
           for (let i = 0; i < a.length; i += 4) {
             check(timestamp(a[i]) && a[i] >= e.t && (!i || a[i] > a[i - 4]), 'actor motion order')
+            if (e.targeting === 'cursor') check(finite(e.end) && a[i] < e.end, 'cursor duration')
             check(spatial(a[i + 1]) && spatial(a[i + 2]) && spatial(a[i + 3]), 'actor position')
           }
         }
         check(e.points === undefined || (Array.isArray(e.points) && e.points.every(v => point(v, 2))), 'geometry')
         check(e.times === undefined || (Array.isArray(e.times) && Array.isArray(e.points) &&
           e.points.length === e.times.length && e.times.every(timestamp)), 'geometry clocks')
+        if (e.wallPath !== undefined) {
+          check(e.kind === 'wall' && e.estimate === true && Array.isArray(e.points) &&
+            (e.wallPath === 'centerline' || e.wallPath === 'planned' && e.points.length === 2), 'wall path')
+        }
         for (const k of ['active', 'lethal', 'head', 'wallbang', 'estimate']) {
           check(e[k] === undefined || typeof e[k] === 'boolean', k)
         }
         check(e.radius === undefined || (spatial(e.radius) && e.radius > 0), 'radius')
+        check(e.referenceRadius === undefined || spatial(e.referenceRadius) && e.referenceRadius > 0, 'reference radius')
+        check(e.emptyPatch === undefined || e.kind === 'ground' && e.emptyPatch === true &&
+          e.radius === undefined && e.referenceRadius === undefined && e.points === undefined, 'empty patch')
+        check(e.fadeAt === undefined || timestamp(e.fadeAt) && e.fadeAt >= e.t &&
+          (e.end === undefined || e.fadeAt <= e.end), 'effect fade')
+        if (e.segments !== undefined) {
+          check(e.kind === 'wall' && Array.isArray(e.segments), 'wall segments')
+          for (const segment of e.segments) {
+            check(record(segment) && timestamp(segment.t) && segment.t >= e.t &&
+              (segment.end === undefined || timestamp(segment.end) && segment.end >= segment.t) &&
+              Array.isArray(segment.points) && segment.points.length === 2 &&
+              segment.points.every(p => point(p, 2)), 'wall segment')
+          }
+        }
       }
-      if (key === 'states') check(e.ultReady === undefined || typeof e.ultReady === 'boolean', 'ultimate readiness')
-      for (const k of ['hp', 'armor', 'credits', 'ult', 'assists', 'amount', 'ammo', 'seconds', 'burst', 'slot']) {
-        check(e[k] === undefined || (k === 'armor' && e[k] === null) || finite(e[k]), 'non-finite ' + k)
+      if (key === 'states') {
+        check(e.temporary == null || e.temporary === 'instant' || e.temporary === 'down', 'temporary life change')
+        check(e.assists === undefined || finite(e.assists), 'assists')
+        check(e.ultReady === undefined || typeof e.ultReady === 'boolean', 'ultimate readiness')
+        check(e.equippedSlot === undefined || finite(e.equippedSlot) && [3, 4, 5, 9].includes(e.equippedSlot), 'equipped ability')
+        check(e.magazineAmmo == null || timestamp(e.magazineAmmo), 'magazine balance')
+        check(e.reserveAmmo == null || timestamp(e.reserveAmmo), 'reserve balance')
+        check(e.reloading == null || typeof e.reloading === 'boolean', 'reload state')
+      }
+      for (const k of ['hp', 'overheal', 'armor', 'regenPool', 'credits', 'ult', 'amount', 'taken', 'ammo', 'seconds', 'burst', 'slot']) {
+        check(e[k] === undefined || (k === 'armor' || k === 'regenPool' ||
+          k === 'seconds' && (e.kind === 'fuse' || e.kind === 'progress')) && e[k] === null || finite(e[k]), 'non-finite ' + k)
       }
     }
   }

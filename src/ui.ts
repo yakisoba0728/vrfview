@@ -13,6 +13,12 @@ export function active(node: HTMLElement, value: boolean) {
 export const escapeHTML = (value: unknown) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 
+export function setDisabled(id: string, disabled: boolean, title?: string) {
+  const node = button(id)
+  if (node.disabled !== disabled) node.disabled = disabled
+  if (title !== undefined && node.title !== title) node.title = title
+}
+
 export function setText(id: string, value: string) {
   const node = el(id)
   if (node.textContent !== value) node.textContent = value

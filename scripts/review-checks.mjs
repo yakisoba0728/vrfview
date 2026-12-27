@@ -1,27 +1,29 @@
-/** Real input through Chromium, shared by the deterministic and live runs. */
 import assert from 'node:assert/strict'
 import { DEMO_ROUND } from '../dist/demo.js'
 import { format } from '../dist/i18n.js'
 import { skillWeapon } from '../dist/names.js'
-import { preciseTime, roundIndex, timeText } from '../dist/playback.js'
+import { lastSeekTime, preciseTime, roundIndex, timeText } from '../dist/playback.js'
 import { markerX, timelineTarget } from '../dist/timeline.js'
 import { controls } from './browser-tools.mjs'
 import { layoutIssues } from './paint-probe.mjs'
+import { expectsHead, requiredDemo, sparseFrames } from './scenarios.mjs'
 
 const events = '[data-panel="events"]', layers = '[data-panel="layers"]'
-const screenSizes = [[1500, 920, 1], [1280, 720, 1.5], [1024, 768, 2], [390, 844, 3], [844, 390, 2], [750, 460, 1]]
+const sizes = [[1500, 920, 1], [1280, 720, 1.5], [1024, 768, 2], [390, 844, 3], [844, 390, 2], [750, 460, 1]]
+const screenSizes = synthetic => synthetic ? [...sizes, [320, 480, 2], [568, 320, 2], [931, 480, 1]] : sizes
 const pos = 'Number(document.getElementById("seek").value)'
 const focused = selector => 'document.activeElement.matches(' + JSON.stringify(selector) + ')'
 
 function samples(replay, synthetic) {
   const { rounds, events } = replay.data
+  const expected = synthetic ? requiredDemo(replay.data) : undefined
   const i = synthetic ? DEMO_ROUND : rounds.findIndex((r, i) =>
     i + 1 < rounds.length && r.live !== undefined && replay.plants[i] && replay.firstHits[i] && replay.kills[i].length >= 3)
   assert.ok(i >= 0, 'Expected a round with a buy phase, hits, kills and a plant')
   const round = rounds[i], first = replay.kills[i][0], plant = replay.plants[i]
   const markers = replay.events[i].filter(e => e === replay.firstHits[i] ||
     ['kill', 'plant', 'defuse', 'explode', 'ultimate'].includes(e.kind))
-  const attempt = events.find(e => e.kind === 'defusing' && e.end - e.t > 350 && e.active !== false &&
+  const attempt = expected?.attempt ?? events.find(e => e.kind === 'defusing' && e.end - e.t > 350 && e.active !== false &&
     replay.frame(e.t + 250).phase === 'POST-PLANT' && replay.frame(e.t + 250).spike?.seconds !== undefined)
   const abilities = new Map()
   for (const e of replay.killList) {
@@ -30,7 +32,7 @@ function samples(replay, synthetic) {
     const { meters, damage } = replay.engagement(e)
     if (meters !== undefined && damage !== undefined) abilities.set(skill[2], e)
   }
-  return { round, first, plant, hit: replay.firstHits[i], markers, i, attempt, abilities: [...abilities.values()] }
+  return { round, first, plant, hit: replay.firstHits[i], markers, i, attempt, expected, abilities: [...abilities.values()] }
 }
 
 function layoutState() {
@@ -49,7 +51,8 @@ function layoutState() {
     for (const next of overlays.slice(i + 1)) check(!overlap(r, box(next)), id + ' covers ' + next)
   }
   check(!overlap(board, panel), 'inspector covers board')
-  check(board.top >= box('.rounds').bottom - 1 && board.bottom <= hud.top + 1 && board.height >= 150, 'visible board')
+  const minimum = innerHeight <= 360 || innerWidth <= 320 ? 128 : 150
+  check(board.top >= box('.rounds').bottom - 1 && board.bottom <= hud.top + 1 && board.height >= minimum, 'visible board')
   for (const id of ['attack-count', 'defend-count']) {
     check(on('#' + id) && get('#' + id).textContent.endsWith('/5'), 'team count')
   }
@@ -57,7 +60,7 @@ function layoutState() {
     const canvas = get('#' + id), { width, height } = box('#' + id)
     check(canvas.width === Math.round(width * devicePixelRatio) && canvas.height === Math.round(height * devicePixelRatio), id + ' DPI')
   }
-  const nav = ['#jump-controls', '#transport', '.dock', '.track-wrap'].map(box)
+  const nav = ['#jump-controls', '#transport', '.dock', '.track-wrap'].filter(on).map(box)
   for (const [i, rect] of nav.entries()) {
     check(rect.top >= hud.top && rect.bottom <= innerHeight + 1 && rect.left >= 0 && rect.right <= innerWidth + 1, 'transport bounds')
     check(!nav.slice(i + 1).some(b => overlap(rect, b)), 'transport overlap')
@@ -79,7 +82,8 @@ function layoutState() {
   }
   if (on('#log')) {
     const active = get('#log .now')?.getBoundingClientRect(), log = box('#log')
-    check(log.height >= 88 && active && active.top >= log.top - 1 && active.bottom <= log.bottom + 1, 'active event outside list')
+    check(log.height >= (innerWidth <= 320 ? 60 : 88) && active && active.top >= log.top - 1 &&
+      active.bottom <= log.bottom + 1, 'active event outside list')
   }
   return { faults, log: on('#log') ? get('#log').clientHeight : 0 }
 }
@@ -89,17 +93,17 @@ async function verifyTimeline(ctx, w) {
   const track = await rect('#seek'), y = Math.floor(track.top + track.height / 2)
   const pixel = e => markerX(e.t, round, track.width)
   for (const e of [first, plant]) {
-    // Prefer the full eight-pixel error from the original report. A near neighbour
-    // can legitimately win that pixel on a narrow screen or a busy real round.
-    const offsets = [0, 8, -8].filter(dx => timelineTarget(pixel(e) + dx, track.width, round, markers).time === e.t)
-    if (ctx.synthetic && e === first) assert.deepEqual(offsets, [0, 8, -8])
-    for (const dx of offsets) {
-      const x = track.left + pixel(e) + dx
+    for (const dx of [0, 8, -8]) {
+      const local = Math.max(1, Math.min(pixel(e) + dx, track.width - 1))
+      const x = track.left + local
+      // A narrow scrubber can put another event closer than the one we started from.
+      const near = markers.reduce((a, b) => Math.abs(pixel(b) - local) < Math.abs(pixel(a) - local) ? b : a)
+      if (!dx) assert.equal(near.t, e.t)
       await mouse('mouseMoved', x, y)
       const tip = await js('({t:Number(document.getElementById("tip").dataset.time),shown:!document.getElementById("tip").hidden,' +
         'text:document.getElementById("tip").textContent})')
-      assert.ok(tip.shown && tip.text.includes(preciseTime(tip.t - round.start)), 'Marker preview needs an exact timestamp')
-      assert.equal(tip.t, e.t, 'Wrong marker on hover at ' + w)
+      assert.ok(tip.shown && tip.text.includes(preciseTime(tip.t - round.start)), 'Missing ' + e.kind + ' preview at ' + w)
+      assert.equal(tip.t, near.t, 'Wrong marker on hover at ' + w)
       await clickAt(x, y)
       assert.equal(await js(pos), tip.t, 'Marker differs from preview at ' + w)
     }
@@ -109,8 +113,8 @@ async function verifyTimeline(ctx, w) {
     }
   }
   // Moving onto a marker from another position is continuous scrubbing.
-  const x = Math.round(track.left + pixel(first) + 6)
-  await mouse('mousePressed', x - 40, y)
+  const x = Math.round(track.left + pixel(first) + (pixel(first) < track.width / 2 ? 6 : -6))
+  await mouse('mousePressed', x + (x - track.left < 41 ? 40 : -40), y)
   await mouse('mouseMoved', x, y)
   await tick()
   const target = timelineTarget(x - track.left, track.width, round, markers, false).time
@@ -164,6 +168,15 @@ async function verifyActions(ctx) {
 async function verifyKeyboard(ctx) {
   const { js, key, click, check, tick, seek, first, round, i, replay, lang } = ctx
   await seek(first.t)
+  await js('document.getElementById("speeds").focus()')
+  for (const [arrow, speed] of [['ArrowDown', '2'], ['ArrowUp', '1']]) {
+    await key(arrow)
+    assert.ok(await js(focused('#speeds')))
+    assert.equal(await js('document.activeElement.value'), speed)
+    assert.equal(await js(pos), first.t)
+  }
+  await key('Tab')
+  assert.ok(await js(focused('#loop')))
   await click(layers)
   assert.ok(await js(focused('#close')))
   await key('Tab')
@@ -181,9 +194,9 @@ async function verifyKeyboard(ctx) {
     }
   }
   await click('#analyze')
-  assert.ok(await js('["cones","labels","shots","damage","health"].every(k=>document.querySelector("[data-layer="+k+"]").checked)'))
+  assert.ok(await js('["cones","labels","shots","damage","health","targeting"].every(k=>document.querySelector("[data-layer="+k+"]").checked)'))
   await click('#watch')
-  assert.ok(await js('["cones","labels","shots","damage","health"].every(k=>!document.querySelector("[data-layer="+k+"]").checked)'))
+  assert.ok(await js('["cones","labels","shots","damage","health","targeting"].every(k=>!document.querySelector("[data-layer="+k+"]").checked)'))
   await key('Escape')
   assert.ok(await js(focused(layers)))
   await key(' ')
@@ -290,9 +303,86 @@ async function verifyClock({ seek, attempt, replay, round, js, lang, synthetic, 
   }
 }
 
+async function verifyTargeting({ replay, js, lang, seek, inspect, click, key, select, capture, expected }) {
+  const choices = replay.data.events.filter(e => e.targeting === 'multi')
+  const target = expected?.target ?? choices.find(e => e.points?.length > 1) ?? choices[0]
+  if (!target) return false
+  await seek(target.t)
+  await click(layers)
+  await click('#analyze')
+  await key('Escape')
+  await click(events)
+  await select('#event-filter', 'utility')
+  const label = format(lang, 'aimMulti', target.points?.length ?? 1)
+  const row = await js(`[...document.querySelectorAll('.log-row[data-time="${target.t}"]')]
+    .find(b=>b.textContent.includes(${JSON.stringify(label)}))?.dataset.entry`)
+  assert.ok(row, 'Confirmed location missing from the utility log')
+  assert.ok(!await js(`document.querySelector('#log').textContent.includes(${JSON.stringify(format(lang, 'aimPreview'))})`))
+  await click('.log-row[data-entry="' + row + '"]')
+  assert.equal(await js(pos), target.t)
+  assert.ok(await js(`document.querySelector("#spotlight").title.includes(${JSON.stringify(format(lang, 'clickNote'))})`))
+  if (await js('!!window.paintQA')) {
+    const points = await js(`paintQA.marks.filter(m=>m.width===15 &&
+      m.source.src===document.querySelector('#spotlight .skill-image')?.src).length`)
+    assert.ok(points >= (target.points?.length ?? 1), 'Missing selected target artwork')
+  }
+  await inspect()
+  await capture('-targeting')
+  await select('#event-filter', 'all')
+  await key('Escape')
+  await click(layers)
+  await click('#watch')
+  await key('Escape')
+  return true
+}
+
+async function verifyObservations({ replay, js, lang, seek, inspect, expected }) {
+  const { states, events } = replay.data
+  const reload = expected?.reload ?? states.find(s => s.reloading && replay.frame(s.t).players.some(p =>
+    p.id === s.p && p.deadAt === undefined && p.reloading && p.magazineAmmo != null))
+  const half = expected?.half ?? events.find(e => e.section === 1 && replay.frame(e.t).phase === 'POST-PLANT' &&
+    replay.frame(e.t).spike?.section === 1)
+  const proxy = expected?.proxy ?? events.find(e => e.kind === 'carry' && e.viaProxy && replay.frame(e.t).spike?.carrierProxy)
+  if (half) {
+    await seek(half.t)
+    assert.equal(await js('document.querySelector("#objective strong small")?.textContent'), format(lang, 'halfDefused'))
+    await inspect()
+    await seek(replay.frame(half.t).round.start)
+    assert.equal(await js('!!document.querySelector("#objective strong small")'), false)
+  }
+  if (proxy) {
+    await seek(proxy.t)
+    assert.ok((await js('document.querySelector("#objective-note")?.textContent'))?.includes(format(lang, 'wingman')))
+    assert.equal(await js('!!document.querySelector(".player .spike-image, .player .carrying")'), false)
+    await inspect()
+    if (expected) {
+      await seek(44099)
+      assert.deepEqual(await js('[...document.querySelectorAll(".player .carrying")].map(n => n.closest(".player").dataset.player)'), ['2'])
+      assert.ok(!(await js('document.querySelector("#objective-note").textContent')).includes(format(lang, 'wingman')))
+      await inspect()
+    }
+  }
+  if (reload) {
+    const card = '.player[data-player="' + reload.p + '"]'
+    for (const t of [reload.t, Math.max(reload.t - 1, replay.frame(reload.t).round.start)]) {
+      await seek(t)
+      const player = replay.frame(t).players.find(p => p.id === reload.p)
+      const { magazineAmmo, reserveAmmo, reloading, deadAt } = player
+      if (expected) assert.deepEqual([magazineAmmo, reserveAmmo, !!reloading, deadAt], [11, 45, t === 26500, undefined])
+      const ammo = deadAt !== undefined || magazineAmmo == null && reserveAmmo == null ? '' :
+        (magazineAmmo ?? '–') + (reserveAmmo == null ? '' : '/' + reserveAmmo)
+      const label = selector => js('document.querySelector(' + JSON.stringify(card + ' ' + selector) + ')?.textContent ?? ""')
+      assert.equal(await label('.ammo'), ammo)
+      assert.equal(await label('.gun-name.loading'), deadAt === undefined && reloading ? format(lang, 'reloading') : '')
+      await inspect()
+    }
+  }
+  return { reload: !!reload, half: !!half, proxy: !!proxy }
+}
+
 async function verifySpotlight(ctx) {
   const { js, seek, click, first, abilities, capture, replay, lang, inspect } = ctx
-  for (const e of new Set([first, ...abilities])) {
+  for (const e of new Set([first, ...abilities, ...(ctx.expected?.hits ?? [])])) {
     const entry = '[data-kill="' + replay.killIndex.get(e) + '"]'
     await seek(e.t + 1)
     await click('.feed-item' + entry)
@@ -302,7 +392,12 @@ async function verifySpotlight(ctx) {
     assert.ok(detail.includes(preciseTime(e.t - replay.data.rounds[roundIndex(replay.data.rounds, e.t)].start)))
     if (engagement.meters !== undefined) assert.ok(detail.includes(engagement.meters.toFixed(1) + ' m'))
     if (engagement.damage !== undefined) assert.ok(detail.includes(format(lang, 'damageAmount', Math.round(engagement.damage))))
-    if (e.head) assert.ok(detail.includes(format(lang, 'headshot')))
+    const badge = await js('document.querySelector(".feed-item.chosen .kill-weapon b")?.title ?? ""')
+    assert.equal(badge, expectsHead(e) ? format(lang, 'headshot') : '')
+    for (const [key, expected] of [['headshot', expectsHead(e)], ['normalHit', e.hitRegion === 'normal'],
+      ['legshot', e.hitRegion === 'legs'], ['zoomedHit', e.zoomed === true]]) {
+      assert.equal(detail.includes(format(lang, key)), expected, key)
+    }
     const src = await js('document.querySelector("#spotlight img")?.src')
     if (abilities.includes(e)) {
       assert.ok(await js(`(() => {
@@ -379,7 +474,7 @@ export async function verifyOverlays({ client, replay, lang, synthetic, inspect 
   await click('#next-kill')
   assert.equal(await js(pos), first.t)
   assert.ok(await js('["following","heat-legend","spotlight"].every(id => !document.getElementById(id).hidden)'))
-  for (const [w, h, dpr] of screenSizes) {
+  for (const [w, h, dpr] of screenSizes(synthetic)) {
     await resize(w, h, dpr)
     await click(events)
     await measureLayout({ tick, js, lang, inspect }, w, h, 'tracked kill with heat and events')
@@ -395,7 +490,7 @@ export async function verifyOverlays({ client, replay, lang, synthetic, inspect 
 async function verifyLayouts(ctx) {
   const { resize, seek, click, js, capture, key, first, round } = ctx
   const logHeights = []
-  for (const [w, h, dpr] of screenSizes) {
+  for (const [w, h, dpr] of screenSizes(ctx.synthetic)) {
     await resize(w, h, dpr)
     await seek(ctx.synthetic ? round.start + 53850 : Math.min(round.end - 1, Math.max(first.t + 200, ctx.plant.t + 200)))
     const measure = async view => {
@@ -426,6 +521,55 @@ async function verifyLayouts(ctx) {
   return logHeights
 }
 
+export async function verifySparse({ client, replay, seek, pos, inspect, layout, fixture }) {
+  const js = client.evaluate
+  const { resize, pointerClick: click } = controls(client)
+  const { players, rounds } = replay.data
+  let seeks = 0, mapped = 0
+  for (const [i, round] of rounds.entries()) {
+    await seek(replay.frame(round.start))
+    const jumps = fixture ? [['first-hit', !i], ['plant', false], ['next-kill', !i]] :
+      [['first-hit', replay.firstAction(i)], ['plant', replay.plants[i]], ['next-kill', replay.nextInRound(round.start)]]
+    for (const [key, event] of jumps) {
+      assert.equal(await js(`document.getElementById("${key}").disabled`), !event, key)
+    }
+    const end = lastSeekTime(rounds, i)
+    const times = new Set([round.start, Math.floor((round.start + end) / 2), end])
+    if (fixture) for (const t of sparseFrames.keys()) if (t >= round.start && t <= end) times.add(t)
+    if (round.live !== undefined && round.live <= end) times.add(round.live)
+    for (const e of replay.events[i]) if (['kill', 'plant', 'defuse', 'explode', 'ultimate'].includes(e.kind)) times.add(e.t)
+    for (const t of times) {
+      await seek(replay.frame(t))
+      assert.equal(await pos(), t)
+      const sample = await inspect()
+      if (fixture) {
+        assert.ok(sparseFrames.has(t), 'Unspecified sparse frame')
+        const marks = await js(`[...document.querySelectorAll('.player[data-player]')].map(row => {
+          const img = row.querySelector('.portrait-image')
+          return [Number(row.dataset.player), !!img, !!img && paintQA.images.some(x => x.src === img.src)]
+        }).sort((a, b) => a[0] - b[0])`)
+        assert.deepEqual(marks, [[1, true, sparseFrames.get(t).includes(1)], [2, false, false], [3, true, false]])
+        assert.equal(sample.map, 0)
+        assert.equal(sample.canvas.portrait ?? 0, sparseFrames.get(t).length)
+      } else assert.equal(sample.roster.portrait ?? 0, players.filter(p => p.agent).length)
+      mapped = Math.max(mapped, sample.canvas.portrait ?? 0)
+      seeks++
+    }
+  }
+  if (fixture) assert.equal(mapped, 1)
+  else if (players.some(p => p.agent && replay.tracks.has(p.id))) assert.ok(mapped, 'No recorded agent drawn')
+  await click('#heat')
+  for (const [width, height, scale] of screenSizes(false)) {
+    await resize(width, height, scale)
+    await layout()
+    await click(events)
+    await layout()
+    await inspect()
+    await click('#close')
+  }
+  return { seeks, rounds: rounds.length, players: players.length, portraitsOnBoard: mapped }
+}
+
 export async function reviewChecks({ client, replay, lang, synthetic, inspect = async () => {}, capture = async () => {} }) {
   const { evaluate: js } = client
   const ui = controls(client), { pointerClick: click, tick } = ui
@@ -442,8 +586,11 @@ export async function reviewChecks({ client, replay, lang, synthetic, inspect = 
   await verifyKeyboard(ctx)
   await verifyLog(ctx)
   await verifyClock(ctx)
+  const observations = await verifyObservations(ctx)
+  observations.targeting = await verifyTargeting(ctx)
+  if (synthetic) assert.deepEqual(observations, { reload: true, half: true, proxy: true, targeting: true })
   await verifyRounds(ctx)
   await verifySpotlight(ctx)
   const logHeights = await verifyLayouts(ctx)
-  return { exactSeeks: true, logHeights, defuse: !!ctx.attempt, abilityKills: ctx.abilities.length }
+  return { exactSeeks: true, logHeights, defuse: !!ctx.attempt, abilityKills: ctx.abilities.length, observations }
 }

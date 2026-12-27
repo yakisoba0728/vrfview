@@ -1,6 +1,4 @@
-/** Opt-in end-to-end verification against the live public catalogues.
- * The optional replay is served from an ephemeral loopback origin. The only
- * screenshots this script can save are of the built-in fictional Bind drill. */
+/** Live catalog checks. Only the fictional drill may be captured. */
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,18 +12,19 @@ import { validate } from '../dist/model.js'
 import { eventSlot, labelFor, skillWeapon } from '../dist/names.js'
 import { preciseTime, Replay, roundIndex } from '../dist/playback.js'
 import { controls, viewerServer } from './browser-tools.mjs'
-import { reviewChecks, verifyOverlays } from './review-checks.mjs'
+import { reviewChecks, verifyOverlays, verifySparse } from './review-checks.mjs'
+import { expectsHead, requiredDemo, sparseBundle } from './scenarios.mjs'
 import { chromium } from './chrome.mjs'
 import { badgeDetails, ghostPoint, indexArtwork, inspectPaint, layoutIssues, observePaint } from './paint-probe.mjs'
 
 const shots = process.env.VRFVIEW_SCREENSHOTS
 const packed = process.env.VRFVIEW_REPLAY ? readFileSync(process.env.VRFVIEW_REPLAY) : undefined
 const scenarios = packed && process.env.VRFVIEW_REPLAY_ONLY === '1' ? [] :
-  [{ name: 'demo', replay: new Replay(demo('Bind')) }]
+  [{ name: 'demo', replay: new Replay(demo('Bind')) }, { name: 'sparse', replay: new Replay(validate(sparseBundle)) }]
 if (packed) {
   const bytes = packed[0] === 31 && packed[1] === 139 ? gunzipSync(packed) : packed
   scenarios.push({ name: 'replay', replay: new Replay(validate(JSON.parse(bytes.toString()))) })
-} else console.log('Demo only. Set VRFVIEW_REPLAY to verify a packed local match too.')
+} else console.log('Checking the Bind demo and sparse recording in Korean and English. Set VRFVIEW_REPLAY to include a packed match.')
 
 function samples(replay, synthetic) {
   const { rounds, players, events } = replay.data
@@ -37,7 +36,7 @@ function samples(replay, synthetic) {
   assert.equal(standing(roster), 10, 'A five-on-five replay with complete positions is required')
   const feature = synthetic ? replay.frame(rounds[DEMO_ROUND].start + DEMO_TIME) :
     events.filter(e => e.kind === 'kill' || e.kind === 'plant').map(e => replay.frame(e.t + 350))
-      .filter(f => f.feed.some(e => e.weapon && e.head))
+      .filter(f => f.feed.some(e => e.weapon && expectsHead(e)))
       .sort((a, b) => {
         const rank = f => Number(f.phase === 'POST-PLANT') * 10 + f.feed.length + f.effects.length / 10
         return rank(b) - rank(a)
@@ -45,6 +44,7 @@ function samples(replay, synthetic) {
   assert.ok(feature, 'A feed with a weapon and headshot is required')
   const skills = new Map()
   for (const e of events) {
+    if (e.targeting) continue
     if (!['smoke', 'wall', 'ground', 'trap', 'blind', 'ultimate', 'ability'].includes(e.kind)) continue
     const agent = e.effectAgent ?? players.find(p => p.id === e.p)?.agent
     if (!agent || (e.kind === 'blind' && !e.target && !e.effectAgent) || !eventSlot(e, agent)) continue
@@ -53,7 +53,7 @@ function samples(replay, synthetic) {
   }
   // Seek to the first visible example of every equipped weapon and shield tier.
   const weapons = new Set(), armor = new Set(), equipment = []
-  const gun = w => w && !skillWeapon(w) && w !== 'Spike'
+  const gun = w => w && !skillWeapon(w) && !['Spike', 'Defuser', 'Unarmed'].includes(labelFor('weapons', w))
   for (const state of replay.data.states) {
     if ((!gun(state.weapon) || weapons.has(state.weapon)) && (!state.armorType || armor.has(state.armorType))) continue
     const frame = replay.frame(state.t)
@@ -140,14 +140,18 @@ async function verifyEconomy(js, replay, lang, seek) {
 }
 
 async function verify({ name, replay }, lang, base, client) {
-  const synthetic = name === 'demo', { roster, feature, skills, equipment, weapons, armor } = samples(replay, synthetic)
+  const synthetic = name === 'demo', fixture = name === 'sparse'
+  const sparse = fixture || !synthetic && process.env.VRFVIEW_REPLAY_SPARSE === '1'
+  if (synthetic) requiredDemo(replay.data)
+  const playerCount = replay.data.players.length
   const { send, evaluate: js } = client
   const { check, tick, clickAt, pointerClick: click, resize, key, select, mouse, rect } = controls(client)
   const { errors, catalogs, pngs } = network(client, lang)
   const stage = async (label, delay = 60000) => {
     await check('["ready","fallback","partial"].includes(document.getElementById("asset-state")?.dataset.state)', delay)
     await tick()
-    assert.equal(await js('document.getElementById("asset-state").dataset.state'), 'ready', label)
+    const status = await js('document.getElementById("asset-state").dataset.state')
+    assert.equal(status, fixture ? 'partial' : 'ready', label)
     assert.deepEqual(errors, [])
   }
   const seek = async frame => {
@@ -158,12 +162,13 @@ async function verify({ name, replay }, lang, base, client) {
     await tick()
   }
   const pos = () => js('Number(document.getElementById("seek").value)')
-  const layout = async () => assert.deepEqual(await js(invoke(layoutIssues)), [], 'Layout ' + name + ' ' + lang)
+  const layout = async () => assert.deepEqual(await js(invoke(layoutIssues)), [],
+    'Layout ' + name + ' ' + lang + ' ' + await js('innerWidth + "×" + innerHeight'))
   let checked = 0
   const inspect = async () => {
     const result = await js(invoke(inspectPaint))
     for (const k of ['broken', 'unverified', 'untranslated', 'overlaps']) assert.equal(result[k], 0, k + ' images or labels')
-    assert.ok(result.map >= 512, 'Minimap must be painted at game resolution')
+    if (!fixture) assert.ok(result.map >= 512, 'Minimap must be painted at game resolution')
     checked += result.visible
     return result
   }
@@ -180,31 +185,40 @@ async function verify({ name, replay }, lang, base, client) {
   for (const domain of ['Page', 'Runtime', 'Log', 'Network']) await send(domain + '.enable')
   await send('Page.addScriptToEvaluateOnNewDocument', { source: invoke(observePaint) })
   await resize(1500, 920)
-  const query = '?assets=on&lang=' + lang + (synthetic ? '' : '&bundle=sample.vrfview.json.gz')
+  const query = '?assets=on&lang=' + lang + (synthetic ? '' : fixture ? '&bundle=sparse.vrfview.json' : '&bundle=sample.vrfview.json.gz')
   await send('Page.navigate', { url: base + '/' + query })
-  await check('!document.body?.classList.contains("pending") && document.querySelectorAll(".player").length===10', 120000)
+  await check('!document.body?.classList.contains("pending") && document.querySelectorAll(".player").length===' + playerCount, 120000)
   assert.equal(await js('document.getElementById("save-demo").hidden'), !synthetic)
   await stage('Cold load')
   assert.equal(await js('document.documentElement.lang'), lang)
   assert.equal(await js('document.getElementById("open").textContent'), format(lang, 'open'))
   assert.ok(await js('["inspector","tools","heat-legend","following"].every(id=>document.getElementById(id).hidden)'))
   assert.deepEqual([...catalogs].sort(), ['agents', 'currencies', 'equippables', 'gamemodes', 'gear', 'maps', 'weapons'])
-  for (const k of ['maps', 'miniature', 'role', 'gear', 'ability', 'ultimate', 'killStreamIcon']) {
+  if (!sparse) for (const k of ['maps', 'miniature', 'role', 'gear', 'ability', 'ultimate', 'killStreamIcon']) {
     assert.ok(pngs[k] > 0, 'Missing download ' + k)
   }
   assert.ok(pngs.gamemodes || pngs.gamemodeequippables, 'Missing Spike marker')
-  const agents = new Set(replay.data.players.map(p => labelFor('agents', p.agent ?? '')))
-  assert.ok(pngs.gear >= 3 && pngs.miniature >= agents.size && pngs.ultimate >= agents.size)
+  const agents = new Set(replay.data.players.filter(p => p.agent).map(p => labelFor('agents', p.agent)))
+  assert.ok(pngs.gear >= 3 && (pngs.miniature ?? 0) >= agents.size && (pngs.ultimate ?? 0) >= agents.size)
   await check(`(async()=> (await (await caches.open("${cacheName}")).keys()).length >= ${catalogs.size + Object.values(pngs).reduce((a, b) => a + b, 0)})()`)
   await js(invoke(indexArtwork, cacheName, locales[lang]))
   const cold = await js('({bytes:paintQA.minimapBytes,item:paintQA.item,creds:paintQA.credits,account:paintQA.accountArt})')
-  assert.ok(cold.bytes > 0 && !cold.account, 'Unexpected portrait or currency media')
+  assert.ok((!agents.size || cold.bytes > 0) && !cold.account, 'Unexpected portrait or currency media')
   assert.equal(pngs.agents ?? 0, 0, 'Large portrait before player selection')
   assert.equal(!!pngs.gamemodeequippables, cold.item, 'Unexpected Spike item fallback')
   assert.equal(!!pngs.currencies, cold.creds, 'Unexpected credits image')
   if (synthetic) assert.ok(cold.bytes <= 80000, 'Initial demo portraits exceeded 80 kB')
   const initial = await inspect()
-  assert.ok(initial.projected > 0, 'Projected callouts must appear before playback advances')
+  if (!sparse || await js('!!paintQA.catalog && !!paintQA.map')) {
+    assert.ok(initial.projected > 0, 'Projected callouts must appear before playback advances')
+  }
+  if (sparse) {
+    const interaction = await verifySparse({ client, replay, seek, pos, inspect, layout, fixture })
+    assert.deepEqual(errors, [])
+    return { name, lang, cold, interaction, sparse: true, catalogs: catalogs.size, pngs,
+      mapWidth: initial.map, projected: initial.projected, checkedImages: checked, broken: 0, errors: 0, checks: 'ok' }
+  }
+  const { roster, feature, skills, equipment, weapons, armor } = samples(replay, synthetic)
   if (synthetic) {
     assert.equal(await pos(), feature.t)
     assert.ok(initial.canvas.skill && initial.canvas.ultimate, 'Paused demo did not repaint when imagery arrived')
@@ -215,6 +229,8 @@ async function verify({ name, replay }, lang, base, client) {
   assert.equal(team.roster.portrait, 10)
   assert.equal(team.roster.role, 10)
   assert.equal(team.roster.ultimate, 10)
+  assert.equal(team.roster.heldSkill ?? 0,
+    roster.players.filter(p => p.equippedSlot || p.weapon && skillWeapon(p.weapon)).length)
   assert.equal(team.canvas.portrait, 10)
   assert.equal(team.miniatures, 10)
   assert.equal(!!team.roster.credits, cold.creds)
@@ -235,7 +251,7 @@ async function verify({ name, replay }, lang, base, client) {
   const highlight = await inspect()
   assert.ok(highlight.feed.weapon > 0 && highlight.icons.spike, 'Missing feed weapons or Spike')
   assert.ok(await js('document.querySelector(".kill-weapon b")?.textContent==="HS"'))
-  for (const [w, h] of [[1280, 720], [1024, 768], [390, 844], [1500, 920]]) {
+  for (const [w, h] of [[1381, 800], [1280, 720], [1152, 845], [1024, 768], [390, 844], [1500, 920]]) {
     await resize(w, h)
     await layout()
     if (w === 1280) await capture('-laptop')
@@ -248,6 +264,49 @@ async function verify({ name, replay }, lang, base, client) {
   assert.ok(await js('document.querySelector("dialog").open && document.querySelectorAll("#legend p").length>=6'))
   await inspect()
   await capture('-guide')
+  await click('#agent-guide summary')
+  const profiles = await js('Array.from(document.getElementById("guide-agent").options, o=>o.value)')
+  assert.ok(profiles.length >= new Set(replay.data.players.map(p => p.agent)).size)
+  for (const [index, key] of profiles.entries()) {
+    await select('#guide-agent', key)
+    const ok = await js(`(() => {
+      const box = document.getElementById("agent-profile")
+      return box.children.length >= 5 && box.querySelectorAll(".skill-image").length >= 4 &&
+        !!box.querySelector(".role-image") && !!box.querySelector(".portrait-image") &&
+        box.scrollWidth <= box.clientWidth + 1 && !/<[^>]*>/.test(box.innerText) &&
+        ![...document.images].some(img => /<[^>]*>/.test(img.title))
+    })()`)
+    assert.ok(ok, 'Agent guide must fit and use plain text and localized artwork')
+    await inspect()
+    if (!index) await capture('-agent')
+  }
+  await resize(360, 690)
+  assert.ok(await js('document.querySelector("#shortcuts").scrollWidth<=document.querySelector("#shortcuts").clientWidth+1'))
+  await resize(1500, 920)
+  await click('#agent-guide summary')
+  await click('#equipment-guide summary')
+  const inventory = await js('Array.from(document.getElementById("guide-equipment").options, o => o.value)')
+  let firearms = 0, shields = 0
+  for (const key of inventory) {
+    await select('#guide-equipment', key)
+    const result = await js(`(() => {
+      const box = document.querySelector('#equipment-profile'), img = box.querySelector('img')
+      const table = box.querySelector('table')
+      return img?.complete && img.naturalWidth && img.alt === box.querySelector('strong')?.textContent &&
+        box.scrollWidth <= box.clientWidth + 1 && (table?.tBodies[0].rows.length && table.rows[0].cells.length === 4 ? 'gun' :
+          img.classList.contains('shield-image') && box.querySelector('p')?.textContent.trim() ? 'shield' : '')
+    })()`)
+    assert.ok(result, 'Missing equipment artwork, range or shield description')
+    if (result === 'gun') {
+      if (!firearms++) await capture('-equipment')
+    } else shields++
+  }
+  assert.ok(firearms > 0 && shields === 3)
+  await resize(320, 568)
+  await select('#guide-equipment', inventory[0])
+  assert.ok(await js('document.querySelector("#shortcuts").scrollWidth<=document.querySelector("#shortcuts").clientWidth+1'))
+  await resize(1500, 920)
+  await click('#equipment-guide summary')
   await click('#dismiss')
   await click('#draw')
   assert.ok(await js('!document.getElementById("tools").hidden && [...document.querySelectorAll("#tools button")].every(b=>b.title&&b.textContent.trim())'))
@@ -309,6 +368,12 @@ async function verify({ name, replay }, lang, base, client) {
   await click('[data-panel="map"]')
   await click('#data-panel summary')
   assert.ok(await js('document.querySelector("#data-panel[open] #provenance")?.textContent.trim()'))
+  const reports = Object.keys(replay.data.provenance.extractors ?? {})
+  if (reports.length) {
+    await click('#extractor-status summary')
+    assert.equal(await js('document.querySelectorAll("#extractor-status .metric").length'), reports.length)
+    assert.ok(await js('document.querySelector("#extractor-status").innerText.includes(' + JSON.stringify(format(lang, 'reportTitle')) + ')'))
+  }
   await layout()
   await click('#close')
   await click('[data-round="1"]')
@@ -319,14 +384,14 @@ async function verify({ name, replay }, lang, base, client) {
   const economy = await verifyEconomy(js, replay, lang, seek)
   const interaction = await reviewChecks({ client, replay, lang, synthetic, inspect, capture })
   const ghost = replay.killList.find(e => {
-    if (!e.head || !e.target || !e.weapon || !replay.engagement(e).to) return false
+    if (!expectsHead(e) || !e.target || !e.weapon || !replay.engagement(e).to) return false
     const round = replay.data.rounds[roundIndex(replay.data.rounds, e.t)]
     return e.t + 2300 < round.end && replay.frame(e.t + 2300).players.find(p => p.id === e.target)?.death === e
   })
   assert.ok(ghost, 'No durable recorded death')
   const death = replay.frame(ghost.t + 2300)
   await seek(death)
-  const xy = await js(invoke(ghostPoint, ghost.target))
+  const xy = await js(invoke(ghostPoint, ghost.target, replay.engagement(ghost).to))
   assert.ok(xy, 'Death portrait must persist after the engagement flash')
   await mouse('mouseMoved', ...xy)
   await check('!document.getElementById("board-tip").hidden')
@@ -335,14 +400,13 @@ async function verify({ name, replay }, lang, base, client) {
   await clickAt(...xy)
   if (await js('!document.getElementById("player-choices").hidden')) {
     const entry = '#player-choices [data-kill="' + replay.killIndex.get(ghost) + '"]'
-    assert.ok(await js(`document.querySelector(${JSON.stringify(entry)}).title.includes("${expected}")`))
+    assert.ok(await js(`document.querySelector(${JSON.stringify(entry)})?.title.includes("${expected}")`))
     await click(entry)
   } else {
     assert.ok(hint.includes(expected) && hint.includes(format(lang, 'headshot')) && hint.includes('→'))
   }
   assert.equal(await pos(), ghost.t)
   assert.ok(await js('!document.getElementById("spotlight").hidden'))
-  // Re-project real callouts after the same orientation changes an analyst can select.
   await click('[data-panel="map"]')
   await click('#map-options summary')
   await select('#rotation', '90°')
@@ -359,7 +423,12 @@ async function verify({ name, replay }, lang, base, client) {
   await seek(synthetic ? feature : roster)
   await click('.player')
   assert.ok(await js('document.querySelector(".player.selected") && !document.getElementById("following").hidden'))
-  await check('document.querySelector(".player.selected .portrait-image")?.naturalWidth >= 512')
+  try {
+    await check('document.querySelector(".player.selected .portrait-image")?.naturalWidth >= 512', 20000)
+  } catch (error) {
+    const width = await js('document.querySelector(".player.selected .portrait-image")?.naturalWidth')
+    assert.fail(JSON.stringify({ issue: error.message, portraitWidth: width, downloads: pngs.agents ?? 0, errors }))
+  }
   assert.equal(pngs.agents, 1, 'One selected portrait should upgrade')
   await check('paintQA.images.some(img => img.naturalWidth === 64 && paintQA.lookup(img)?.miniature)')
   assert.ok(await js(invoke(badgeDetails)), 'Player inspector lacks the selected agent or statistics')
@@ -388,13 +457,13 @@ async function verify({ name, replay }, lang, base, client) {
   const after = await inspect()
   assert.ok(after.projected > 0 && after.roster.portrait === 10)
   assert.deepEqual(errors, [])
-  return { name, lang, cold, economy, interaction, ghost: true, orientation: true, catalogs: catalogs.size, pngs, mapWidth: team.map, callouts: team.labels, projected: team.projected,
+  return { name, lang, cold, economy, interaction, agentProfiles: profiles.length, ghost: true, orientation: true, catalogs: catalogs.size, pngs, mapWidth: team.map, callouts: team.labels, projected: team.projected,
     portraitsOnBoard: team.canvas.portrait, roster: team.roster, feedWeapons: highlight.feed.weapon,
     distinctCardArt: seen, effects: drawn, checkedImages: checked, broken: 0, errors: 0, checks: 'ok' }
 }
 
 const work = mkdtempSync(join(tmpdir(), 'vrfview-live-'))
-const { base, server } = await viewerServer(packed)
+const { base, server } = await viewerServer(packed, sparseBundle)
 try {
   for (const scenario of scenarios) for (const lang of ['ko', 'en']) {
     const client = await chromium(join(work, scenario.name + '-' + lang))

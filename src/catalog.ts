@@ -4,13 +4,17 @@ import type { Bundle } from './model.js'
 import { labelFor, normalize, slots } from './names.js'
 import type { AbilitySlot, Group } from './names.js'
 
-type NamedIcon = { displayName: string, displayIcon?: string }
+type NamedIcon = { displayName: string, displayIcon?: string, description?: string }
 export type Callout = { regionName: string, superRegionName?: string, location: { x: number, y: number } }
-export type Ability = NamedIcon & { slot: AbilitySlot, description?: string }
+export type Ability = NamedIcon & { slot: AbilitySlot, instructions?: string }
+export type DamageRange = {
+  rangeStartMeters: number, rangeEndMeters: number, headDamage: number, bodyDamage: number, legDamage: number
+}
 export type ShopItem = {
   category?: string
   shopData?: { cost: number, categoryText?: string }
-  weaponStats?: { fireRate?: number, magazineSize?: number }
+  weaponStats?: { fireRate?: number, magazineSize?: number, reloadTimeSeconds?: number,
+    wallPenetration?: 'Low' | 'Medium' | 'High', damageRanges?: DamageRange[], shotgunPelletCount?: number }
 }
 export type AssetRecord = NamedIcon & ShopItem & {
   listViewIcon?: string
@@ -21,6 +25,7 @@ export type AssetRecord = NamedIcon & ShopItem & {
   killStreamIcon?: string
   role?: NamedIcon
   abilities?: Ability[]
+  passive?: NamedIcon
   assetPath?: string
   callouts?: Callout[]
   xMultiplier?: number
@@ -28,7 +33,7 @@ export type AssetRecord = NamedIcon & ShopItem & {
   xScalarToAdd?: number
   yScalarToAdd?: number
 }
-const mediaPath = /^\/(?:(?:agents|gear|gamemodes|currencies|agents\/roles)\/[a-z0-9-]+\/displayicon|maps\/[a-z0-9-]+\/(?:displayicon|listviewicon)|(?:weapons|gamemodeequippables)\/[a-z0-9-]+\/(?:displayicon|killstreamicon)|agents\/[a-z0-9-]+\/minimapportrait|agents\/[a-z0-9-]+\/abilities\/(?:ability1|ability2|grenade|ultimate)\/displayicon)\.png$/i
+const mediaPath = /^\/(?:(?:agents|gear|gamemodes|currencies|agents\/roles)\/[a-z0-9-]+\/displayicon|maps\/[a-z0-9-]+\/(?:displayicon|listviewicon)|(?:weapons|gamemodeequippables)\/[a-z0-9-]+\/(?:displayicon|killstreamicon)|agents\/[a-z0-9-]+\/minimapportrait|agents\/[a-z0-9-]+\/abilities\/(?:ability1|ability2|grenade|ultimate|passive)\/displayicon)\.png$/i
 
 export function mediaURL(url?: string) {
   if (!url) return
@@ -46,6 +51,7 @@ function matches(group: Group, name: string, ...alternates: (string | undefined)
 }
 
 export function findMap(catalog: AssetRecord[], map: Bundle['map']) {
+  if (map.name === 'Unknown map' && !map.url) return
   const unique = (rows: AssetRecord[]) => rows.length === 1 ? rows[0] : undefined
   const path = (m: AssetRecord) => m.mapUrl?.split('/').at(-1)
   return unique(catalog.filter(m => !!m.mapUrl && m.mapUrl.toLowerCase() === map.url?.toLowerCase())) ??
@@ -78,11 +84,32 @@ export function findCreds(items: AssetRecord[]) {
   return items.find(item => ['creds', '크레드'].includes(normalize(item.displayName)))
 }
 
-function brief(value: unknown) {
+function brief(value: unknown, limit = 148) {
   if (typeof value !== 'string') return
-  const text = value.trim().replace(/\s+/g, ' ')
-  const meaning = text.match(/^.{1,145}?[.!?](?=\s|$)/u)?.[0] ?? text
-  return meaning.length > 148 ? meaning.slice(0, 147).trimEnd() + '…' : meaning || undefined
+  const text = value.replace(/<[^<>]{1,64}>/g, '').replace(/\s+/g, ' ').trim()
+  if (text.length <= limit) return text || undefined
+  const clip = text.slice(0, limit - 1)
+  const sentence = clip.match(/^.*[.!?](?=\s)/u)?.[0]
+  return sentence ?? clip.replace(/\s+\S*$/, '').trimEnd() + '…'
+}
+
+function penetration(value: unknown): 'Low' | 'Medium' | 'High' | undefined {
+  const grade = typeof value === 'string' && value.replace(/^EWallPenetrationDisplayType::/, '')
+  return grade === 'Low' || grade === 'Medium' || grade === 'High' ? grade : undefined
+}
+
+function damageRanges(value: unknown): DamageRange[] | undefined {
+  if (!Array.isArray(value)) return
+  const ranges: DamageRange[] = []
+  for (const row of value) {
+    if (!record(row)) continue
+    const { rangeStartMeters, rangeEndMeters, headDamage, bodyDamage, legDamage } = row
+    if (finite(rangeStartMeters) && rangeStartMeters >= 0 && finite(rangeEndMeters) && rangeEndMeters > rangeStartMeters &&
+        finite(headDamage) && headDamage >= 0 && finite(bodyDamage) && bodyDamage >= 0 && finite(legDamage) && legDamage >= 0) {
+      ranges.push({ rangeStartMeters, rangeEndMeters, headDamage, bodyDamage, legDamage })
+    }
+  }
+  return ranges.length ? ranges.sort((a, b) => a.rangeStartMeters - b.rangeStartMeters) : undefined
 }
 
 function accent(row: Record<string, unknown>) {
@@ -96,7 +123,6 @@ export const isSite = (c: Callout) => /^[ABC]$/.test(c.superRegionName ?? '') &&
   ['Site', '지점', '스파이크 지점'].includes(c.regionName)
 export const calloutName = (c: Callout) => [c.superRegionName, c.regionName].filter(Boolean).join(' ')
 
-/** Retain only used fields, including after reading an existing cache entry. */
 export function trimCatalog(result: unknown): AssetRecord[] {
   if (!record(result) || !Array.isArray(result.data)) throw new Error('Imagery catalog unavailable')
   const string = (s: unknown) => typeof s === 'string' && s.length <= 512 ? s : undefined
@@ -104,15 +130,21 @@ export function trimCatalog(result: unknown): AssetRecord[] {
   const named = (r: unknown): NamedIcon | undefined => {
     if (!record(r)) return
     const displayName = string(r.displayName)
-    return displayName ? { displayName, displayIcon: mediaURL(string(r.displayIcon)) } : undefined
+    if (!displayName) return
+    const icon: NamedIcon = { displayName, displayIcon: mediaURL(string(r.displayIcon)) }
+    const description = brief(r.description)
+    if (description) icon.description = description
+    return icon
   }
   const records = result.data.flatMap((r: unknown) => {
     const icon = named(r)
     if (!record(r) || !icon) return []
+    const extra = named(r.passive ?? (Array.isArray(r.abilities) && r.abilities.find(v => record(v) && v.slot === 'Passive')))
+    const passive = extra?.description || extra?.displayIcon ? extra : undefined
     const abilities = Array.isArray(r.abilities) ? r.abilities.flatMap((v: unknown) => {
       const skill = named(v)
       const slot = slots.find(k => record(v) && k === v.slot)
-      return slot && skill && record(v) ? [{ ...skill, slot, description: brief(v.description) }] : []
+      return slot && skill && record(v) ? [{ ...skill, slot, instructions: brief(v.instructions ?? v.description, 340) }] : []
     }) : undefined
     const callouts = Array.isArray(r.callouts) ? r.callouts.flatMap((c: unknown) => {
       if (!record(c) || !record(c.location)) return []
@@ -125,6 +157,11 @@ export function trimCatalog(result: unknown): AssetRecord[] {
       ? { cost: shop.cost, categoryText: string(shop.categoryText) } : undefined
     const weaponStats = record(stats) ? {
       fireRate: finite(stats.fireRate) && stats.fireRate > 0 ? stats.fireRate : undefined,
+      reloadTimeSeconds: finite(stats.reloadTimeSeconds) && stats.reloadTimeSeconds > 0 ? stats.reloadTimeSeconds : undefined,
+      wallPenetration: penetration(stats.wallPenetration),
+      damageRanges: damageRanges(stats.damageRanges),
+      shotgunPelletCount: finite(stats.shotgunPelletCount) && Number.isSafeInteger(stats.shotgunPelletCount) &&
+        stats.shotgunPelletCount > 1 ? stats.shotgunPelletCount : undefined,
       magazineSize: finite(stats.magazineSize) && Number.isSafeInteger(stats.magazineSize) && stats.magazineSize > 0
         ? stats.magazineSize : undefined,
     } : undefined
@@ -134,7 +171,7 @@ export function trimCatalog(result: unknown): AssetRecord[] {
       developerName: string(r.developerName), mapUrl: string(r.mapUrl),
       killStreamIcon: mediaURL(string(r.killStreamIcon)), role: named(r.role), assetPath: string(r.assetPath),
       xMultiplier: number(r.xMultiplier), yMultiplier: number(r.yMultiplier),
-      xScalarToAdd: number(r.xScalarToAdd), yScalarToAdd: number(r.yScalarToAdd), abilities, callouts,
+      xScalarToAdd: number(r.xScalarToAdd), yScalarToAdd: number(r.yScalarToAdd), abilities, passive, callouts,
     }]
   })
   if (result.data.length && !records.length) throw new Error('No valid catalogue entries')

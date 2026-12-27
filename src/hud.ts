@@ -1,10 +1,10 @@
-/** Coordinate the independent views of one frame. */
 import type { Board } from './board.js'
-import { join } from './descriptions.js'
+import { hitDetails, join } from './descriptions.js'
 import { details } from './details.js'
 import { EventLog } from './event-log.js'
 import { clamp } from './geometry.js'
 import { language, number, phaseName, t } from './i18n.js'
+import type { ReplayEvent } from './model.js'
 import { labelFor } from './names.js'
 import { preciseTime } from './playback.js'
 import type { Frame } from './playback.js'
@@ -21,7 +21,7 @@ export class Hud {
   private lastRound = -1
   private lastPost = false
   private objectiveKey = ''
-  private spotlightKey = ''
+  private spotlightEvent?: ReplayEvent
   private preview = ''
   private scale = 0
 
@@ -44,12 +44,13 @@ export class Hud {
     select('heat-who').replaceChildren(new Option(t('both'), 'all'), new Option(t('attack'), 'attack'),
       new Option(t('defend'), 'defend'), ...data.players.map(p => new Option(this.board.info.name(p.id), String(p.id))))
     select('heat-who').value = String(this.board.heat.who)
-    el('provenance').innerHTML = details(p)
+    el('provenance').innerHTML = details(p, this.board.replay.lives.simultaneous)
     this.invalidate()
   }
 
   invalidate() {
-    this.objectiveKey = this.spotlightKey = ''
+    this.objectiveKey = ''
+    this.spotlightEvent = undefined
     this.roster.invalidate()
     this.log.invalidate()
     this.strip.invalidate()
@@ -60,23 +61,27 @@ export class Hud {
     const { layers } = this.board.replay.data.provenance
     const unknown = layers.plant === 'unavailable' && layers.carry === 'unavailable'
     const heading = s ? t(s.status) : t(unknown ? 'spikeUnknown' : 'noSpike')
-    const detail = s?.carrier ? this.board.info.name(s.carrier) : s?.site ? t('site', s.site) : ''
+    const detail = s?.status === 'carried' && (s.carrier || s.carrierProxy) ? this.board.info.operator(s.carrier, s.carrierProxy) : s?.site ? t('site', s.site) : ''
     const counting = !!remaining && (s?.status === 'planted' || s?.status === 'defusing')
     const note = counting ? join(detail, t(s?.status === 'defusing' ? 'untilExplosion' : 'remaining', remaining)) : detail
-    const attempt = s?.attemptStart !== undefined && s.status === 'defusing' ? t('attemptTime', ((frame.t - s.attemptStart) / 1000).toFixed(1)) : ''
-    const actor = s?.defuser ? t(s.status === 'defusing' ? 'defuserActive' : 'defuser', this.board.info.name(s.defuser)) :
-      s?.planter ? t('planter', this.board.info.name(s.planter)) : ''
+    const attempt = s?.attemptStart === undefined ? '' : s.attemptEnd === undefined ? t('unknownDuration') :
+      t('attemptTime', ((frame.t - s.attemptStart) / 1000).toFixed(1))
+    const actor = s?.defuser || s?.defuserProxy ? t(s.status === 'defusing' ? 'defuserActive' : 'defuser',
+      this.board.info.operator(s.defuser, s.defuserProxy)) :
+      s?.planter || s?.planterProxy ? t(s.status === 'planting' ? 'planterActive' : 'planter', this.board.info.operator(s.planter, s.planterProxy)) : ''
     const duration = counting ? s?.duration : undefined
-    const key = [heading, Boolean(note), actor, !!attempt, duration].join()
+    const checkpoint = s?.section === 1 && frame.phase === 'POST-PLANT' ? t('halfDefused') : ''
+    const key = [heading, Boolean(note), actor, !!attempt, duration, checkpoint].join()
     if (key !== this.objectiveKey) {
       this.objectiveKey = key
-      el('objective').innerHTML = `<strong>${this.board.info.spike()}${esc(heading)}</strong>${note ? '<span id="objective-note"></span>' : ''}
+      el('objective').innerHTML = `<strong>${this.board.info.spike()}${esc(heading)}${checkpoint ? '<small>' + esc(checkpoint) + '</small>' : ''}</strong>${note ? '<span id="objective-note"></span>' : ''}
         ${duration ? '<div class="fuse"><i id="fuse-meter"></i></div>' : ''}${actor || attempt ? '<span class="operator" id="operator"></span>' : ''}`
     }
     if (actor || attempt) setText('operator', join(actor, attempt))
     if (note) setText('objective-note', note)
     if (duration) el('fuse-meter').style.width = clamp(frame.clock / (duration * 10), 0, 100) + '%'
-    setText('compact-spike', join(heading, s?.site))
+    setText('compact-spike', join(heading, s?.site, checkpoint && '½'))
+    el('compact-spike').title = join(heading, note, actor, checkpoint, attempt)
   }
 
   private scoreboard(frame: Frame) {
@@ -129,16 +134,15 @@ export class Hud {
     const { selectedEvent: e, replay, info, art } = this.board, node = el('spotlight')
     if (!e || e.t !== frame.t) {
       if (!node.hidden) { node.hidden = true; node.replaceChildren() }
-      this.spotlightKey = ''
+      this.spotlightEvent = undefined
       return
     }
-    const key = [e.kind, e.t, e.p, e.target, replay.killIndex.get(e)].join()
-    if (this.spotlightKey === key) return
-    this.spotlightKey = key
+    if (this.spotlightEvent === e) return
+    this.spotlightEvent = e
     const kill = e.kind === 'kill' ? replay.engagement(e) : undefined
     const title = join(preciseTime(e.t - frame.round.start), kill ? info.name(e.p) + ' → ' + info.name(e.target) : info.describe(e))
-    const facts = kill && join(e.weapon ? art.weapon(e.weapon) : info.skill(e)?.name, e.head && t('headshot'),
-      e.wallbang && t('wallbang'), kill.meters !== undefined && kill.meters.toFixed(1) + ' m',
+    const facts = kill && join(e.weapon ? art.weapon(e.weapon) : info.skill(e)?.name, hitDetails(e),
+      kill.meters !== undefined && kill.meters.toFixed(1) + ' m',
       kill.damage !== undefined && t('damageAmount', Math.round(kill.damage)))
     node.innerHTML = `${info.icon(e)}<span><strong>${esc(title)}</strong>
       ${facts ? '<span>' + esc(facts) + '</span>' : ''}</span>${info.badges(e)}`
@@ -146,7 +150,7 @@ export class Hud {
     node.hidden = false
   }
 
-  update(frame: Frame) {
+  update(frame: Frame, timeline: DOMRect) {
     const changed = frame.index !== this.lastRound
     if (changed) {
       this.lastRound = frame.index
@@ -160,7 +164,7 @@ export class Hud {
     this.strip.update(frame)
     this.roster.update(frame)
     this.log.update(frame, changed)
-    this.timeline.update(frame)
+    this.timeline.update(frame, timeline)
     this.spotlight(frame)
     button('next-kill').classList.toggle('active', this.board.selectedEvent?.kind === 'kill')
   }

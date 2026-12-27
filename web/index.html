@@ -36,7 +36,7 @@
     <div id="strip"></div>
     <button id="next" data-title="next"><i data-icon="right"></i></button>
   </nav>
-  <main id="workspace">
+  <main id="workspace" aria-busy="false">
     <div id="compact">
       <div class="compact-score"><button class="attack" id="compact-attack" data-title="viewRoster"></button><span id="compact-spike"></span><button class="defend" id="compact-defend" data-title="viewRoster"></button></div>
       <div id="compact-feed"></div>
@@ -220,6 +220,10 @@
       <h3 data-i18n="about"></h3>
       <p data-i18n="license"></p>
       <p data-i18n="notice"></p>
+      <p>
+        <a href="./LICENSE" target="_blank" rel="noreferrer" data-i18n="codeLicense"></a> ·
+        <a href="./NOTICE.md" target="_blank" rel="noreferrer" data-i18n="projectNotice"></a>
+      </p>
       <a href="https://www.riotgames.com/en/legal" target="_blank" rel="noreferrer" data-i18n="legal"></a>
     </section>
   </aside>
@@ -234,6 +238,22 @@
     <div class="panel-head"><h2 id="guide-title" data-i18n="guide"></h2><button id="dismiss" data-title="close"><i data-icon="close"></i></button></div>
     <p class="intro" data-i18n="gettingStarted"></p>
     <p class="intro touch-help" data-i18n="touchHelp"></p>
+    <details id="agent-guide" class="reference" hidden>
+      <summary data-i18n="agentGuide"></summary>
+      <div class="guide-picker">
+        <select id="guide-agent" data-label="agentGuide"></select>
+        <p data-i18n="guideVersion"></p>
+      </div>
+      <section id="agent-profile"></section>
+    </details>
+    <details id="equipment-guide" class="reference" hidden>
+      <summary data-i18n="equipmentGuide"></summary>
+      <div class="guide-picker">
+        <select id="guide-equipment" data-label="equipmentGuide"></select>
+        <p data-i18n="guideVersion"></p>
+      </div>
+      <section id="equipment-profile"></section>
+    </details>
     <div class="guide-content">
       <section id="legend"></section>
       <section><h3 data-i18n="shortcuts"></h3><dl id="keys"></dl></section>

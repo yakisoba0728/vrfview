@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { demo, DEMO_ROUND } from '../dist/demo.js'
 import { Replay, preciseTime } from '../dist/playback.js'
-import { timelineTarget, markerX, frameClock } from '../dist/timeline.js'
+import { Timeline, timelineTarget, markerX, frameClock } from '../dist/timeline.js'
+import { advanceTime, roundEntry } from '../dist/time.js'
 
 test('preview resolves an exact key event in CSS pixels and ordinary scrubbing stays continuous', () => {
   const round = { start: 21000, end: 131432 }
@@ -22,6 +23,44 @@ test('preview resolves an exact key event in CSS pixels and ordinary scrubbing s
     assert.equal(timelineTarget(width, width, round, marks).time, round.end)
   }
   assert.equal(preciseTime(61230.99), '1:01.230')
+})
+
+test('a narrow track previews a late plant and the last seekable millisecond of each round', () => {
+  const rounds = [{ start: 0, end: 100000 }, { start: 100000, end: 150000 }]
+  const plant = { kind: 'plant', t: 99100 }
+  const timeline = Object.create(Timeline.prototype)
+  timeline.board = { replay: { data: { rounds } } }
+  timeline.timeline = { getBoundingClientRect: () => ({ left: 40, width: 180 }) }
+  timeline.markers = [[plant], []]
+  assert.equal(timeline.target(219, 0).event, plant)
+  assert.equal(timeline.target(230, 0, false).time, 99999)
+  timeline.markers[0] = []
+  assert.equal(timeline.target(220, 0).time, 99999)
+  assert.equal(timeline.target(220, 1).time, 150000)
+})
+
+test('zero-duration live phases cannot advance an initial, skipped or looped round', () => {
+  for (const start of [500, 700]) {
+    const a = { start: 100, live: 500, end: 500 }, b = { start, live: 1000, end: 1000 }
+    assert.equal(roundEntry(a), 100)
+    assert.equal(roundEntry({ ...a, live: 499 }), 499)
+    assert.equal(advanceTime([a, b], 499, 1, false, true), start)
+    assert.equal(advanceTime([a, b], 499, 1, true, true), 100)
+  }
+})
+
+test('input uses the requested round before paint and strictly preceding integer timestamps', () => {
+  const rounds = [{ start: 0, end: 100 }, { start: 100, end: 300 }]
+  const earlier = { t: 99, kind: 'kill' }, now = { t: 100, kind: 'plant' }, next = { t: 260, kind: 'kill' }
+  const timeline = Object.create(Timeline.prototype)
+  timeline.board = { replay: { data: { rounds } } }
+  timeline.index = 0
+  timeline.markers = [[earlier], [now, next]]
+  assert.equal(timeline.adjacent(100, -1), undefined)
+  assert.equal(timeline.adjacent(100.25, -1), now)
+  assert.equal(timeline.adjacent(100, 1), next)
+  assert.equal(timelineTarget(5, 202, rounds[1], [earlier, next]).event, undefined)
+  assert.equal(timelineTarget(197, 202, rounds[0], [now], true, 99).event, undefined)
 })
 
 test('overlapping markers are deterministic and the first known opposing hit is a navigation target', () => {

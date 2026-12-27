@@ -19,6 +19,64 @@ test('the documented minimal match plays from the documented wire format', async
   assert.equal(f.players[0].credits, 1200)
 })
 
+test('v1 still reads omitted values and distinguishes explicit Spike clears from measured zero', async () => {
+  const initial = [{ kind: 'plant', t: 800, seconds: 45 }, { kind: 'progress', t: 810, section: 1, seconds: 4 }]
+  for (const [change, expected] of [
+    [{ kind: 'fuse' }, [45, 1, 4]], [{ kind: 'fuse', seconds: 0 }, [0, 1, 4]],
+    [{ kind: 'fuse', seconds: null }, [undefined, 1, 4]],
+    [{ kind: 'progress', seconds: null }, [45, 1, undefined]],
+    [{ kind: 'progress', section: 0 }, [45, undefined, undefined]],
+    [{ kind: 'progress', section: null }, [45, undefined, 4]],
+  ]) {
+    const data = JSON.parse(example)
+    data.events = [...initial, { t: 900, ...change }]
+    const replay = new Replay(await parseBundle(new Blob([JSON.stringify(data)])))
+    assert.deepEqual(replay.data.events, data.events)
+    for (const t of [900, 899, 900]) {
+      const { seconds, section, progress } = replay.frame(t).spike
+      assert.deepEqual([seconds, section, progress], t === 899 ? [45, 1, 4] : expected)
+    }
+  }
+})
+
+test('empty patches cannot also have a measured, estimated or polygonal area', async () => {
+  const data = JSON.parse(example)
+  const read = () => parseBundle(new Blob([JSON.stringify(data)]))
+  const empty = { kind: 'ground', t: 100, end: 150, emptyPatch: true }
+  data.events = [empty]
+  assert.deepEqual((await read()).events, [empty])
+  for (const change of [{ kind: 'trap' }, { radius: 7 }, { referenceRadius: 7 }, { points: [[0, 1]] }]) {
+    data.events = [{ ...empty, ...change }]
+    await assert.rejects(read, /Invalid vrfview/)
+  }
+})
+
+test('contact metadata stays on hits and must agree with legacy flags', async () => {
+  const data = JSON.parse(example)
+  const read = () => parseBundle(new Blob([JSON.stringify(data)]))
+  const hit = { kind: 'damage', t: 10, hitRegion: 'head', zoomed: true, head: true }
+  data.events = [hit]
+  assert.deepEqual((await read()).events, [hit])
+  for (const change of [{ kind: 'shot' }, { hitRegion: 'neck' }, { head: false }, { zoomed: 1 }]) {
+    data.events = [{ ...hit, ...change }]
+    await assert.rejects(read, /Invalid vrfview/)
+  }
+})
+
+test('shot directions are bounded and require a primary direction', async () => {
+  const data = JSON.parse(example)
+  const read = () => parseBundle(new Blob([JSON.stringify(data)]))
+  const shot = { kind: 'shot', t: 50, projectileCount: 15, vector: [1, 0, 0], extraVectors: Array(14).fill([0, 1, 0]) }
+  data.events = [shot]
+  assert.deepEqual((await read()).events, [shot])
+  for (const change of [{ kind: 'damage' }, { vector: undefined }, { extraVectors: [[1]] },
+    { projectileCount: -1 }, { projectileCount: 1.5 }, { extraVectors: Array(15).fill([0, 0, 1]) }]) {
+    data.events = [{ ...shot, ...change }]
+    const error = change.kind || change.projectileCount != null ? /projectile count/ : /additional shot directions/
+    await assert.rejects(read, error)
+  }
+})
+
 test('all three documented calibrations yield equivalent normalized UVs', () => {
   assert.equal(calibrations.length, 3)
   for (const input of calibrations) {

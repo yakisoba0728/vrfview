@@ -1,5 +1,5 @@
-/** Cross-language lookup keys for bundle labels. The live catalogue always wins.
- * No media paths or IDs are derived from these strings. */
+/** Local labels for offline use and catalog misses. */
+import classes from './classes.js'
 import type { ReplayEvent } from './model.js'
 
 export const normalize = (name?: string) => name?.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') ?? ''
@@ -25,18 +25,7 @@ const labels = {
     ['Skirmish D', '난투 D'], ['Skirmish E', '난투 E'],
     ['The Range', '사격장', 'Range', 'RangeV2'], ['Foundry', '파운드리'], ['Unknown map', '맵 정보 없음'],
   ]),
-  agents: index([
-    ['Gekko', '게코', 'AggroBot'], ['Fade', '페이드', 'BountyHunter'], ['Breach', '브리치'],
-    ['Deadlock', '데드록', 'Cable'], ['Tejo', '테호', 'Cashew'], ['Raze', '레이즈', 'Clay'],
-    ['Chamber', '체임버', 'Deadeye'], ['KAY/O', '케이/오', 'Grenadier'], ['Skye', '스카이', 'Guide'],
-    ['Cypher', '사이퍼', 'Gumshoe'], ['Sova', '소바', 'Hunter'], ['Miks', '믹스', 'Iris'],
-    ['Killjoy', '킬조이'], ['Harbor', '하버', 'Mage'], ['Vyse', '바이스', 'Nox'],
-    ['Viper', '바이퍼', 'Pandemic'], ['Hush', '허시', 'Paprika'], ['Phoenix', '피닉스'],
-    ['Veto', '비토', 'Pine'], ['Astra', '아스트라', 'Rift'], ['Brimstone', '브림스톤', 'Sarge'],
-    ['Iso', '아이소', 'Sequoia'], ['Clove', '클로브', 'Smonk'], ['Neon', '네온', 'Sprinter'],
-    ['Yoru', '요루', 'Stealth'], ['Waylay', '웨이레이', 'Terra'], ['Sage', '세이지', 'Thorne'],
-    ['Reyna', '레이나', 'Vampire'], ['Omen', '오멘', 'Wraith'], ['Jett', '제트', 'Wushu'],
-  ]),
+  agents: index(classes.agentNames),
   roles: index([
     ['Duelist', '타격대'], ['Sentinel', '감시자'], ['Initiator', '척후대'], ['Controller', '전략가'],
   ]),
@@ -49,6 +38,7 @@ const labels = {
     ['Ghost', '고스트', 'Luger'], ['Shorty', '쇼티', 'Slim'], ['Frenzy', '프렌지', 'AutoPistol'],
     ['Bandit', '밴딧', 'Compact', 'Compact Pistol'], ['Classic', '클래식', 'BasePistol'],
     ['Melee', '근접 무기', 'Knife'], ['Spike', '스파이크', 'Bomb'],
+    ['Unarmed', '비무장'], ['Defuser', '해체 도구'], ['Fall damage', '낙하 피해'],
   ]),
   gear: index([
     ['Heavy Armor', '중형 방어구', 'Heavy', 'Heavy Shields'], ['Light Armor', '경형 방어구', 'Light', 'Light Shields'],
@@ -62,44 +52,31 @@ export function labelFor(group: Group, name: string, lang: 'ko' | 'en' = 'en') {
   return labels[group].get(normalize(name))?.[lang === 'ko' ? 1 : 0] ?? name
 }
 
-export const slots = ['Grenade', 'Ability1', 'Ability2', 'Ultimate'] as const
+export const slots = classes.abilitySlots.map(([, , slot]) => slot)
 export type AbilitySlot = typeof slots[number]
-export const slotKeys: Record<AbilitySlot, string> = { Grenade: 'C', Ability1: 'Q', Ability2: 'E', Ultimate: 'X' }
-const byInventory: Record<number, AbilitySlot> = { 3: 'Grenade', 4: 'Ability1', 5: 'Ability2', 9: 'Ultimate' }
+export const slotKeys = Object.fromEntries(classes.abilitySlots.map(([, key, slot]) => [slot, key]))
+export const byInventory: Record<number, AbilitySlot> = Object.fromEntries(classes.abilitySlots.map(([id, , slot]) => [id, slot]))
 
-// Only assign a placed effect to a skill when its kind and agent are sufficient.
-// In particular, Chamber's slow can come from two different abilities.
-const effects: Record<string, Partial<Record<ReplayEvent['kind'], AbilitySlot>>> = {
-  Jett: { smoke: 'Grenade' },
-  Hush: { blind: 'Ability1' },
-  Miks: { smoke: 'Ability2' },
-  Clove: { smoke: 'Ability2', ground: 'Ability1' },
-  Omen: { smoke: 'Ability2', blind: 'Ability1' },
-  Brimstone: { smoke: 'Ability2', ground: 'Ability1' },
-  Astra: { smoke: 'Ability2', wall: 'Ultimate' },
-  Viper: { smoke: 'Ability1', wall: 'Ability2', ground: 'Grenade' },
-  Harbor: { smoke: 'Ability2', wall: 'Ability1' },
-  Cypher: { smoke: 'Ability1', trap: 'Grenade' },
-  Sage: { wall: 'Grenade', ground: 'Ability1' },
-  Neon: { wall: 'Grenade' },
-  Chamber: { trap: 'Grenade' },
-  Killjoy: { ground: 'Grenade', trap: 'Ability1' },
-  Phoenix: { ground: 'Ability1', wall: 'Grenade', blind: 'Ability2' },
-  Skye: { blind: 'Ability2' },
-  Reyna: { blind: 'Grenade' },
-  Vyse: { ground: 'Grenade', wall: 'Ability1', blind: 'Ability2' },
-  Deadlock: { wall: 'Grenade', trap: 'Ability1' },
-  'KAY/O': { ground: 'Grenade', blind: 'Ability1' },
-  Breach: { blind: 'Ability1' },
-  Gekko: { ground: 'Grenade', blind: 'Ability2' },
-  Iso: { wall: 'Grenade' },
+const effects = new Map<string, AbilitySlot | undefined>([
+  ['Hush/blind', 'Ability1'], ['Omen/blind', 'Ability1'], ['Phoenix/blind', 'Ability2'],
+  ['Skye/blind', 'Ability2'], ['Reyna/blind', 'Grenade'], ['Vyse/blind', 'Ability2'],
+  ['KAY/O/blind', 'Ability1'], ['Breach/blind', 'Ability1'], ['Gekko/blind', 'Ability2'],
+  ['Clove/ground', 'Ability1'], ['KAY/O/ground', 'Grenade'], ['Viper/wall', 'Ability2'],
+])
+// A family alone can identify a skill only when every placement agrees.
+for (const [code, kind, slot] of Object.values(classes.placements)) {
+  if (kind === 'ability') continue
+  const key = labelFor('agents', code) + '/' + kind
+  const value = slot == null ? undefined : byInventory[slot]
+  effects.set(key, effects.has(key) && effects.get(key) !== value ? undefined : value)
 }
 
 export function eventSlot(event: ReplayEvent, agent: string): AbilitySlot | undefined {
   if (event.kind === 'ultimate') return 'Ultimate'
+  if (event.kind === 'revive' && event.caster && ['Sage', 'Clove'].includes(labelFor('agents', agent))) return 'Ultimate'
   if (event.slot !== undefined) return byInventory[event.slot]
   const kind = event.kind === 'patch' || event.kind === 'cells' ? 'ground' : event.kind
-  return effects[labelFor('agents', agent)]?.[kind]
+  return effects.get(labelFor('agents', agent) + '/' + kind)
 }
 
 // Damage reports can use an ability name in the weapon field.
@@ -117,6 +94,9 @@ export const skillWeapons: [string, AbilitySlot, string, string][] = [
   ['Breach', 'Grenade', 'Aftershock', '여진'], ['Deadlock', 'Ultimate', 'Annihilation', '소멸'],
   ['Cypher', 'Grenade', 'Trapwire', '함정'], ['Vyse', 'Grenade', 'Razorvine', '면도날 덩굴'],
   ['Skye', 'Ability1', 'Trailblazer', '정찰자'],
+  ['Clove', 'Ultimate', 'Not Dead Yet', '아직 안 죽었어'], ['Clove', 'Ability1', 'Meddle', '간섭'],
+  ['Viper', 'Ability1', 'Poison Cloud', '독성 연기'], ['Viper', 'Ultimate', "Viper's Pit", '독사의 구덩이'],
+  ['Fade', 'Ability1', 'Seize', '포박'], ['Fade', 'Ultimate', 'Nightfall', '황혼'],
   ['Raze', 'Ability2', 'Paint Shells', '페인트탄'], ['Raze', 'Ultimate', 'Showstopper', '대미 장식'],
 ]
 

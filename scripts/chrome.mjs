@@ -1,4 +1,3 @@
-/** Minimal CDP client using the WebSocket and fetch built into Node 22+. */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
@@ -7,8 +6,8 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 
 export async function until(predicate, label, timeout = 15000) {
-  const deadline = Date.now() + timeout
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeout
+  while (performance.now() < deadline) {
     if (await predicate()) return
     await wait(60)
   }
@@ -17,9 +16,7 @@ export async function until(predicate, label, timeout = 15000) {
 
 export async function chromium(profile) {
   const portFile = join(profile, 'DevToolsActivePort')
-  // Keep Chromium's other caches and temporary files inside the disposable profile.
-  // Linux limits Unix socket names to 108 bytes. A directory handle gives the
-  // same directory a short path when a caller has supplied a long scratch path.
+  // A directory handle keeps long scratch paths below the Linux socket name limit.
   const temp = join(profile, 'temp')
   await mkdir(temp, { recursive: true })
   const handle = process.platform === 'linux' && existsSync('/proc/self/fd') && Buffer.byteLength(temp) > 48

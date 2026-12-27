@@ -1,216 +1,47 @@
-"""Tiny invented vrfkit-shaped Parquet tables. No replay or network fixture."""
-
 import gzip
 import io
 import json
 import math
-import subprocess
 import sys
-import tempfile
 import unittest
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
-import pyarrow as pa
-import pyarrow.parquet as pq
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fixtures import ExportCase
 from vrfview_bridge import pack
-from vrfview_bridge.cli import main, write_bundle
+from vrfview_bridge.cli import _run, main, write_bundle
 from vrfview_bridge.effects import Effects
-from vrfview_bridge.observations import armor_changes
-from vrfview_bridge.rounds import observed_site
 from vrfview_bridge.source import Export
+from vrfview_bridge.spike import observed_site
 from vrfview_bridge.views import _project
+from vrfview_bridge.vitals import armor_changes
 
 
-def fixture(folder):
-    folder.mkdir(exist_ok=True)
-    manifest = {
-        "source_file": "secret-directory/private-input.vrf",
-        "friendly_name": "private-account",
-        "guid": "private-match",
-        "vrfkit_version": "0.9.0",
-        "replay_version": "5.3.2",
-        "replay_build": "++Ares-Core+release-13.11",
-        "duration_ms": 4000,
-        "level_names_and_times": [{"name": "/Game/Maps/Terrace/Terrace"}],
-        "quality": {
-            "content_blocks_lost": 2,
-            "net": {"partial_errors": 0},
-            "checkpoints": {"fields": 17},
-            "message": "private-note",
-        },
-        "players": [
-            {"actor_net_guid": 8, "character_net_guid": 12, "subject": "private-guest"},
-            {
-                "actor_net_guid": 2,
-                "character_net_guid": 20,
-                "character_net_guids": [10, 20],
-                "subject": "private-host",
-            },
-        ],
-        "net_field_export_groups": [
-            {
-                "path": "NetworkGameplayTagNodeIndex",
-                "fields": [
-                    {"handle": 13, "name": "FiringState.FiringPlayerState"},
-                    {"handle": 14, "name": "FiringState.AttackVector.1"},
-                ],
-            }
-        ],
-    }
-    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-
-    def table(name, data):
-        pq.write_table(pa.Table.from_pydict(data), folder / (name + ".parquet"), row_group_size=3)
-
-    table(
-        "movement",
-        {
-            "character_net_guid": [10, 12, 10, 20, 20, 12, 12, 12, 77],
-            "time_ms": [12, 10, 21, 1901, 1901, 600, 900, 1100, 800],
-            "pos_x": [50.0, 75, 51, 85, 86, float("nan"), -50000, 7, 4],
-            "pos_y": [18.0, 25, 21, 80, 81, 21, 0, 26, 2],
-            "pos_z": [1.25, 2, 78, 123, 144, 0, -49900, 0, 2],
-            "yaw": [359.0, 90, 1, 45, 85, 51, 52, float("inf"), 1],
-            "pitch": [1.625, 8, 3, 7, 4, 0, 3, 0, 4],
-        },
-    )
-    table(
-        "actors",
-        {
-            "actor_net_guid": [10, 12, 21, 33, 33, 33, 40, 50, 33, 33],
-            "time_ms": [0, 0, 10, 500, 600, 700, 800, 900, 2500, 3100],
-            "class_path": [
-                "/Game/Characters/Hunter/Hunter_PC",
-                "/Game/Characters/Wushu/Wushu_PC",
-                "/Game/Equippables/Guns/Rifles/AK/Test",
-                "/Game/Objects/Zone_Test_Smoke",
-                None,
-                None,
-                "/Game/Bomb/TimedBomb.TimedBomb_C",
-                "/Game/Objects/HeavyArmorItem",
-                "/Game/Objects/Zone_Test_Smoke",
-                None,
-            ],
-            "spawn_x": [2, 3, 4, 5, None, None, 9, 3, 6, None],
-            "spawn_y": [3, 4, 5, 6, None, None, 9, 3, 7, None],
-            "spawn_z": [4, 5, 6, 7, None, None, 9, 3, 8, None],
-            "event": ["open", "open", "open", "open", "dormant", "close", "open", "open", "open", "close"],
-        },
-    )
-    table(
-        "events",
-        {
-            "group": ["roundStarted", "characterDeath", "spikePlanted", "roundStarted", "spikeExploded"],
-            "time1": [10, 600, 800, 2100, 3700],
-            "word0": [0, 10, None, 1, None],
-            "word1": [None, 12, None, None, None],
-            "metadata": ["private-event"] * 5,
-        },
-    )
-    table(
-        "net_guids",
-        {
-            "net_guid": [90, 91],
-            "path": ["HealthDamageSection", "AttachedDamageSection"],
-            "outer_net_guid": [12, 50],
-        },
-    )
-    fields = []
-
-    def field(t, actor, name, v, group=""):
-        row = {
-            "time_ms": t,
-            "packet_id": t,
-            "actor_net_guid": actor,
-            "field_name": name,
-            "group_path": group,
-            "value_i64": None,
-            "value_f64": None,
-            "value_str": None,
-            "value_bool": None,
-            "bit_count": 8,
-            "compatible_checksum": None,
-            "raw_bits": None,
-        }
-        row[
-            {str: "value_str", int: "value_i64", float: "value_f64", bytes: "raw_bits", bool: "value_bool"}[
-                type(v)
-            ]
-        ] = v
-        if name == "241":
-            row["compatible_checksum"] = 965928656
-        fields.append(row)
-
-    field(2, 2, "241", b"\0", "/Script/ShooterGame.BombTeamComponent")
-    field(2, 8, "241", b"\1", "/Script/ShooterGame.BombTeamComponent")
-    field(4, 2, "Money", 850)
-    field(45, 10, "CurrentEquippable", 21)
-    field(150, 88, "MulticastSetPhase.NewPhase", 4)
-    field(160, 2, "bUltimateActive", False)
-    field(170, 2, "bUltimateActive", True)
-    field(180, 2, "bUltimateActive", True)
-    field(200, 2, "bUltimateActive", False)
-    for name, value in (
-        ("248", "(20,40,50)"),
-        ("ObjectValues", '[{"tag":13,"value":2}]'),
-        ("VectorValues", '[{"tag":14,"value":{"x":1,"y":0,"z":0}}]'),
-    ):
-        field(530, 88, "ReplayPlayContinuousEffectAtLocation." + name, value)
-    for name, value in (
-        ("DamagerPlayerState", 2),
-        ("EquippableUsed", 21),
-        ("DamageDealt", 40.5),
-        ("bDamageKilledTarget", True),
-        ("DamagedBone", "Head"),
-        ("LifeChangeEvents[0].ChangedComponent", 90),
-        ("LifeChangeEvents[0].LifeResult", 0.0),
-        ("LifeChangeEvents[1].ChangedComponent", 91),
-        ("LifeChangeEvents[1].LifeResult", 0.0),
-    ):
-        field(591, 12, "MulticastNotifyDamage_Point." + name, value)
-    field(802, 88, "BombPlantedRPC.PlantLocation", "(4.1,2,5)")
-    field(802, 88, "BombPlantedRPC.BombPlanter", 10)
-    field(802, 88, "BombPlantedRPC.PlantSite", 1)
-    field(805, 40, "TimeRemainingToExplode", 45.0)
-    field(1800, 88, "MulticastSetPhase.NewPhase", 5)
-    for leaf, v in (
-        ("RoundNumber", 0),
-        ("RoundResult", "elimination"),
-        ("WinningTeam", "Blue"),
-        ("WinningTeamRole", "defender"),
-    ):
-        field(1801, 88, "RoundResults[0]." + leaf, v)
-    field(2400, 88, "MulticastSetPhase.NewPhase", 4)
-    field(2800, 2, "Money", float("nan"))
-    data = pa.Table.from_pylist(fields)
-    data = data.set_column(
-        data.schema.get_field_index("field_name"), "field_name", data["field_name"].dictionary_encode()
-    )
-    pq.write_table(data, folder / "fields.parquet", row_group_size=4)
-    return manifest
-
-
-class BridgeTests(unittest.TestCase):
-    def setUp(self):
-        self.work = tempfile.TemporaryDirectory()
-        self.addCleanup(self.work.cleanup)
-        self.folder = Path(self.work.name)
-        self.export = self.folder / "export"
-        self.manifest = fixture(self.export)
+class BridgeTests(ExportCase):
+    def test_rejected_round_verification_cannot_fall_back_to_disputed_winners(self):
+        self.assertEqual(pack(self.root, tools=self.folder)["rounds"][0]["winner"], "Blue")
+        (self.folder / "extract_rounds.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+        doc = pack(self.root, tools=self.folder)
+        details = doc["provenance"]
+        self.assertEqual(details["extractors"]["rounds"]["status"], "rejected")
+        self.assertEqual(details["diagnostics"]["rejectedResults"], 1)
+        self.assertEqual(details["layers"]["rounds"], "partial")
+        self.assertEqual([r["start"] for r in doc["rounds"]], [10, 2100])
+        self.assertTrue(all(not {"result", "winner", "attack"}.intersection(r) for r in doc["rounds"]))
+        self.assertEqual(sum(e["kind"] == "plant" for e in doc["events"]), 1)
+        self.assertTrue(doc["tracks"])
 
     def test_redaction_and_typed_evidence(self):
-        doc = pack(self.export)
+        doc = pack(self.root)
         self.assertEqual((doc["format"], doc["version"]), ("vrfview", 1))
         raw = json.dumps(doc, allow_nan=False)
         for private in ["private-", "secret-directory", ".vrf", "subject", "actor_net_guid"]:
             self.assertNotIn(private, raw)
         self.assertEqual(doc["players"][0], {"id": 1, "label": "Player 1", "agent": "Hunter", "team": "Red"})
         self.assertEqual(doc["players"][1]["team"], "Blue")
-        self.assertEqual(doc["map"]["name"], "Terrace")
+        self.assertEqual(doc["map"], {"name": "Unknown map"})
         self.assertEqual(
             doc["rounds"][0],
             {
@@ -230,6 +61,7 @@ class BridgeTests(unittest.TestCase):
             events["kill"], {"t": 600, "kind": "kill", "p": 1, "target": 2, "head": True, "weapon": "Vandal"}
         )
         self.assertEqual(events["shot"]["vector"], [1, 0, 0])
+        self.assertEqual(events["shot"]["extraVectors"], [[0.8, 0.6, 0]])
         self.assertEqual(events["plant"]["site"], "B")
         self.assertEqual(events["plant"]["at"], [4.1, 2, 5])
         self.assertEqual([e["end"] for e in doc["events"] if e["kind"] == "smoke"], [700, 3100])
@@ -240,8 +72,8 @@ class BridgeTests(unittest.TestCase):
         self.assertIn({"t": 591, "p": 2, "hp": 0}, doc["states"])
         self.assertIn({"t": 591, "p": 2, "armor": 0}, doc["states"])
 
-    def test_effect_attribution_respects_lifetimes_and_conflicts(self):
-        source = Export(self.export)
+    def test_effect_attribution_uses_the_binding_when_the_effect_opens(self):
+        source = Export(self.root)
         for row in source.actors:
             if row["actor_net_guid"] == 33 and row["event"] == "open":
                 row["class_path"] = "/Game/Characters/Wushu/Zone_Smoke"
@@ -253,21 +85,27 @@ class BridgeTests(unittest.TestCase):
         effects.attribute({10: 1, 12: 2}, [{"agent": "Hunter"}, {"agent": "Wushu"}])
         self.assertEqual(effects.inherit(33, 500), {"p": 2})
         self.assertEqual(effects.inherit(33, 700), {})
-        self.assertEqual(effects.inherit(33, 2600), {"effectAgent": "Wushu"})
+        self.assertEqual(effects.inherit(33, 2600), {"p": 2})
         self.assertNotIn("class_path", json.dumps(effects.zones))
 
     def test_slow_owner_and_cage_class_can_disambiguate_an_ability(self):
-        effects = Effects(Export(self.export), {})
+        effects = Effects(Export(self.root), {})
         effects.classes.update(
             {
                 70: "/Game/Characters/Deadeye/Gun_Deadeye_X_Giantslayer_C",
                 71: "/Game/Characters/Deadeye/GameObject_Deadeye_E_Trap_C",
             }
         )
-        for guid, owners, expected in ((81, [70], 9), (82, [71], 3), (83, [], None), (84, [70, 71], None)):
+        for guid, owners, expected in (
+            (81, [70], 9),
+            (82, [71], 3),
+            (83, [], None),
+            (84, [70, 71], 3),
+            (85, [70, 0], None),
+        ):
             for owner in owners:
-                effects.observe(guid, 550, "Owner", owner)
-            effects.observe(guid, 750, "Owner", 71)
+                effects.observe(guid, 500, "Owner", owner)
+            effects.observe(guid, 550, "Owner", 71)
             event = {"t": 500, "end": 700, "kind": "ground"}
             effects.hint(guid, event, {}, [{"agent": "Deadeye"}], "/Game/Characters/Deadeye/Zone_Slow")
             self.assertEqual(event.get("slot"), expected)
@@ -287,7 +125,7 @@ class BridgeTests(unittest.TestCase):
         self.assertIsNone(_project("blinds", {"source": {"inventory": {"slot": 6}}})["slot"])
 
     def test_quality_and_nonfinite(self):
-        doc = pack(self.export, hz=0)
+        doc = pack(self.root, hz=0)
         p = doc["provenance"]
         self.assertEqual(p["diagnostics"]["nonFinite"], 3)
         self.assertEqual(p["diagnostics"]["parked"], 1)
@@ -301,12 +139,17 @@ class BridgeTests(unittest.TestCase):
         )
         self.assertEqual(p["vrfkitVersion"], "0.9.0")
         self.assertEqual(p["layers"]["blind"], "unavailable")
+        self.assertEqual(p["projection"], "parquet")
+        self.assertEqual(p["counts"]["ultReady"], 0)
+        self.assertEqual(p["layers"]["ultReady"], "unavailable")
+        self.assertEqual(set(p["counts"]), set(p["layers"]))
+        self.assertEqual(p["counts"]["armor"], sum(s.get("armor") is not None for s in doc["states"]))
         self.assertEqual(p["layers"]["shot"], "present")
         self.assertEqual(doc["tracks"][0]["samples"][:6], [12, 50, 18, 1.25, 359, 1.625])
         self.assertEqual(doc["tracks"][0]["samples"][-6:], [1901, 86, 81, 144, 85, 4])
 
     def test_opt_in_is_explicit_and_narrow(self):
-        doc = pack(self.export, redact=False)
+        doc = pack(self.root, redact=False)
         self.assertFalse(doc["provenance"]["redacted"])
         self.assertEqual(doc["players"][0]["label"], "private-host")
         self.assertNotIn("private-input", json.dumps(doc))
@@ -320,16 +163,35 @@ class BridgeTests(unittest.TestCase):
             "player_count": 2,
             "unknown_account_rows": 0,
         }
-        (self.export / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
-        safe = pack(self.export)["provenance"]["manifest"]["quality"]["details"]
-        self.assertEqual(safe, {"player_count": 2, "unknown_account_rows": 0})
+        self.manifest["quality"]["net"].update(timestamp_ticks=30, packets=False, partial_rows=8)
+        self.manifest.update(timestamp_ticks=800, stats={"packet_count": 0, "timestamp": 130}, flags=True)
+        self.manifest["counts"] = {"fields": {"rpc": 1}, "rpcs": 1.5, "deleted_blocks": -1}
+        self.save_manifest()
+        safe = pack(self.root)["provenance"]["manifest"]
+        self.assertNotIn("details", safe["quality"])
+        self.assertEqual(safe["quality"]["net"], {"partial_errors": 0})
+        self.assertEqual(safe["stats"], {"packet_count": 0})
+        self.assertEqual(safe["counts"], {})
+        self.assertNotIn("timestamp_ticks", safe)
+        self.assertNotIn("flags", safe)
+
+    def test_public_names_use_only_catalog_entries_and_canonical_case(self):
+        self.manifest["level_names_and_times"] = [{"name": "/game/maps/duality/duality"}]
+        self.save_manifest()
+        rows = self.read("actors")
+        rows[0]["class_path"] = "/Game/Characters/PrivateName/PrivateName_PC"
+        rows[1]["class_path"] = "/Game/Characters/wUsHu/Wushu_PC"
+        self.table("actors", rows)
+        doc = pack(self.root)
+        self.assertEqual(doc["map"], {"name": "Duality", "url": "/Game/Maps/Duality/Duality"})
+        self.assertEqual([p["agent"] for p in doc["players"]], [None, "Wushu"])
+        self.assertNotIn("PrivateName", json.dumps(doc))
 
     def test_conflicting_shooter_does_not_replace_server_kill_evidence(self):
-        path = self.export / "events.parquet"
-        rows = pq.read_table(path).to_pylist()
+        rows = self.read("events")
         rows[1]["word0"] = 12
-        pq.write_table(pa.Table.from_pylist(rows), path)
-        doc = pack(self.export)
+        self.table("events", rows)
+        doc = pack(self.root)
         kill = next(e for e in doc["events"] if e["kind"] == "kill")
         self.assertEqual(kill, {"t": 600, "kind": "kill", "p": 2, "target": 2})
         self.assertEqual(doc["provenance"]["diagnostics"]["unmatchedKillDamage"], 1)
@@ -340,7 +202,7 @@ class BridgeTests(unittest.TestCase):
         (tools / "extract_spike_interactions.py").write_text(
             """import json, sys
 from pathlib import Path
-data = {"schema_version":1,"counts":{"attempts":2},
+data = {"schema_version":1,"counts":{"attempts":2,"timestamp_ticks":15,"private_label":1,"plant RPC calls":False},
         "plant_attempts":[{"planter_net_guid":10,"start_time_ms":700,
                            "end_time_ms":800,"outcome":"planted","subject":"private-host"}],
         "defuse_attempts":[{"defuser_net_guid":12,"start_time_ms":1200,
@@ -361,7 +223,9 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
 """,
             encoding="utf-8",
         )
-        doc = pack(self.export, tools=tools)
+        doc = pack(self.root, tools=tools)
+        self.assertEqual(doc["provenance"]["projection"], "enriched")
+        self.assertEqual(doc["provenance"]["extractors"]["spike_interactions"]["counts"], {"attempts": 2})
         raw = json.dumps(doc, allow_nan=False)
         self.assertNotIn("private-", raw)
         self.assertNotIn("actor_net_guid", raw)
@@ -377,7 +241,7 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
     def test_rejected_tools_fall_back_to_parquet(self):
         (self.folder / "extract_spike_interactions.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
         (self.folder / "extract_active_effects.py").write_text("raise SystemExit(2)\n", encoding="utf-8")
-        doc = pack(self.export, tools=self.folder)
+        doc = pack(self.root, tools=self.folder)
         self.assertEqual(doc["provenance"]["extractors"]["active_effects"]["status"], "rejected")
         self.assertEqual(doc["provenance"]["counts"]["smoke"], 2)
         self.assertEqual(doc["provenance"]["counts"]["plant"], 1)
@@ -419,15 +283,15 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
 
     def test_unavailable_layers_remain_visible(self):
         for table in ("actors", "fields", "events", "net_guids"):
-            (self.export / (table + ".parquet")).unlink()
-        doc = pack(self.export, tools=self.folder)
+            (self.root / (table + ".parquet")).unlink()
+        doc = pack(self.root, tools=self.folder)
         self.assertEqual(len(doc["rounds"]), 1)
         self.assertEqual(doc["provenance"]["layers"]["rounds"], "partial")
         self.assertEqual(doc["provenance"]["layers"]["smoke"], "unavailable")
         self.assertEqual(doc["provenance"]["extractors"]["firing"]["status"], "missing")
 
     def test_strict_transaction_and_deterministic_gzip(self):
-        doc = pack(self.export)
+        doc = pack(self.root)
         target = self.folder / "view.json.gz"
         write_bundle(doc, target)
         data = target.read_bytes()
@@ -441,42 +305,122 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
     def test_cli_creates_plain_json(self):
         dest = self.folder / "view.json"
         with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-            self.assertEqual(main(["--export", str(self.export), "--out", str(dest)]), 0)
-        self.assertEqual(json.loads(dest.read_bytes()), pack(self.export))
+            self.assertEqual(main(["--export", str(self.root), "--out", str(dest)]), 0)
+        self.assertEqual(json.loads(dest.read_bytes()), pack(self.root))
 
-    @unittest.skipIf(sys.platform == "win32", "POSIX executable fixture")
+    def cli_rejects(self, *args):
+        errors = io.StringIO()
+        with redirect_stderr(errors), redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            main([str(arg) for arg in args])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertNotIn(str(self.folder), errors.getvalue())
+
+    def test_cli_protects_source_directories_reserved_names_and_hard_links(self):
+        source = self.root / "manifest.json"
+        before = source.read_bytes()
+        for name in ("manifest.json", "Manifest.json", "MANIFEST.JSON", "Manifest.json.GZ"):
+            dest = self.folder / name
+            self.cli_rejects("--export", self.root, "-o", dest)
+            with self.assertRaises(ValueError):
+                write_bundle({}, dest)
+            self.assertFalse(dest.exists())
+        for dest in (self.root / "Manifest.json", self.root / "nested" / "review.json.gz"):
+            self.cli_rejects("--export", self.root, "--output", dest)
+        self.assertFalse((self.root / "nested").exists())
+        alias = self.folder / "alias.json"
+        alias.hardlink_to(source)
+        self.cli_rejects("--export", self.root, "-o", alias)
+        self.cli_rejects("--vrf", source, "--out", alias)
+        self.assertTrue(source.samefile(alias))
+        self.assertEqual(source.read_bytes(), before)
+
+    def test_cli_redaction_is_explicit_and_the_receipt_is_ascii(self):
+        dest = self.folder / "리플레이.JSON.GZ"
+        args = ["--export", str(self.root), "--out", str(dest)]
+        for flags in (["--no"], ["--no-r"], ["--redact", "--no-redact"], ["--no-redact", "--redact"]):
+            self.cli_rejects(*args, *flags)
+            self.assertFalse(dest.exists())
+        for flags, anonymous in (([], True), (["--redact"], True), (["--no-redact"], False)):
+            buffer = io.BytesIO()
+            errors = io.StringIO()
+
+            def publish(doc, path, errors=errors, anonymous=anonymous):
+                self.assertEqual("Private bundle." in errors.getvalue(), not anonymous)
+                write_bundle(doc, path)
+
+            with (
+                io.TextIOWrapper(buffer, encoding="ascii", write_through=True) as stream,
+                redirect_stdout(stream),
+                redirect_stderr(errors),
+                patch("vrfview_bridge.cli.write_bundle", publish),
+            ):
+                self.assertEqual(main([*args, *flags]), 0)
+                self.assertIn(f"{dest.stat().st_size} bytes", buffer.getvalue().decode("ascii"))
+            doc = json.loads(gzip.decompress(dest.read_bytes()))
+            self.assertEqual(doc["provenance"]["redacted"], anonymous)
+            self.assertEqual("private-guest" in json.dumps(doc), not anonymous)
+
+    def test_cli_bounds_malformed_inputs_without_echoing_arguments(self):
+        args = ["--export", str(self.root), "--out", str(self.folder / "review.json")]
+        self.cli_rejects(*args, "--hz", self.folder / "private")
+        self.cli_rejects(*args, self.folder / "private")
+        for method, exception in [
+            ("pathlib.Path.resolve", RuntimeError("private input")),
+            ("vrfview_bridge.cli.pack", ValueError("Export private input")),
+            ("vrfview_bridge.cli.pack", AttributeError("private input")),
+        ]:
+            errors = io.StringIO()
+            with patch(method, side_effect=exception), redirect_stderr(errors):
+                self.assertEqual(main(args), 2)
+            self.assertNotIn("private", errors.getvalue())
+            self.assertLess(len(errors.getvalue()), 200)
+
+    def test_malformed_tag_exports_leave_shot_tags_unavailable(self):
+        for fields in ([None], 4, [{"handle": 13, "name": 99}]):
+            self.manifest["net_field_export_groups"] = [
+                None,
+                {"path": "NetworkGameplayTagNodeIndex", "fields": fields},
+            ]
+            self.save_manifest()
+            self.assertEqual(pack(self.root)["provenance"]["layers"]["shot"], "unavailable")
+
     def test_cli_temp_export_cleanup(self):
-        fake = self.folder / "tool"
+        fake = self.folder / "test tool.py"
         fake.write_text(
-            "#!/bin/sh\n"
-            'if [ "$1" = "--version" ]; then echo "vrfkit 8.1.2"; exit 0; fi\n'
-            'test "$1" = export && test "$3" = --checkpoints && test "$4" = --out || exit 3\n'
-            f'printf "%s" "$5" > "{self.folder / "where"}"\n'
-            f'cp -R "{self.export}" "$5"\n',
+            """import shutil, sys
+from pathlib import Path
+root = Path(__file__).parent
+if sys.argv[1:] == ["--version"]:
+    print("vrfkit 8.1.2")
+    sys.exit(0)
+if sys.argv[1:5] != ["export", str((root / "fake.vrf").resolve()), "--checkpoints", "--out"]:
+    sys.exit(3)
+(root / "where").write_text(sys.argv[5], encoding="utf-8")
+shutil.copytree(root / "export", sys.argv[5])
+sys.exit(int((root / "fail").exists()))
+""",
             encoding="utf-8",
         )
-        fake.chmod(0o700)
+
+        def launch(args, capture=False):
+            self.assertEqual(args[0], str(fake))
+            return _run([sys.executable, *args], capture)
+
         target = self.folder / "view.json"
-        script = Path(__file__).resolve().parents[1] / "vrfview_pack.py"
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-W",
-                "error",
-                script,
-                "--vrf",
-                self.folder / "fake.vrf",
-                "--vrfkit",
-                fake,
-                "--out",
-                target,
-            ],
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(Path((self.folder / "where").read_text()).exists())
-        self.assertEqual(json.loads(target.read_bytes())["provenance"]["vrfkitVersion"], "8.1.2")
+        args = ["--vrf", str(self.folder / "fake.vrf"), "--vrfkit", str(fake), "--out", str(target)]
+        for status in (0, 2):
+            with (
+                patch("vrfview_bridge.cli._run", launch),
+                redirect_stderr(io.StringIO()) as errors,
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(main(args), status)
+                self.assertNotIn(str(self.folder), errors.getvalue())
+            where = self.folder / "where"
+            self.assertFalse(Path(where.read_text(encoding="utf-8")).parent.exists())
+            self.assertEqual(json.loads(target.read_bytes())["provenance"]["vrfkitVersion"], "8.1.2")
+            where.unlink()
+            (self.folder / "fail").touch()
 
 
 if __name__ == "__main__":

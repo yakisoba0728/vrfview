@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { browserGlobal } from './browser-globals.mjs'
 import assert from 'node:assert/strict'
 import { savedMap, restoreMap } from '../dist/local-map.js'
 import { neutral } from '../dist/geometry.js'
@@ -17,8 +18,6 @@ test('local map metadata must be usable before allocating a new image', () => {
 })
 
 test('a blocked or malformed local map store rejects without leaking the connection', async t => {
-  const before = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
-  t.after(() => before ? Object.defineProperty(globalThis, 'indexedDB', before) : delete globalThis.indexedDB)
   let blocked = false, closed = 0
   const open = () => {
     const request = { result: { transaction() { throw new Error('No object store') }, close() { closed++ } } }
@@ -28,7 +27,7 @@ test('a blocked or malformed local map store rejects without leaking the connect
     })
     return request
   }
-  Object.defineProperty(globalThis, 'indexedDB', { value: { open }, configurable: true })
+  browserGlobal(t, 'indexedDB', { value: { open } })
   await assert.rejects(restoreMap('Test'), /store/)
   blocked = true
   await assert.rejects(restoreMap('Test'), /blocked/)

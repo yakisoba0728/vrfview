@@ -1,4 +1,3 @@
-/** Stream the upstream interchange formats. Keep only the observations used by the viewer. */
 import { ViewerError } from './i18n.js'
 import { record, timestamp, validate } from './model.js'
 import type { Bundle } from './model.js'
@@ -27,7 +26,7 @@ export async function parseBundle(blob: Blob): Promise<Bundle> {
   return validate(data)
 }
 
-async function readLines(file: File, receive: (row: Row, index: number) => void, progress: Progress) {
+async function readLines(file: File, receive: (row: Row, index: number) => void, progress: Progress, limit = Infinity) {
   const reader = (await stream(file)).pipeThrough(new TextDecoderStream()).getReader()
   let tail = '', n = 0
   function line(text: string) {
@@ -46,6 +45,7 @@ async function readLines(file: File, receive: (row: Row, index: number) => void,
       let start = 0, next
       while ((next = text.indexOf('\n', start)) !== -1) {
         line(text.slice(start, next))
+        if (n === limit) return n
         start = next + 1
       }
       tail = text.slice(start)
@@ -58,6 +58,86 @@ async function readLines(file: File, receive: (row: Row, index: number) => void,
   return n
 }
 
+const order = ['net_guids', 'actors', 'events', 'fields', 'movement']
+
+const integer = 'json_integer', string = 'json_string'
+const registry = { net_guid: integer, path: string, outer_net_guid: integer }
+const fields = {
+  time_ms: integer, packet_id: integer, channel_index: integer, actor_net_guid: integer, object_net_guid: integer,
+  group_path: string, handle: integer, field_name: string, compatible_checksum: integer, bit_count: integer,
+  raw_bits: 'hex', value_i64: integer, value_f64: 'json_number_finite', value_bool: 'json_boolean', value_str: string,
+}
+
+function companionSchema(table: string, row: Row) {
+  const error = new ViewerError(table === 'fields' ? 'fieldCompanionError' : 'registryError')
+  if (!Array.isArray(row.columns) || !timestamp(row.rows)) throw error
+  const types = new Map<string, unknown>()
+  for (const c of row.columns) {
+    if (!record(c) || typeof c.name !== 'string' || types.has(c.name)) throw error
+    types.set(c.name, c.encoding)
+  }
+  // JSONL v1 uses the encoding, including for dictionary-encoded Arrow columns.
+  for (const [key, encoding] of Object.entries(table === 'fields' ? fields : registry)) {
+    if (types.get(key) !== encoding) throw error
+  }
+}
+
+// Verify the last handoff in each valplay group before replaying the full field history.
+class FieldCompanion {
+  private handoffs = new Map<string, { expected: number, last?: unknown }>()
+
+  replaces(row: Row) {
+    if (row.type !== 'export_group_received') return false
+    if (record(row.payload)) for (const key of ['PlayerState', 'NewCurrentEquippable']) {
+      const value = row.payload[key]
+      if (timestamp(value) && timestamp(row.time_ms) && timestamp(row.actor_net_guid)) {
+        this.handoffs.set([row.time_ms, row.actor_net_guid, key].join('/'), { expected: value })
+      }
+    }
+    return true
+  }
+
+  field(row: Row) {
+    const { value_i64: integer, value_f64: decimal, value_bool: flag, value_str: text } = row
+    if (!timestamp(row.time_ms) || !timestamp(row.packet_id) || !timestamp(row.channel_index) ||
+        !timestamp(row.actor_net_guid) || row.object_net_guid !== null && !timestamp(row.object_net_guid) ||
+        !timestamp(row.bit_count) || !timestamp(row.handle) ||
+        row.compatible_checksum !== null && !timestamp(row.compatible_checksum) ||
+        row.group_path !== null && typeof row.group_path !== 'string' ||
+        row.field_name !== null && typeof row.field_name !== 'string' ||
+        row.raw_bits !== null && (typeof row.raw_bits !== 'string' || row.raw_bits.length % 2 || /[^a-f0-9]/i.test(row.raw_bits)) ||
+        integer !== null && !Number.isSafeInteger(integer) || decimal !== null && !Number.isFinite(decimal) ||
+        flag !== null && typeof flag !== 'boolean' || text !== null && typeof text !== 'string' ||
+        Number(integer !== null) + Number(decimal !== null) + Number(flag !== null) + Number(text !== null) > 1) {
+      throw new ViewerError('fieldCompanionError')
+    }
+    const key = row.field_name
+    if (key !== 'PlayerState' && key !== 'NewCurrentEquippable') return
+    const expected = this.handoffs.get([row.time_ms, row.actor_net_guid, key].join('/'))
+    if (expected) expected.last = integer
+  }
+
+  verify(manifest: Row, count: number) {
+    let matched = false
+    for (const { expected, last } of this.handoffs.values()) {
+      if (expected !== last) throw new ViewerError('fieldCompanionError')
+      if (expected) matched = true
+    }
+    if (!record(manifest.adapter) || manifest.adapter.field_rows_read !== count || !matched) {
+      throw new ViewerError('fieldCompanionError')
+    }
+  }
+}
+
+function header(row: Row) {
+  const table = str(row.table)?.replace(/\.parquet$/, '')
+  if (row.format !== 'vrfkit.parquet-jsonl' || row.type !== 'schema' || row.version !== 1 ||
+      !table || !order.includes(table) || row.rows !== undefined && !timestamp(row.rows)) {
+    throw new ViewerError('schemaError')
+  }
+  return table
+}
+
 export async function loadFiles(files: File[], progress: Progress = () => {}): Promise<Bundle> {
   if (!files.length) throw new ViewerError('filesError')
   const name = (f: File) => f.name.toLowerCase().replace(/\.gz$/, '')
@@ -66,33 +146,55 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
   const metadata: unknown = manifest ? await new Response(await stream(manifest)).json() : {}
   if (!record(metadata)) throw new ViewerError('manifestError')
   const valplay = files.some(f => name(f).endsWith('.ndjson'))
-  const tables = files.filter(f => f !== manifest)
-  if (tables.some(f => !name(f).endsWith(valplay ? '.ndjson' : '.jsonl'))) throw new ViewerError('filesError')
-  const projection = new Projection(metadata, valplay ? 'valplay' : 'jsonl')
+  // Read the registry and actor lifetimes before fields, then sample motion last.
+  const tables = new Map<string, File>()
   for (const file of files) {
     if (file === manifest) continue
-    const ndjson = name(file).endsWith('.ndjson')
-    if (ndjson && !['events.ndjson', 'movement.ndjson'].includes(name(file))) throw new ViewerError('ndjsonError')
-    let table = name(file).split('.')[0], expected: number | undefined
+    let table = name(file).split('.')[0]
+    if (name(file).endsWith('.ndjson')) {
+      if (!['events.ndjson', 'movement.ndjson'].includes(name(file))) throw new ViewerError('ndjsonError')
+    } else {
+      if (!name(file).endsWith('.jsonl')) throw new ViewerError('filesError')
+      await readLines(file, row => {
+        table = header(row)
+        if (valplay && (table === 'fields' || table === 'net_guids')) companionSchema(table, row)
+      }, progress, 1)
+      if (valplay && table !== 'net_guids' && table !== 'fields') throw new ViewerError('filesError')
+    }
+    if (tables.has(table)) throw new ViewerError('filesError')
+    tables.set(table, file)
+  }
+  const companion = valplay && tables.has('fields') ? new FieldCompanion() : undefined
+  if (companion && (!tables.has('net_guids') || !tables.has('events'))) throw new ViewerError('fieldCompanionError')
+  const projection = new Projection(metadata, valplay ? 'valplay' : 'jsonl', !!companion)
+  let total = 0
+  for (const table of order) {
+    const file = tables.get(table)
+    if (!file) continue
+    const jsonl = name(file).endsWith('.jsonl')
+    let expected: unknown
     const count = await readLines(file, (r, i) => {
-      if (ndjson) return projection.receive(r, table)
+      if (!jsonl) {
+        if (table !== 'events' || !companion?.replaces(r)) projection.receive(r, table)
+        return
+      }
       if (!i) {
-        if (r.format !== 'vrfkit.parquet-jsonl' || r.type !== 'schema' || r.version !== 1 || !str(r.table)) {
-          throw new ViewerError('schemaError')
-        }
-        table = String(r.table).replace(/\.parquet$/, '')
-        if (!['movement', 'events', 'actors', 'fields'].includes(table) ||
-            r.rows !== undefined && !timestamp(r.rows)) throw new ViewerError('schemaError')
+        if (header(r) !== table) throw new ViewerError('schemaError')
+        if (table === 'events') projection.timelineSchema(r)
         expected = r.rows
         return
       }
       if (r.type !== 'row' || !record(r.values)) throw new ViewerError('rowError')
+      if (companion && table === 'fields') companion.field(r.values)
       projection.receive(r.values, table)
-    }, progress)
-    const observations = count - (ndjson ? 0 : 1)
+    }, n => progress(total + n - Number(jsonl)))
+    const observations = count - Number(jsonl)
     if (expected !== undefined && expected !== observations) throw new ViewerError('countError')
-    if (Object.hasOwn(projection.tables, table)) throw new ViewerError('filesError')
+    if (table === 'fields') companion?.verify(metadata, observations)
+    if (valplay && table === 'net_guids' &&
+        (!record(metadata.adapter) || metadata.adapter.net_guid_rows_read !== observations)) throw new ViewerError('registryError')
     projection.tables[table] = observations
+    total += observations
   }
   return projection.finish()
 }

@@ -1,9 +1,9 @@
-/** Value recorded equipment using the current public shop. These are
- * replacement values. The match may use older prices and carried equipment. */
+/** Current shop prices give replacement values, including items carried into this round. */
 import { findGear, findWeapon } from './catalog.js'
 import type { AssetRecord } from './catalog.js'
 import type { Bundle, Loadout, State, Team } from './model.js'
 import { roundInfo } from './rounds.js'
+import { inRound } from './time.js'
 
 export type Buy = 'pistol' | 'eco' | 'half' | 'full'
 export type TeamBuy = { total: number, buy?: Buy, basis: 'inventory' | 'equipped' }
@@ -13,8 +13,7 @@ const primary = new Set(['Rifle', 'Heavy', 'Shotgun', 'SMG', 'Sniper'].map(c => 
 const sidearm = 'EEquippableCategory::Sidearm'
 const price = (item?: AssetRecord) => item?.shopData?.cost
 
-/** Legacy files can establish the currently equipped gun only. Carrying a
- * knife, ability or Spike at the boundary reveals no firearm. */
+/** In older files, an equipped knife or ability leaves the firearm unknown. */
 function equipped(changes: Map<number, State>, weapons: AssetRecord[]) {
   const items: Loadout[] = []
   for (const { p, weapon, armorType, armor } of changes.values()) {
@@ -62,11 +61,12 @@ export function matchEconomy(data: Bundle, weapons: AssetRecord[], gear: AssetRe
   }
 
   const info = roundInfo(data.rounds)
-  const known = data.players.every(p => p.team) && data.provenance?.roster !== 'actors'
+  const known = data.players.every(p => p.team) && data.provenance?.roster !== 'actors' &&
+    !['partial', 'unavailable'].includes(data.provenance?.layers?.players)
   let cursor = 0
   return data.rounds.map((r, i) => {
     const result: Economy = {}
-    if (!known || r.live === undefined || !weapons.length) return result
+    if (!known || r.live === undefined || !inRound(data.rounds, i, r.live) || !weapons.length) return result
     const changes = new Map<number, State>()
     if (!inventory) {
       while (cursor < data.states.length && data.states[cursor].t <= r.live) {

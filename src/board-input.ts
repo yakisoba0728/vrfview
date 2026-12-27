@@ -1,4 +1,3 @@
-/** Own pointer capture and hit testing for one replay. */
 import type { Board, Target } from './board.js'
 import { clamp, distance } from './geometry.js'
 import { t } from './i18n.js'
@@ -6,13 +5,14 @@ import type { MapControls } from './map-controls.js'
 import { side } from './model.js'
 import type { Point } from './model.js'
 import type { Transport } from './transport.js'
-import { el, escapeHTML as esc, image } from './ui.js'
+import { el, escapeHTML as esc, image, setText } from './ui.js'
 
 type Drag = { id: number, start: Point, previous: Point, moved: boolean }
 type Handlers = { refresh: () => void, follow: (id?: number) => void }
 
 export class BoardInput {
   private pointer?: Drag
+  private mouse?: Point
   private hint = el('board-tip')
   private choices = el('player-choices')
   private events = new AbortController()
@@ -51,7 +51,10 @@ export class BoardInput {
     canvas.addEventListener('pointermove', e => {
       const q = local(e), pointer = this.pointer
       if (!pointer) {
-        if (e.pointerType !== 'touch' && this.choices.hidden) this.hover(q)
+        if (e.pointerType !== 'touch' && this.choices.hidden) {
+          this.mouse = q
+          this.hover(q)
+        }
         return
       }
       if (pointer.id !== e.pointerId) return
@@ -78,6 +81,7 @@ export class BoardInput {
     canvas.addEventListener('pointercancel', cancel, { signal })
     canvas.addEventListener('lostpointercapture', cancel, { signal })
     canvas.addEventListener('pointerleave', () => {
+      this.mouse = undefined
       this.hint.hidden = true
       el('coordinates').textContent = ''
     }, { signal })
@@ -87,6 +91,7 @@ export class BoardInput {
   }
 
   hide() {
+    this.mouse = undefined
     this.hint.hidden = this.choices.hidden = true
     if (this.choices.childElementCount) this.choices.replaceChildren()
   }
@@ -121,15 +126,19 @@ export class BoardInput {
 
   private coordinates(q: Point) {
     const [x, y] = this.board.camera.world(q)
-    el('coordinates').textContent = 'X ' + Math.round(x) + '   Y ' + Math.round(y) + ' cm'
+    setText('coordinates', 'X ' + Math.round(x) + '   Y ' + Math.round(y) + ' cm')
   }
 
-  private hover(q: Point) {
+  refreshHover() {
+    if (this.mouse && !this.hint.hidden) this.hover(this.mouse, true)
+  }
+
+  private hover(q: Point, stationary = false) {
     const { board, hint } = this
     this.coordinates(q)
     const value = !this.maps.calibrating && board.sketch.tool === 'pan' && board.tooltip(q)
     hint.hidden = !value
-    if (!value) return
+    if (!value || stationary && hint.textContent === value) return
     hint.textContent = value
     this.place(hint, q)
   }

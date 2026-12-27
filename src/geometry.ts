@@ -1,5 +1,6 @@
-import { finite, record, spatial, STRIDE } from './model.js'
-import type { Point, Track } from './model.js'
+import { finite, record, spatial } from './model.js'
+import type { Point } from './model.js'
+import type { Replay } from './playback.js'
 
 export type Bounds = { minX: number, minY: number, maxX: number, maxY: number }
 export type Matrix = [number, number, number, number, number, number]
@@ -19,8 +20,7 @@ export function compose([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix):
 export function inverse(m: Matrix): Matrix {
   const [a, b, c, d, e, f] = m
   const det = determinant(m)
-  // Compare cancellation at the scale of this matrix. A uniformly zoomed-out
-  // camera can have a very small determinant while still being well conditioned.
+  // A zoomed-out camera can have a tiny, well-conditioned determinant.
   const tolerance = Number.EPSILON * (Math.abs(a * d) + Math.abs(b * c))
   if (!m.every(finite) || !finite(det) || Math.abs(det) <= tolerance) throw new Error('Singular map transform')
   const result: Matrix = [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det]
@@ -34,15 +34,13 @@ export function orientation(o: Orientation): Matrix {
   return compose([cos, sin, -sin, cos, 0, 0], scaling(o.flipX ? -1 : 1, o.flipY ? -1 : 1))
 }
 
-export function boundsOf(tracks: Track[]): Bounds {
+export function boundsOf(replay: Replay): Bounds {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
-  for (const { samples } of tracks) {
-    for (let i = 0; i < samples.length; i += STRIDE) {
-      const x = samples[i + 1], y = samples[i + 2]
-      minX = Math.min(x, minX); maxX = Math.max(x, maxX)
-      minY = Math.min(y, minY); maxY = Math.max(y, maxY)
-    }
-  }
+  replay.forEachPosition((_p, _round, x, y) => {
+    minX = Math.min(x, minX); maxX = Math.max(x, maxX)
+    minY = Math.min(y, minY); maxY = Math.max(y, maxY)
+  })
+  if (minX === Infinity) return { minX: -450, minY: -450, maxX: 450, maxY: 450 }
   const pad = Math.max(450, Math.max(maxX - minX, maxY - minY) * 0.04)
   return { minX: minX - pad, maxX: maxX + pad, minY: minY - pad, maxY: maxY + pad }
 }
@@ -145,8 +143,7 @@ export class Camera {
   }
 
   world(point: Point) { return apply(inverse(this.matrix), ...point) }
-  // Constrain only deliberate pan and zoom. Following a recorded position
-  // outside the transparent minimap bounds must still show that position.
+  // A followed player may move beyond the minimap bounds.
   private move([x, y]: Point) {
     const b = this.fitBounds ?? this.bounds
     this.center = [clamp(x, b.minX, b.maxX), clamp(y, b.minY, b.maxY)]

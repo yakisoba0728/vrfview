@@ -1,14 +1,13 @@
-/** The pointer preview, exact jumps and paint all share this CSS-pixel axis. */
 import { palette } from './paint.js'
 import type { Board } from './board.js'
 import { join } from './descriptions.js'
 import { t } from './i18n.js'
 import { side } from './model.js'
-import { button, el, input, setText, escapeHTML as esc } from './ui.js'
+import { button, el, input, setDisabled, setText, escapeHTML as esc } from './ui.js'
 import { clamp } from './geometry.js'
 import type { MessageKey } from './i18n.js'
 import type { ReplayEvent, Round } from './model.js'
-import { preciseTime, timeText, upperBound } from './time.js'
+import { lastSeekTime, liveStart, preciseTime, roundIndex, timeText, upperBound } from './time.js'
 import type { Frame } from './playback.js'
 
 const margin = 5
@@ -16,14 +15,15 @@ export function markerX(t: number, r: Round, width: number) {
   return margin + Math.max(1, width - 2 * margin) * clamp((t - r.start) / (r.end - r.start), 0, 1)
 }
 
-export function timelineTarget(x: number, width: number, round: Round, events: ReplayEvent[], snap = true) {
+export function timelineTarget(x: number, width: number, round: Round, events: ReplayEvent[], snap = true, last = round.end) {
   const span = round.end - round.start
-  const time = Math.round(round.start + span * clamp((x - margin) / Math.max(1, width - 2 * margin), 0, 1))
+  const time = Math.min(last, Math.round(round.start + span * clamp((x - margin) / Math.max(1, width - 2 * margin), 0, 1)))
   if (snap && events.length) {
     const after = upperBound(events, time)
-    const next = events[after], prior = events[after - 1]
+    const next = events[after]?.t <= last ? events[after] : undefined
+    const prior = events[after - 1]?.t >= round.start ? events[after - 1] : undefined
     const nearby = !next || prior && time - prior.t <= next.t - time ? prior : next
-    if (Math.abs(markerX(nearby.t, round, width) - x) <= 10) {
+    if (nearby && Math.abs(markerX(nearby.t, round, width) - x) <= 10) {
       // Stable input order breaks timestamp ties in both preview and click.
       const first = events[upperBound(events, nearby.t - 1)]
       return { time: first.t, event: first }
@@ -49,19 +49,24 @@ export function frameClock(frame: Frame): { text: string, hint: MessageKey, rema
 
 export class Timeline {
   private timeline = el<HTMLCanvasElement>('timeline')
-  private markers: ReplayEvent[] = []
+  private markers: ReplayEvent[][]
   private index = -1
 
-  constructor(private board: Board) {}
-
-  adjacent(time: number, direction: number) {
-    const i = direction < 0 ? upperBound(this.markers, time - 1) - 1 : upperBound(this.markers, time)
-    return this.markers[i] as ReplayEvent | undefined
+  constructor(private board: Board) {
+    const { replay } = board
+    this.markers = replay.events.map((events, i) => events.filter(e =>
+      ['kill', 'plant', 'defuse', 'explode', 'ultimate'].includes(e.kind) || e === replay.firstHits[i]))
   }
 
-  target(clientX: number, frame: Frame, snap = true) {
-    const rect = this.timeline.getBoundingClientRect()
-    return timelineTarget(clientX - rect.left, rect.width, frame.round, this.markers, snap)
+  adjacent(time: number, direction: number) {
+    const markers = this.markers[roundIndex(this.board.replay.data.rounds, time)]
+    const i = direction < 0 ? upperBound(markers, Math.ceil(time) - 1) - 1 : upperBound(markers, time)
+    return markers[i] as ReplayEvent | undefined
+  }
+
+  target(clientX: number, index: number, snap = true, rect = this.measure()) {
+    const { rounds } = this.board.replay.data
+    return timelineTarget(clientX - rect.left, rect.width, rounds[index], this.markers[index], snap, lastSeekTime(rounds, index))
   }
 
   localize() { this.index = -1; this.hide() }
@@ -72,51 +77,51 @@ export class Timeline {
     tip.replaceChildren()
   }
 
-  preview(clientX: number, frame: Frame, snap = true) {
-    const { event, time } = this.target(clientX, frame, snap)
-    const rect = this.timeline.getBoundingClientRect()
+  preview(clientX: number, index: number, snap = true) {
+    const rect = this.measure()
+    const target = this.target(clientX, index, snap, rect)
+    const { event, time } = target
     const tip = el('tip')
     const { info } = this.board
     tip.hidden = false
-    tip.dataset.time = String(time)
-    tip.innerHTML = event ? info.icon(event) + '<span>' + esc(info.detail(event)) + '</span>' :
-      esc(preciseTime(time - frame.round.start))
-    tip.style.left = clamp(clientX - rect.left, tip.offsetWidth / 2 + 8 - rect.left,
-      innerWidth - rect.left - tip.offsetWidth / 2 - 8) + 'px'
+    if (tip.dataset.time !== String(time) || !tip.childNodes.length || tip.dataset.snap !== String(!!event)) {
+      tip.dataset.time = String(time)
+      tip.dataset.snap = String(!!event)
+      tip.innerHTML = event ? info.icon(event) + '<span>' + esc(info.detail(event)) + '</span>' :
+        esc(preciseTime(time - this.board.replay.data.rounds[index].start))
+    }
+    const margin = tip.offsetWidth / 2 + 8
+    tip.style.left = clamp(clientX - rect.left, margin - rect.left, innerWidth - rect.left - margin) + 'px'
+    return target
   }
 
-  update(frame: Frame) {
+  measure() { return this.timeline.getBoundingClientRect() }
+
+  update(frame: Frame, { width: w, height: h }: DOMRect) {
     const { round, index } = frame, { replay } = this.board
     if (this.index !== index) {
       this.index = index
-      this.markers = replay.events[index].filter(e => ['kill', 'plant', 'defuse', 'explode', 'ultimate'].includes(e.kind) ||
-        e === replay.firstHits[index])
       this.hide()
       input('seek').min = String(round.start)
-      input('seek').max = String(round.end - Number(index < replay.data.rounds.length - 1))
+      input('seek').max = String(lastSeekTime(replay.data.rounds, index))
       setText('total', timeText(round.end - round.start))
       const first = replay.firstAction(index), fallback = first?.kind === 'kill'
       const actions = [
-        ['live', round.live !== undefined && round.live < round.end, 'jumpLiveHint', 'noLive'],
+        ['live', liveStart(round) !== undefined, 'jumpLiveHint', 'noLive'],
         ['first-hit', !!first, fallback ? 'firstKillHint' : 'firstHitHint', 'noHit'],
         ['plant', !!replay.plants[index], 'jumpPlantHint', 'noPlant'],
       ] as const
-      for (const [key, available, hint, missing] of actions) {
-        const node = button(key)
-        node.disabled = !available
-        node.title = t(available ? hint : missing)
-      }
+      for (const [key, available, hint, missing] of actions) setDisabled(key, !available, t(available ? hint : missing))
       const labels = button('first-hit').querySelectorAll('span')
       labels[0].textContent = t(fallback ? 'firstKill' : 'firstHit')
       labels[1].textContent = t(fallback ? 'firstKill' : 'hitShort')
     }
-    button('lead-in').disabled = frame.t <= round.start
+    setDisabled('lead-in', frame.t <= round.start)
     setText('elapsed', '+' + timeText(frame.t - round.start))
     input('seek').value = String(frame.t)
     input('seek').setAttribute('aria-valuetext', join(t('round', round.number), preciseTime(frame.t - round.start)))
     const canvas = this.timeline
     const dpr = Math.min(3, devicePixelRatio || 1)
-    const { width: w, height: h } = canvas.getBoundingClientRect()
     if (!w || !h) return
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
@@ -132,7 +137,7 @@ export class Timeline {
     }
     band(r.start, '#35404e')
     if (r.live !== undefined) band(r.live, '#42647a')
-    const plant = this.markers.find(e => e.kind === 'plant')
+    const plant = this.board.replay.plants[index]
     if (plant) band(plant.t, '#8b672b')
     if (r.post !== undefined) band(r.post, '#343c4b')
     ctx.fillStyle = '#83ebd75e'; ctx.fillRect(5, mid - 4, x(frame.t) - 5, 8)
@@ -143,10 +148,10 @@ export class Timeline {
     ctx.fillStyle = '#8295a1'
     const step = Math.max(5000, Math.ceil((r.end - r.start) / 200000) * 1000)
     for (let t = r.start; t < r.end; t += step) ctx.fillRect(x(t), mid + 7, 1, 3)
-    for (const e of this.markers) {
+    for (const e of this.markers[index]) {
       const pos = x(e.t)
       ctx.save(); ctx.translate(pos, mid)
-      const highlight = this.board.follow && (e.p === this.board.follow || e.target === this.board.follow)
+      const highlight = this.board.follow && (e.p === this.board.follow || e.target === this.board.follow || e.caster === this.board.follow)
       if (e.kind === 'kill') {
         const team = side(this.board.info.players.get(e.p ?? 0)?.team, r)
         ctx.fillStyle = palette[team]

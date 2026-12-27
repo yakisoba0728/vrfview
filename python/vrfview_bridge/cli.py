@@ -1,5 +1,3 @@
-"""CLI and transactional output. Only the explicitly selected tools read raw input."""
-
 from __future__ import annotations
 
 import argparse
@@ -15,17 +13,38 @@ from pathlib import Path
 import pyarrow as pa
 
 from .pack import pack
+from .source import ExportError
+
+
+def _bundle_name(dest: Path) -> bool:
+    name = dest.name.casefold().removesuffix(".gz")
+    return name.endswith(".json") and name != "manifest.json"
+
+
+def _conflicts(dest: Path, export: Path | None, replay: Path | None) -> bool:
+    resolved = dest.resolve()
+    if replay:
+        return resolved == replay.resolve() or dest.exists() and replay.exists() and dest.samefile(replay)
+    if not export or not export.is_dir():
+        return False
+    # The lexical path, resolved target and filesystem identity can differ on links or case aliases.
+    for path in (Path(os.path.abspath(dest)), resolved):
+        if any(parent.exists() and parent.samefile(export) for parent in path.parents):
+            return True
+    return dest.exists() and any(item.is_file() and dest.samefile(item) for item in export.iterdir())
 
 
 def write_bundle(bundle: dict, dest: Path) -> None:
     """Serialize strictly, publishing only after gzip and JSON finish successfully."""
+    if not _bundle_name(dest):
+        raise ValueError("Choose a .json or .json.gz output other than manifest.json")
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".vrfview-") as work:
         stage = Path(work) / "bundle"
         with stage.open("wb") as raw:
             sink = (
                 gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=5)
-                if dest.name.endswith(".gz")
+                if dest.suffix.casefold() == ".gz"
                 else raw
             )
             with sink:
@@ -61,12 +80,23 @@ def _run(args: list, capture: bool = False) -> bytes:
         check=False,
     )
     if result.returncode:
-        raise ValueError(f"vrfkit {args[1]} exited {result.returncode}")
+        command = "--version" if capture else "export"
+        raise ExportError(f"vrfkit {command} exited {result.returncode}")
     return result.stdout or b""
 
 
-def parser() -> argparse.ArgumentParser:
-    cli = argparse.ArgumentParser(prog="vrfview-pack", description="Build a local tactical replay bundle.")
+class PublicParser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error("invalid arguments. Use --help for source, output and privacy options")
+
+    def reject(self, reason):
+        super().error(reason)
+
+
+def parser() -> PublicParser:
+    cli = PublicParser(
+        prog="vrfview-pack", description="Build a local tactical replay bundle.", allow_abbrev=False
+    )
     source = cli.add_mutually_exclusive_group(required=True)
     source.add_argument("--export", type=Path, help="Completed vrfkit export directory")
     source.add_argument("--vrf", type=Path, help="Replay to export in a temporary directory")
@@ -83,13 +113,14 @@ def parser() -> argparse.ArgumentParser:
         "--output",
         type=Path,
         default=Path("replay.vrfview.json.gz"),
-        help="Destination .json or .json.gz (default: replay.vrfview.json.gz)",
+        help="Destination .json or .json.gz outside the export (default: replay.vrfview.json.gz)",
     )
-    cli.add_argument(
-        "--redact",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Anonymous labels (default). --no-redact exposes subject IDs.",
+    privacy = cli.add_mutually_exclusive_group()
+    privacy.add_argument(
+        "--redact", action="store_true", default=argparse.SUPPRESS, help="Anonymous labels (default)"
+    )
+    privacy.add_argument(
+        "--no-redact", dest="redact", action="store_false", default=True, help="Expose subject IDs"
     )
     cli.add_argument("--hz", type=int, default=12, help="Movement sampling bins per second, 0 for all frames")
     return cli
@@ -98,17 +129,17 @@ def parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     cli = parser()
     args = cli.parse_args(argv)
-    if not args.out.name.endswith((".json", ".json.gz")) or args.out.name == "manifest.json":
-        cli.error("choose a .json or .json.gz output other than manifest.json")
-    if args.vrf and args.vrf.resolve() == args.out.resolve():
-        cli.error("input and output must differ")
+    if not _bundle_name(args.out):
+        cli.reject("choose a .json or .json.gz output other than manifest.json")
     if not 0 <= args.hz <= 1000:
-        cli.error("--hz must be between 0 and 1000")
-    if args.tools and not args.tools.is_dir():
-        cli.error("--tools must be a trusted vrfkit tools directory")
-    pa.set_cpu_count(2)
-    pa.set_io_thread_count(1)
+        cli.reject("--hz must be between 0 and 1000")
     try:
+        if _conflicts(args.out, args.export, args.vrf):
+            cli.reject("choose an output outside the export directory and distinct from every input")
+        if args.tools and not args.tools.is_dir():
+            cli.reject("--tools must be a trusted vrfkit tools directory")
+        pa.set_cpu_count(2)
+        pa.set_io_thread_count(1)
         with tempfile.TemporaryDirectory(prefix="vrfview-") as work:
             export, version = args.export, None
             if args.vrf:
@@ -118,22 +149,26 @@ def main(argv=None) -> int:
                 version = match.group(1) if match else None
                 _run([args.vrfkit, "export", args.vrf.resolve(), "--checkpoints", "--out", export])
             bundle = pack(export, redact=args.redact, hz=args.hz, tools=args.tools, version=version)
+            for note in bundle["provenance"]["notes"]:
+                print(note, file=sys.stderr)
             write_bundle(bundle, args.out)
         counts = bundle["provenance"]["counts"]
         print(
-            f"vrfview v1 · {len(bundle['players'])} players · {len(bundle['rounds'])} rounds · "
-            f"{counts['movement']} samples · {counts['kill']} kills · {args.out.stat().st_size} bytes"
+            f"vrfview v1 | {len(bundle['players'])} players | {len(bundle['rounds'])} rounds | "
+            f"{counts['movement']} samples | {counts['kill']} kills | {args.out.stat().st_size} bytes"
         )
-        for note in bundle["provenance"]["notes"]:
-            print(note, file=sys.stderr)
         return 0
-    except (OSError, ValueError, TypeError, KeyError, OverflowError, pa.ArrowException) as error:
-        # Only our own short diagnostics are public. Arrow, OS and JSON errors can quote input.
-        detail = (
-            str(error)
-            if type(error) is ValueError and str(error).startswith(("vrfkit ", "Export "))
-            else type(error).__name__
-        )
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        LookupError,
+        AttributeError,
+        RuntimeError,
+        OverflowError,
+        pa.ArrowException,
+    ) as error:
+        detail = str(error) if isinstance(error, ExportError) else type(error).__name__
         print(
             f"Cannot pack replay ({detail}). Check source tables, tool paths and output permissions.",
             file=sys.stderr,

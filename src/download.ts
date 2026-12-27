@@ -1,4 +1,3 @@
-/** Keep file downloads in the browser. Revoke the blob after navigation starts. */
 export function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
