@@ -959,6 +959,11 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 .in-3d .focus-info > span { display: none; }
 .in-3d #spotlight { bottom: 62px; }
 #help3d p { margin: 9px 0; font-size: 13px; }
+.in-3d #shortcuts :is(.intro, .camera-guide),
+.in-3d #keys :is([data-shortcut="shortcutHeat"], [data-shortcut="shortcutUndo"]),
+.in-3d #keys :is([data-shortcut="shortcutHeat"], [data-shortcut="shortcutUndo"]) + dd,
+.in-3d:has(#view3d[data-camera="free"]) #keys [data-shortcut="shortcutPlay"],
+.in-3d:has(#view3d[data-camera="free"]) #keys [data-shortcut="shortcutPlay"] + dd { display: none; }
 @container (max-width: 795px) {
   #hint3d { display: none; }
 }

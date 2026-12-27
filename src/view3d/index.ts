@@ -156,6 +156,7 @@ export class Viewer3D {
 
   private mode(mode: Mode) {
     if (mode === 'pov') {
+      this.camera.shoulder = false
       const players = this.frame?.players ?? []
       const player = this.board.follow ? players.find(p => p.id === this.board.follow) : players.find(canFollow)
       if (!player || !canFollow(player)) {
@@ -187,11 +188,12 @@ export class Viewer3D {
   }
 
   private click(point: Point, double: boolean) {
-    if (!this.view) return
+    if (!this.view) return false
     const id = double && this.board.follow || this.overlay.pick(point) || pick(screenRay(this.view, point), this.scene.players)
-    if (!id) return
+    if (!id) return false
     this.focus(id)
     if (double) this.mode('pov')
+    return true
   }
 
   get animating() { return !!this.renderer && (this.input.moving || this.camera.animating) }

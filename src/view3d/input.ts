@@ -6,7 +6,7 @@ type Actions = {
   camera: () => Camera3D
   refresh: () => void
   pan: (dx: number, dy: number) => void
-  click: (point: Point, double: boolean) => void
+  click: (point: Point, double: boolean) => boolean
   mode: (mode: Mode) => void
   shoulder: () => void
 }
@@ -40,6 +40,7 @@ export class CameraInput {
       const next = point(e), camera = actions.camera()
       if (!this.drag.moved && distance(next, this.drag.start) < 4) return
       this.drag.moved = true
+      this.lastClick = undefined
       const dx = next[0] - previous[0], dy = next[1] - previous[1]
       if (pointers.size === 2) {
         const other = [...pointers.values()].find(p => p !== previous)!
@@ -59,8 +60,8 @@ export class CameraInput {
       const q = point(e), last = this.lastClick
       if (distance(q, drag.start) > 8) return
       const double = !!last && e.timeStamp - last.time < 380 && distance(q, last.point) < 12
-      this.lastClick = double ? undefined : { point: q, time: e.timeStamp }
-      actions.click(q, double)
+      const picked = actions.click(q, double)
+      this.lastClick = picked && !double ? { point: q, time: e.timeStamp } : undefined
     }
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       canvas.addEventListener(event, release, { signal })

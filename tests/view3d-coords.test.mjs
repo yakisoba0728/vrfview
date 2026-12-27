@@ -159,10 +159,14 @@ test('POV uses the exact interpolated eye and facing through a wrap and falls ba
   close([dot(vertical.forward, vertical.up), Math.hypot(...vertical.right)], [0, 1])
   camera.shoulder = true
   assert.notDeepEqual(camera.view(2, p).eye, view.eye)
+  camera.focusOn(p.id, 2)
+  assert.equal(camera.animating, false)
   close(camera.view(2, p).forward, view.forward)
   for (const player of [undefined, { ...p, deadAt: 0 }, { ...p, temporary: 'down' }, { id: 1 }]) {
     camera.switch('pov')
     camera.view(4, player)
     assert.equal(camera.mode, 'orbit')
   }
+  camera.reset()
+  assert.equal(camera.shoulder, false)
 })

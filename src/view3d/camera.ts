@@ -131,6 +131,7 @@ export class Camera3D {
 
   reset() {
     this.mode = 'orbit'
+    this.shoulder = false
     this.flight = this.focus = undefined
     this.yaw = radians(113)
     this.pitch = radians(-54)
