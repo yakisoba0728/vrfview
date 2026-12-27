@@ -39,7 +39,7 @@ export class RoundObservations {
   private previous = new Map<string, Map<string, number>>()
   private pending?: { key: string, t: number, body: number, packet?: unknown, last: number }
 
-  constructor(private diag: Record<string, number>) {}
+  constructor(private diag: Record<string, number>, private bodyAt: (id: number, t: number) => number | undefined) {}
 
   subject(state: number, subject: unknown) {
     if (!state || typeof subject !== 'string' || !subject || subject.length > 256) return
@@ -76,7 +76,7 @@ export class RoundObservations {
   begin(t: number, body: number, component: number, packet?: unknown) {
     const key = body + '/' + component
     if (this.pending && (this.pending.t !== t || this.pending.key !== key || this.pending.packet !== packet)) this.commit()
-    this.pending ??= { key, t, body, packet, last: -1 }
+    this.pending ??= { key, t, body: this.bodyAt(body, t) ?? 0, packet, last: -1 }
     let entries = this.arrays.get(key)
     if (!entries) this.arrays.set(key, entries = new Map())
     return entries
@@ -120,8 +120,7 @@ export class RoundObservations {
     this.previous.set(key, counts)
   }
 
-  build(duration: number, events: ReplayEvent[], resolve: Resolve, owner: (id: number, t: number) => number | undefined,
-        diag: Record<string, number>, notes: string[]): Round[] {
+  build(duration: number, events: ReplayEvent[], resolve: Resolve, diag: Record<string, number>, notes: string[]): Round[] {
     this.commit()
     for (const row of this.resultFields.values()) if (timestamp(row.RoundNumber)) this.results.set(row.RoundNumber, row)
     const byStart = new Map<number, Set<number | undefined>>(), occurrences = new Map<number, number>()
@@ -182,7 +181,7 @@ export class RoundObservations {
     for (const cast of this.casts) {
       const epoch = segments.get(cast.number), p = resolve(undefined, cast.state)
       const t = epoch && castTime(cast, epoch.round, epoch.buy, epoch.round === rounds.at(-1), diag)
-      if (p && t !== undefined && owner(cast.body, cast.seen) === p) events.push({ t, p, kind: 'ability', slot: cast.slot, at: cast.at })
+      if (p && t !== undefined && resolve(cast.body) === p) events.push({ t, p, kind: 'ability', slot: cast.slot, at: cast.at })
       else diag.unplacedCast++
     }
     return rounds

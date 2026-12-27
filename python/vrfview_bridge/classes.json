@@ -23,6 +23,7 @@
     "TimeRemainingToExplode": 513457490,
     "PlantedAtSite": 1767712565,
     "SpawnedCharacter": 1413303948,
+    "PlayerState": 3964024390,
     "Subject": 739601100,
     "BombDefuseState": 1734112453,
     "ReplicatedMovement": 2749104612,
@@ -50,6 +51,7 @@
     "TimeRemainingToExplode"
   ],
   "actorOnly": [
+    "PlayerState",
     "Subject",
     "BombDefuseState",
     "CurrentRegenPool",

@@ -4,7 +4,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from typing import NamedTuple
 
-from .observations import agent, class_name, item, xyz
+from .observations import item, xyz
 from .source import finite, timestamp
 
 TEAMS = ("Red", "Blue")
@@ -93,8 +93,9 @@ class Cast(NamedTuple):
 class CastArrays:
     """Match against the preceding array on this component, ranking equal casts from the end."""
 
-    def __init__(self, subjects, diag):
+    def __init__(self, subjects, diag, cast_owner):
         self.subjects, self.diag = subjects, diag
+        self.cast_owner = cast_owner
         self.arrays = defaultdict(dict)
         self.pending = None
         self.previous = defaultdict(Counter)
@@ -105,7 +106,9 @@ class CastArrays:
         key = actor, component
         if self.pending and self.pending != (key, t, packet):
             self.flush()
-        self.pending = key, t, packet
+        if not self.pending:
+            self.owner = self.cast_owner(actor, t)
+            self.pending = key, t, packet
         if name == "AbilityCastsThisRound":
             self.flush(values.get(""))
             return
@@ -149,22 +152,13 @@ class CastArrays:
             identity = p, number, slot, clock, tuple(at or ())
             counts[identity] += 1
             if counts[identity] > self.previous[key][identity]:
-                added.append((key[0], Cast(p, number, slot, clock, row.get("RoundPhase"), at, t)))
+                added.append((self.owner, Cast(p, number, slot, clock, row.get("RoundPhase"), at, t)))
         self.history.extend(reversed(added))
         self.previous[key] = counts
 
-    def confirmed(self, effects, players, pawns):
+    def confirmed(self):
         self.flush()
-        for actor, cast in self.history:
-            owner = pawns.get(actor)
-            path = effects.path(actor, cast.seen)
-            if (
-                not owner
-                and class_name(path) in ("Smonk_PostDeath_PC", "Rift_TargetingForm_PC")
-                and players[cast.player - 1]["agent"] == agent(path)
-                and effects.current(actor, cast.seen)
-            ):
-                owner = effects.caster(actor, cast.seen, pawns)
+        for owner, cast in self.history:
             if owner == cast.player:
                 yield cast
             else:

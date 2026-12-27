@@ -114,6 +114,39 @@ class DirectTests(unittest.TestCase):
         self.assertEqual([e["t"] for e in doc["events"] if e["kind"] == "ability"], [250] * 4)
         self.assertEqual(doc["provenance"]["diagnostics"]["invalidCastArrays"], 1)
 
+    def test_controlled_form_cast_requires_reciprocal_body_state_and_shared_controller_at_the_write(self):
+        path = self.root / "actors.parquet"
+        actors = pq.read_table(path).to_pylist()
+        actors[0]["class_path"] = "/Game/Characters/Rift/Rift_PC"
+        actors[1:1] = [
+            dict(actors[0], actor_net_guid=30, class_path="/Game/Characters/Rift/Rift_TargetingForm_PC"),
+            dict(actors[0], actor_net_guid=2, class_path="/Game/GameModes/Bomb/BombPlayerState"),
+        ]
+        pq.write_table(pa.Table.from_pylist(actors), path)
+        self.field(100, 30, "Instigator", 10)
+        self.field(100, 2, "SpawnedCharacter", 10)
+        self.field(100, 10, "PlayerState", 2)
+        for t, state, controller in [(300, 8, 90), (400, 2, 10), (500, 2, 90), (600, 2, 90)]:
+            self.field(t, 30, "PlayerState", state)
+            for guid in (2, 10, 30):
+                self.field(t, guid, "Owner", controller)
+            if t == 600:
+                self.field(t, 2, "SpawnedCharacter", 0)
+            self.rpc(
+                t,
+                30,
+                "AbilityCastsThisRound[0]",
+                Player="private-host",
+                Round=0,
+                Slot=5,
+                CastTime=(t - 150) / 1000,
+                RoundPhase=4,
+            )
+            self.field(t, 30, "Owner", 0)
+        doc = self.project()
+        self.assertEqual([e["t"] for e in doc["events"] if e["kind"] == "ability"], [500])
+        self.assertEqual(doc["provenance"]["diagnostics"]["unplacedCast"], 3)
+
     def test_reset_transform_requires_a_body_yaw_only_and_unit_scale(self):
         for t, rotation in [(14, "(0,0,0.5)"), (16, "(0.1,0,0.5)"), (18, "(0,0,2)")]:
             self.rpc(

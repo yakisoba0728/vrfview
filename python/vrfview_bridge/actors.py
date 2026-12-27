@@ -5,7 +5,7 @@ from bisect import bisect_right
 from collections import defaultdict
 
 from .lifetimes import ActorClasses, path_at
-from .observations import class_name, coords, item, xyz
+from .observations import agent, class_name, coords, item, xyz
 from .source import timestamp
 
 
@@ -38,7 +38,7 @@ class Actors:
         return life.end if life else None
 
     def observe(self, guid, time, name, value):
-        if name in ("Instigator", "Owner") and timestamp(value):
+        if name in ("Instigator", "Owner", "PlayerState", "SpawnedCharacter") and timestamp(value):
             self.references[guid].append((time, name, value))
         elif name == "ReplicatedMovement" and isinstance(value, str):
             try:
@@ -71,6 +71,32 @@ class Actors:
         parent = self.binding(body, "Instigator", t)
         owner = self.binding(body, "Owner", t)
         return pawns.get(parent) if owner not in pawns or owner == parent else None
+
+    def cast_owner(self, guid, t, pawns, states):
+        path = self.path(guid, t)
+        if class_name(path) not in ("Smonk_PostDeath_PC", "Rift_TargetingForm_PC"):
+            return pawns.get(guid)
+        body = self.binding(guid, "Instigator", t)
+        state = self.binding(guid, "PlayerState", t)
+        owner = self.binding(guid, "Owner", t)
+        if (
+            not owner
+            or not class_name(path).startswith(f"{agent(path)}_")
+            or owner == guid
+            or owner in pawns
+            or owner in states
+            or body not in pawns
+            or states.get(state) != pawns[body]
+            or not self.current(state, t)
+            or class_name(self.path(state, t)) not in ("BombPlayerState", "Swiftplay_EoRCredits_PlayerState")
+            or class_name(self.path(body, t)) != f"{agent(path)}_PC"
+            or self.binding(body, "PlayerState", t) != state
+            or self.binding(state, "SpawnedCharacter", t) != body
+            or self.binding(body, "Owner", t) != owner
+            or self.binding(state, "Owner", t) != owner
+        ):
+            return None
+        return pawns[body]
 
     def moving(self, guid, start, end, at=None):
         times = self.times.get(guid)

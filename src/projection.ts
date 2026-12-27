@@ -22,7 +22,7 @@ type Ref = {
 }
 const scalars = { Money: 'credits', NumUltimatePoints: 'ult', AggregateAssists: 'assists' } as const
 const forms = new Set(['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'])
-const actorProperties = new Set(['Owner', 'Instigator', 'ReplicatedMovement', 'WallActivated', 'IsAlive_0', 'Multicast Destroy Smoke',
+const actorProperties = new Set(['Owner', 'Instigator', 'PlayerState', 'ReplicatedMovement', 'WallActivated', 'IsAlive_0', 'Multicast Destroy Smoke',
   'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
 const spikeProperties = new Set(['Owner', ...classes.bombFields])
 
@@ -51,7 +51,8 @@ export class Projection {
     malformedEffects: 0, noEffectPosition: 0, invalidPhaseOrder: 0, duplicateBoundaries: 0, unsegmented: 0, unplacedCast: 0, verifiedKillCredit: 0,
   }
   private actors = new ActorHistory()
-  private rounds = new RoundObservations(this.diagnostics)
+  private rounds = new RoundObservations(this.diagnostics, (id, t) => forms.has(actorName(this.actors.path(id, t))) ?
+    this.actors.controlledBody(id, t, this.spawn, this.roster) : id)
   private gear = new Gear(this.actors, this.updates)
   private spike = new SpikeObservations(this.actors)
   private fields = new Fields(this.actors, this.gear, this.diagnostics, this.rpc.bind(this), this.prop.bind(this))
@@ -145,6 +146,7 @@ export class Projection {
 
   private prop(t: number, id: number, k: string, v: unknown, group?: string, component = 0, packet?: unknown) {
     if (component && component !== id && classes.actorOnly.includes(k)) return
+    if (k === 'SpawnedCharacter') this.actors.observe(t, id, k, v)
     if (k === 'SpawnedCharacter' && time(v) && v) {
       this.claim(v, id)
       this.gear.record(t, () => this.gear.activate(t, v))
@@ -347,15 +349,7 @@ export class Projection {
     const events = this.actors.effects(resolve, players, this.diagnostics)
     const declared = time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0
     const duration = Math.max(this.end, declared)
-    const owner = (id: number, t: number) => {
-      const p = resolve(id)
-      if (p) return p
-      const life = this.actors.life(id, t)
-      if (!life || !forms.has(actorName(life.path))) return
-      const caster = this.actors.caster(life, t, resolve)
-      return caster && players[caster - 1].agent === agentCode(life.path) ? caster : undefined
-    }
-    const rounds = this.rounds.build(duration, events, resolve, owner, this.diagnostics, this.notes)
+    const rounds = this.rounds.build(duration, events, resolve, this.diagnostics, this.notes)
     for (const { event, pawn, state, target, caster, credit, source } of this.references) {
       const p = resolve(pawn, state), victim = resolve(target)
       if (event.kind === 'damage' && !victim) continue

@@ -60,7 +60,7 @@ DIRECT = {
     ),
     "engagements": r"AggregateKills",
     "ability_resources": (
-        r"AbilityCastsThisRound(\[\d+\]\.(Player|Round|RoundPhase|Slot|CastTime|CastLocation)(_.+)?)?"
+        r"PlayerState|AbilityCastsThisRound(\[\d+\]\.(Player|Round|RoundPhase|Slot|CastTime|CastLocation)(_.+)?)?"
     ),
     "firing": r"ReplayPlayContinuousEffectAtLocation\.(248|ObjectValues|VectorValues|FloatValues)",
     "firearms": r"CurrentState|AuthResourceAmount",

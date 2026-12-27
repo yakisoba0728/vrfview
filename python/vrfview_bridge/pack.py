@@ -56,7 +56,11 @@ class Projection:
         self.last_t = 0
 
     def read(self):
-        casts = CastArrays(self.subjects, self.diag)
+        casts = CastArrays(
+            self.subjects,
+            self.diag,
+            lambda actor, t: self.effects.cast_owner(actor, t, self.pawns, self.states),
+        )
         kills = {}
         recovered, timer_ends = set(), set()
         guns = None if "firearms" in self.views else Firearms()
@@ -150,7 +154,7 @@ class Projection:
         for t, p in sorted(recovered & timer_ends):
             if self.players[p - 1]["agent"] == "Grenadier":
                 self.changes.append({"t": t, "p": p, "temporary": None})
-        self.rounds.casts.extend(casts.confirmed(self.effects, self.players, self.pawns))
+        self.rounds.casts.extend(casts.confirmed())
         for p, teams in self.teams.items():
             if len(teams) == 1:
                 self.players[p - 1]["team"] = next(iter(teams))

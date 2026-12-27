@@ -187,7 +187,9 @@ test('valplay tracks shifting cast entries, equal casts, a controlled form and a
     spawn(10, '/Characters/Rift/Rift_PC'), spawn(20, '/Characters/Wushu/Wushu_PC'),
     spawn(30, '/Characters/Rift/Rift_TargetingForm_PC'),
     { type: 'server_timeline_event', event_group: 'roundStarted', word0: 9, time_ms: 0 },
-    fields(0, 30, { Instigator: 10 }), call(100, 60, 'MulticastSetPhase', { NewPhase: 4 }),
+    spawn(1, '/Game/GameModes/Bomb/BombPlayerState'),
+    fields(0, 1, { Owner: 90, SpawnedCharacter: 10 }), fields(0, 10, { Owner: 90, PlayerState: 1 }),
+    fields(0, 30, { Instigator: 10, Owner: 90, PlayerState: 1 }), call(100, 60, 'MulticastSetPhase', { NewPhase: 4 }),
     fields(400, 30, { AbilityCastsThisRound: [{ Index: 0, ...cast }] }),
     fields(410, 30, { AbilityCastsThisRound: [{ Index: 1, ...cast }] }),
     fields(420, 30, { AbilityCastsThisRound: [{ Index: 0, ...cast }, { Index: 1, ...cast }] }),
@@ -1044,4 +1046,21 @@ test('successive cast arrays match by component, multiplicity and reset even whe
   ])])
   assert.deepEqual(grouped.events.map(e => e.t), [250, 250, 250, 250])
   assert.equal(grouped.provenance.diagnostics.sparseCastArrays, 4)
+})
+
+test('controlled-form casts require the state and body to share a separate current controller', async () => {
+  const actors = table('actors', [actor(10, '/Characters/Rift/Rift_PC'), actor(30, '/Characters/Rift/Rift_TargetingForm_PC'),
+    actor(1, '/Game/GameModes/Bomb/BombPlayerState')])
+  const fields = [field(100, 30, 'Instigator', 10), field(100, 1, 'SpawnedCharacter', 10), field(100, 10, 'PlayerState', 1),
+    ...rpc(150, 80, 'MulticastSetPhase', { NewPhase: 4 })]
+  for (const [t, state, owner] of [[300, 2, 90], [400, 1, 10], [500, 1, 90], [600, 1, 90]]) {
+    fields.push(field(t, 30, 'PlayerState', state), ...[1, 10, 30].map(id => field(t, id, 'Owner', owner)))
+    if (t === 600) fields.push(field(t, 1, 'SpawnedCharacter', 0))
+    fields.push(...rpc(t, 30, 'AbilityCastsThisRound[0]', { Player: 'local-test', Round: 0,
+      Slot: 5, CastTime: (t - 150) / 1000, RoundPhase: 4 }), field(t, 30, 'Owner', 0))
+  }
+  const doc = await loadFiles([manifest(), actors, table('movement', [move(10)]), table('fields', fields),
+    table('events', [{ time1: 0, group: 'roundStarted', word0: 0 }])])
+  assert.deepEqual(doc.events.map(e => e.t), [500])
+  assert.equal(doc.provenance.diagnostics.unplacedCast, 3)
 })

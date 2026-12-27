@@ -10,7 +10,8 @@ import { lastAt } from './time.js'
 type Binding = { t: number, value: number }
 type Life = {
   t: number, end?: number, packet?: number, closePacket?: number, path: string, at?: Vec, yaw?: number
-  Owner: Binding[], Instigator: Binding[], fadeAt?: number, radius?: number | null, broken?: number
+  Owner: Binding[], Instigator: Binding[], PlayerState: Binding[], SpawnedCharacter: Binding[]
+  fadeAt?: number, radius?: number | null, broken?: number
   wallPath?: ReplayEvent['wallPath']
   vertices: { t: number, at: Vec }[], switches: { t: number, active: boolean }[]
 }
@@ -50,7 +51,7 @@ export class ActorHistory {
       last.closePacket = packet
     }
     if (opening && path && (!last || t >= (last.end ?? last.t))) {
-      list.push({ t, packet, path, at, yaw, Owner: [], Instigator: [], vertices: [], switches: [] })
+      list.push({ t, packet, path, at, yaw, Owner: [], Instigator: [], PlayerState: [], SpawnedCharacter: [], vertices: [], switches: [] })
       if (actorName(path) === 'TimedBomb') {
         this.timers.push(list.at(-1)!)
         this.timers.sort((a, b) => a.t - b.t)
@@ -114,7 +115,9 @@ export class ActorHistory {
       }
       return
     }
-    if ((k === 'Instigator' || k === 'Owner') && timestamp(v)) life[k].push({ t, value: v })
+    if ((k === 'Instigator' || k === 'Owner' || k === 'PlayerState' || k === 'SpawnedCharacter') && timestamp(v)) {
+      life[k].push({ t, value: v })
+    }
     if (dissipation.includes(k)) life.fadeAt ??= t
     if (k === 'IsAlive_0' && v === false && actorName(life.path) === 'GameObject_Thorne_E_Wall_Segment_Fortifying') life.broken ??= t
     if (k === 'WallActivated' && typeof v === 'boolean' && actorName(life.path) === screen) life.switches.push({ t, active: v })
@@ -133,6 +136,21 @@ export class ActorHistory {
     if (!form || !['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'].includes(actorName(form.path))) return
     const parent = resolve(binding(form.Instigator, t)), owner = resolve(binding(form.Owner, t))
     if (parent && (!owner || parent === owner)) return parent
+    return
+  }
+
+  controlledBody(id: number, t: number, spawn: Map<number, number>, roster: Set<number>) {
+    const form = this.life(id, t)
+    if (!form) return
+    const body = binding(form.Instigator, t), state = binding(form.PlayerState, t), owner = binding(form.Owner, t)
+    if (!body || !state || !owner || owner === id || owner === state || spawn.has(owner) || roster.has(owner) ||
+        spawn.get(body) !== state) return
+    const actor = this.life(body, t), player = this.life(state, t)
+    const source = agentCode(form.path)
+    if (actor && player && source && actorName(form.path).startsWith(source + '_') && actorName(actor.path) === source + '_PC' &&
+        ['BombPlayerState', 'Swiftplay_EoRCredits_PlayerState'].includes(actorName(player.path)) &&
+        binding(actor.PlayerState, t) === state && binding(player.SpawnedCharacter, t) === body &&
+        binding(actor.Owner, t) === owner && binding(player.Owner, t) === owner) return body
     return
   }
 
