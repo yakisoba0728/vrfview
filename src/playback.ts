@@ -82,7 +82,11 @@ export class Replay {
       const t = event.t
       const list = this.stats.get(id)!
       const stats: Moment & Stats = { ...(list.at(-1) ?? { kills: 0, deaths: 0 }), t }
-      if (key === 'death') { stats.deaths++; stats.death = event }
+      if (key === 'death') {
+        // A self-attributed Spike detonation ends the life without advancing AggregateDeaths.
+        if (event.p !== id || !event.weapon || labelFor('weapons', event.weapon) !== 'Spike') stats.deaths++
+        stats.death = event
+      }
       if (key === 'kill') stats.kills++
       if (key === 'revive') stats.death = undefined
       list.push(stats)

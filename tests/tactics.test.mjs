@@ -25,6 +25,17 @@ function replay(events, extra) {
 const at = (m, t, id = 1) => m.frame(t).players.find(p => p.id === id)
 const tags = (m, e, i = 0) => m.analysis[i].kills.get(e) ?? {}
 
+test('a self-attributed Spike explosion ends the life without increasing scoreboard deaths', () => {
+  const m = replay([kill(10200, 1, 1, { weapon: 'Spike' }), kill(10200, 2, 2, { weapon: 'Raze' }),
+    kill(16300, 6, 1, { weapon: 'Vandal' })])
+  assert.equal(at(m, 10200).deadAt, 10200)
+  assert.equal(at(m, 10200).deaths, 0)
+  assert.equal(at(m, 10200, 2).deaths, 1)
+  assert.equal(at(m, 16300).deaths, 1)
+  assert.equal(at(m, 10200).kills, 0)
+  assert.equal(at(m, 10200).deaths, 0)
+})
+
 test('first blood and trades require attributed opponents in the same live round, strictly within (0, 5s]', () => {
   for (const dt of [0, 1, 4999, 5000, 5001]) {
     const first = kill(400, 1, 6), trade = kill(400 + dt, 7, 1)
