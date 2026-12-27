@@ -751,7 +751,7 @@ test('packed, JSONL and paired Valplay preserve unknown shield life, measured ze
   for (const data of [packed, jsonl, valplay]) {
     const { counts, layers } = data.provenance
     assert.deepEqual([counts.armor, counts.regenPool, counts.ultReady, layers.ultReady], [1, 1, 0, 'unavailable'])
-    assert.equal(Object.keys(layers).length, Object.keys(counts).length)
+    assert.deepEqual(new Set(Object.keys(layers)), new Set(Object.keys(counts)))
     const game = new Replay(data)
     const shield = (t, m = game) => {
       const p = player(m, t)

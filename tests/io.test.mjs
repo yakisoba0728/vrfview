@@ -8,17 +8,22 @@ import { errorNotice } from '../dist/i18n.js'
 import { Replay } from '../dist/playback.js'
 
 const file = (name, rows) => new File([rows.map(r => JSON.stringify(r)).join('\r\n')], name)
-test('native gzip magic detection rejects malformed input and accepts a v1 bundle', async () => {
+test('native gzip magic detection rejects malformed input and accepts a v1 bundle', async t => {
   const b = demo()
   b.tracks = [{ p: 1, samples: [0, 1, 2, 3, 4, 5] }]
   const raw = JSON.stringify(b)
   assert.deepEqual((await parseBundle(new Blob([gzipSync(raw)]))).tracks, b.tracks)
   assert.equal((await loadFiles([new File([raw], 'game.vrfview.json')])).version, 1)
-  await assert.rejects(() => parseBundle(new Blob([new Uint8Array([31, 139, 0])])))
-  await assert.rejects(() => parseBundle(new Blob(['{}'])))
+  await assert.rejects(() => parseBundle(new Blob([new Uint8Array([31, 139, 0])])), err => errorNotice(err).key === 'jsonError')
+  await assert.rejects(() => parseBundle(new Blob(['{}'])), err => errorNotice(err).key === 'bundleError')
   const gone = { slice() { throw new DOMException('file changed', 'NotReadableError') } }
   await assert.rejects(() => parseBundle(gone), err => errorNotice(err).key === 'fileReadError')
   await assert.rejects(() => parseBundle(new Blob(['bad'])), err => errorNotice(err).key === 'jsonError')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'DecompressionStream')
+  t.after(() => Object.defineProperty(globalThis, 'DecompressionStream', previous))
+  Object.defineProperty(globalThis, 'DecompressionStream', { configurable: true, value: undefined })
+  await assert.rejects(() => parseBundle(new Blob([gzipSync(raw)])), err => errorNotice(err).key === 'gzipError')
+  assert.equal((await parseBundle(new Blob([raw]))).version, 1)
 })
 
 test('Valplay actor, property, RPC, shot and server timeline rows resolve with no account metadata', async () => {

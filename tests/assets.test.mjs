@@ -341,15 +341,19 @@ test('an empty main catalogue is recoverable and cannot replace valid stale data
   const online = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [rifle] }))
   const load = () => catalog('weapons', new AbortController().signal)
   assert.equal((await load())[0].displayName, rifle.displayName)
+  assert.equal(online.mock.callCount(), 1)
   assert.equal(deleted, 1)
   assert.equal(writes, 1)
   rows = [rifle]
   stale = true
   online.mock.mockImplementation(async () => Response.json({ data: [] }))
   assert.equal((await load())[0].displayName, rifle.displayName)
+  assert.equal(online.mock.callCount(), 2)
+  assert.equal(deleted, 1)
   assert.equal(writes, 1)
   rows = [null]
   await assert.rejects(load)
+  assert.equal(online.mock.callCount(), 3)
   assert.equal(deleted, 2)
 })
 

@@ -100,15 +100,19 @@ try {
     const json = await new Response(gzip.stream().pipeThrough(new DecompressionStream('gzip'))).text()
     const worker = new Worker('./import-worker.js', { type: 'module' })
     const read = (content, name) => new Promise((done, fail) => {
-      worker.onmessage = ({ data }) => { if (data.progress === undefined) done(data) }
-      worker.onerror = fail
+      const reject = () => { clearTimeout(timer); fail(new Error('Worker failed on ' + name)) }
+      const timer = setTimeout(reject, 8000)
+      worker.onmessage = ({ data }) => { if (data.progress === undefined) { clearTimeout(timer); done(data) } }
+      worker.onerror = worker.onmessageerror = reject
       worker.postMessage([new File([content], name)])
     })
     try {
       for (const [data, name] of [[json, 'same.json'], [gzip, 'same.json.gz']]) {
         if (JSON.stringify((await read(data, name)).bundle) !== json) return false
       }
-      if (!(await read(gzip.slice(0, gzip.size - 8), 'incomplete.json.gz')).error) return false
+      const rejected = await read(gzip.slice(0, gzip.size - 8), 'incomplete.json.gz')
+      if (rejected.error?.key !== 'jsonError' || 'bundle' in rejected) return false
+      if (JSON.stringify((await read(gzip, 'recovery.json.gz')).bundle) !== json) return false
     } finally { worker.terminate() }
     const choose = (id, file) => {
       const transfer = new DataTransfer(), picker = document.getElementById(id)

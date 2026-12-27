@@ -4,20 +4,20 @@ import gzip
 import io
 import json
 import math
-import subprocess
 import sys
 import tempfile
 import unittest
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge import pack
-from vrfview_bridge.cli import main, write_bundle
+from vrfview_bridge.cli import _run, main, write_bundle
 from vrfview_bridge.effects import Effects
 from vrfview_bridge.source import Export
 from vrfview_bridge.spike import observed_site
@@ -458,39 +458,42 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
             self.assertEqual(main(["--export", str(self.export), "--out", str(dest)]), 0)
         self.assertEqual(json.loads(dest.read_bytes()), pack(self.export))
 
-    @unittest.skipIf(sys.platform == "win32", "POSIX executable fixture")
     def test_cli_temp_export_cleanup(self):
-        fake = self.folder / "tool"
+        fake = self.folder / "test tool.py"
         fake.write_text(
-            "#!/bin/sh\n"
-            'if [ "$1" = "--version" ]; then echo "vrfkit 8.1.2"; exit 0; fi\n'
-            'test "$1" = export && test "$3" = --checkpoints && test "$4" = --out || exit 3\n'
-            f'printf "%s" "$5" > "{self.folder / "where"}"\n'
-            f'cp -R "{self.export}" "$5"\n',
+            """import shutil, sys
+from pathlib import Path
+root = Path(__file__).parent
+if sys.argv[1:] == ["--version"]:
+    print("vrfkit 8.1.2")
+    sys.exit(0)
+if sys.argv[1:5] != ["export", str((root / "fake.vrf").resolve()), "--checkpoints", "--out"]:
+    sys.exit(3)
+(root / "where").write_text(sys.argv[5], encoding="utf-8")
+shutil.copytree(root / "export", sys.argv[5])
+sys.exit(int((root / "fail").exists()))
+""",
             encoding="utf-8",
         )
-        fake.chmod(0o700)
+
+        def launch(args, capture=False):
+            self.assertEqual(args[0], str(fake))
+            return _run([sys.executable, *args], capture)
+
         target = self.folder / "view.json"
-        script = Path(__file__).resolve().parents[1] / "vrfview_pack.py"
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-W",
-                "error",
-                script,
-                "--vrf",
-                self.folder / "fake.vrf",
-                "--vrfkit",
-                fake,
-                "--out",
-                target,
-            ],
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(Path((self.folder / "where").read_text()).exists())
-        self.assertEqual(json.loads(target.read_bytes())["provenance"]["vrfkitVersion"], "8.1.2")
+        args = ["--vrf", str(self.folder / "fake.vrf"), "--vrfkit", str(fake), "--out", str(target)]
+        for status in (0, 2):
+            with (
+                patch("vrfview_bridge.cli._run", launch),
+                redirect_stderr(io.StringIO()),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(main(args), status)
+            where = self.folder / "where"
+            self.assertFalse(Path(where.read_text(encoding="utf-8")).parent.exists())
+            self.assertEqual(json.loads(target.read_bytes())["provenance"]["vrfkitVersion"], "8.1.2")
+            where.unlink()
+            (self.folder / "fail").touch()
 
 
 if __name__ == "__main__":
