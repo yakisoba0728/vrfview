@@ -254,7 +254,10 @@ class SpikeLog:
     def _carrier(self, t, end, owner, report, order):
         kind = report and report["holder_kind"]
         life = self.actors.current(owner, t, order.packet)
-        loose = class_name(life and life.row.get("class_path")) in {
+        # A new pickup can open later that tick. This establishes only a drop, never a player.
+        lives = self.actors.lives.get(owner, ())
+        pickup = self.actors.current(owner, t) if len(lives) == 1 and lives[0].start == t else life
+        loose = class_name(pickup and pickup.row.get("class_path")) in {
             "EquippableGroundPickup",
             "EquippablePickupProjectile",
             "GroundPickup",

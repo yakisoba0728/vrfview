@@ -103,6 +103,12 @@ export class ActorHistory {
     return lives?.length === 1 && t < lives[0].t ? lives[0].path : this.path(id, t, packet)
   }
 
+  pickupPath(id: number, t: number, packet?: number) {
+    // A Spike handoff can precede its new pickup's opening packet on the same tick.
+    const lives = this.lives.get(id)
+    return lives?.length === 1 && lives[0].t === t ? this.path(id, t) : this.path(id, t, packet)
+  }
+
   mark(packet?: unknown): Mark {
     return { ordinal: this.ordinal, packet: num(packet) }
   }

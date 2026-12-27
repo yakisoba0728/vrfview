@@ -1171,6 +1171,21 @@ async function propertyProjections(actors, rows) {
   ])
 }
 
+test('a new pickup may open after the Spike handoff on the same tick, without borrowing a reused or later actor', async () => {
+  for (const path of ['/EquippableGroundPickup', '/EquippablePickupProjectile']) {
+    for (const [reuse, delay, accepted] of [[false, 0, true], [true, 0, false], [false, 1, false]]) {
+      const actors = [actor(5, '/BombEquippable'), ...reuse ? [actor(6, path, 100), close(6, 180)] : [],
+        { ...actor(6, path, 200 + delay, 350), packet_id: 31 }]
+      const fields = [field(200, 5, 'Owner', 6, { packet_id: 30 })]
+      const doc = await loadFiles([manifest(), table('actors', actors), table('fields', fields), table('movement', [move(10)])])
+      assert.deepEqual(doc.events.filter(e => e.kind === 'drop').map(e => [e.t, e.at]), accepted ? [[200, [350, 200, 5]]] : [])
+      const replay = new Replay(doc)
+      assert.deepEqual([200, 199, 200].map(t => replay.frame(t).spike?.status),
+        accepted ? ['dropped', undefined, 'dropped'] : Array(3).fill(undefined))
+    }
+  }
+})
+
 test('Wingman handoffs see only references available by their packet and row', async () => {
   const actors = [[10, '/Characters/AggroBot/AggroBot_PC'], [20, '/Characters/Wushu/Wushu_PC'],
     [5, '/BombEquippable'], [7, '/Characters/AggroBot/Pawn_Aggrobot_SeekerNade', 100]]

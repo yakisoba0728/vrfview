@@ -195,7 +195,7 @@ export class SpikeObservations {
       const stop = Math.min(end ?? Infinity, this.owners[i + 1]?.t ?? Infinity, close ?? Infinity)
       if (stop <= t) continue
       const interval = { t, end: Number.isFinite(stop) ? stop : undefined }
-      const leaf = actorName(this.actors.path(actor, t, mark.packet))
+      const leaf = actorName(this.actors.pickupPath(actor, t, mark.packet))
       if (loose.has(leaf)) {
         events.push({ ...interval, kind: 'drop', ...this.actors.position(actor, t, stop) })
         continue

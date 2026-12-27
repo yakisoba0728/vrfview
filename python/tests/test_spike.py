@@ -124,6 +124,21 @@ class SpikeTests(unittest.TestCase):
             ],
         )
 
+    def test_same_tick_pickup_can_open_after_handoff_only_for_an_unambiguous_new_actor(self):
+        for name in ("EquippableGroundPickup", "EquippablePickupProjectile"):
+            for reuse, delay, accepted in [(False, 0, True), (True, 0, False), (False, 1, False)]:
+                source = [row for row in self.source.actors if row["actor_net_guid"] != 6]
+                pickup = next(row for row in self.source.actors if row["actor_net_guid"] == 6)
+                if reuse:
+                    source.extend([pickup, dict(pickup, event="close", time_ms=180)])
+                source.append(dict(pickup, class_path="/" + name, time_ms=200 + delay, packet_id=31))
+                actors = Actors(SimpleNamespace(actors=source, classes={}, diag=Counter()), [])
+                spike = SpikeLog(actors, {}, self.players, {11: 1, 12: 2})
+                events = []
+                spike.observe(200, 4, None, "Owner", {"": 6}, events, FieldOrder(1, 30))
+                spike.enrich(events)
+                self.assertEqual(events, [{"kind": "drop", "t": 200, "at": [1, 2, 3]}] if accepted else [])
+
     def test_instigator_at_handoff_in_direct_and_reported_custody(self):
         rows = [
             (200, 30, 4, 7),
