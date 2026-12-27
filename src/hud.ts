@@ -5,6 +5,7 @@ import { details } from './details.js'
 import { EventLog } from './event-log.js'
 import { clamp } from './geometry.js'
 import { language, number, phaseName, t } from './i18n.js'
+import type { ReplayEvent } from './model.js'
 import { labelFor } from './names.js'
 import { preciseTime } from './playback.js'
 import type { Frame } from './playback.js'
@@ -21,7 +22,7 @@ export class Hud {
   private lastRound = -1
   private lastPost = false
   private objectiveKey = ''
-  private spotlightKey = ''
+  private spotlightEvent?: ReplayEvent
   private preview = ''
   private scale = 0
 
@@ -49,7 +50,8 @@ export class Hud {
   }
 
   invalidate() {
-    this.objectiveKey = this.spotlightKey = ''
+    this.objectiveKey = ''
+    this.spotlightEvent = undefined
     this.roster.invalidate()
     this.log.invalidate()
     this.strip.invalidate()
@@ -132,12 +134,11 @@ export class Hud {
     const { selectedEvent: e, replay, info, art } = this.board, node = el('spotlight')
     if (!e || e.t !== frame.t) {
       if (!node.hidden) { node.hidden = true; node.replaceChildren() }
-      this.spotlightKey = ''
+      this.spotlightEvent = undefined
       return
     }
-    const key = [e.kind, e.t, e.p, e.target, replay.killIndex.get(e)].join()
-    if (this.spotlightKey === key) return
-    this.spotlightKey = key
+    if (this.spotlightEvent === e) return
+    this.spotlightEvent = e
     const kill = e.kind === 'kill' ? replay.engagement(e) : undefined
     const title = join(preciseTime(e.t - frame.round.start), kill ? info.name(e.p) + ' → ' + info.name(e.target) : info.describe(e))
     const facts = kill && join(e.weapon ? art.weapon(e.weapon) : info.skill(e)?.name, e.head && t('headshot'),

@@ -177,3 +177,27 @@ test('a plant observed after elimination remains visible without a live pulse or
   assert.ok(b.paint.some(([key, image]) => key === 'drawImage' && image === b.art.spike))
   assert.equal(b.paint.filter(([key]) => key === 'arc').length, 1)
 })
+
+test('map targeting holds observed cursor motion and replaces the selection with both confirmed points', () => {
+  const board = scene()
+  const art = {}
+  board.art.skill = () => ({ image: art, slot: 'Grenade' })
+  const base = { p: 1, kind: 'ability', slot: 5, at: [32, 65, 0] }
+  const cursor = { ...base, targeting: 'cursor', t: 100, end: 450, motion: [200, 85, 95, 0, 400, 105, 80, 0] }
+  const click = { ...base, targeting: 'single', t: 460 }
+  const confirmed = { ...base, targeting: 'multi', t: 480, points: [[32, 65], [51, 103]] }
+  const state = (t, effects) => ({ t, effects, round: { attack: 'Red' }, players: [{ id: 1, team: 'Red' }] })
+  effect(board, cursor, state(300, [cursor]), m)
+  assert.equal(board.paint.length, 0)
+  board.layers.targeting = true
+  board.art.map = { transform: [0.012, 0, 0, 0.01, 0, 0] }
+  effect(board, cursor, state(300, [cursor]), m)
+  assert.equal(board.hotspots.length, 0)
+  board.art.map = { transform: [0.01, 0, 0, 0.01, 0, 0] }
+  effect(board, cursor, state(300, [cursor]), m)
+  assert.deepEqual(board.hotspots[0].q, [85, 95])
+  assert.ok(board.paint.some(([key, dash]) => key === 'setLineDash' && dash.length > 0))
+  for (const e of [click, confirmed]) effect(board, e, state(490, [click, confirmed]), m)
+  assert.deepEqual(board.hotspots.slice(1).map(h => h.q), confirmed.points)
+  assert.equal(board.paint.filter(([key, img]) => key === 'drawImage' && img === art).length, 3)
+})

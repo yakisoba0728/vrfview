@@ -41,6 +41,30 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   const { ctx, layers, camera } = board
   const position = positionAt(e, frame.t)
   const q = position && project(m, position)
+  if (e.targeting) {
+    if (!layers.targeting || !q || !position) return
+    const cursor = e.targeting === 'cursor'
+    if (cursor && board.art.map && !board.custom) {
+      const uv = project(board.art.map.transform, position)
+      if (uv.some(v => v < 0 || v > 1)) return
+    }
+    if (!cursor && frame.effects.some(other => other.targeting === 'multi' && other.p === e.p &&
+        other.slot === e.slot && (other.t > e.t || other.t === e.t && e.targeting === 'single'))) return
+    const player = frame.players.find(p => p.id === e.p)
+    const tint = color(side(player?.team, frame.round))
+    const points = e.points?.length ? e.points.map(([x, y]) => apply(m, x, y)) : [q]
+    ctx.save()
+    if (cursor) { ctx.setLineDash([3, 3]); ctx.globalAlpha = 0.75 }
+    const pulse = board.reduceMotion ? 0 : (frame.t - e.t) / 750
+    for (const point of points) {
+      if (!cursor) ctx.globalAlpha = clamp(1 - pulse, 0, 1)
+      ring(ctx, point, cursor ? 13 : 14 + pulse * 14, 1, tint, cursor ? 1.5 : 2)
+      if (!cursor) ctx.globalAlpha = 1
+      if (!skillIcon(board, e, frame, point, cursor ? 11 : 15, tint)) disc(ctx, point, 4, tint, '#091018')
+    }
+    ctx.restore()
+    return
+  }
   if (e.summon) {
     if (!q || !layers.summon) return
     if (layers.spike && frame.spike?.carrierProxy && frame.spike.carrier === e.p && e.slot === 4) return

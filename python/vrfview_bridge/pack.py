@@ -29,6 +29,7 @@ from .observations import (
 from .rounds import Cast, CastArrays, RoundLog
 from .source import Export, finite, public, timestamp, version_text
 from .spike import SpikeLog
+from .targeting import map_targets
 from .views import collect
 
 SCALARS = {"Money": "credits", "NumUltimatePoints": "ult", "AggregateAssists": "assists"}
@@ -370,6 +371,16 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     projection.read()
     tracks = projection.tracks(hz)
     projection.enrich()
+    projection.events.extend(
+        map_targets(
+            views.get("map_targeting"),
+            projection.effects,
+            projection.players,
+            projection.pawns,
+            projection.subjects,
+            tracks,
+        )
+    )
     rounds = projection.rounds.segments(tracks, projection.last_t, projection.events)
     projection.rounds.timeline(rounds, projection.events, projection.spike)
     attach_engagements(views.get("engagements"), rounds, projection.events, projection.states, source.diag)

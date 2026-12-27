@@ -391,7 +391,15 @@ def shot(export, t, raw, tags, states):
 
 
 def coverage(bundle, export, views, direct_resets=()):
-    events = Counter("summon" if e.get("summon") else e["kind"] for e in bundle["events"])
+    events = Counter()
+    for event in bundle["events"]:
+        mode = event.get("targeting")
+        if mode == "cursor":
+            events["mapCursor"] += 1 + len(event.get("motion", ())) // 4
+        elif mode:
+            events["mapClicks"] += 1
+        else:
+            events["summon" if event.get("summon") else event["kind"]] += 1
     snapshots = Counter(
         k for s in bundle["states"] for k, v in s.items() if k not in ("p", "t") and v is not None
     )
@@ -423,6 +431,8 @@ def coverage(bundle, export, views, direct_resets=()):
         "revive": "fields",
         "ability": "fields",
         "summon": "movement",
+        "mapCursor": "map_targeting",
+        "mapClicks": "map_targeting",
         "ultimate": "fields",
         "patch": "ground_volumes",
         "cells": "cellular_patches",
@@ -487,7 +497,11 @@ def coverage(bundle, export, views, direct_resets=()):
             for e in bundle["events"]
         ):
             layers[key] = "partial"
-    totals["actorMotion"] = sum(len(e.get("motion", [])) // 4 for e in bundle["events"])
+    totals["actorMotion"] = sum(
+        len(e.get("motion", [])) // 4 for e in bundle["events"] if not e.get("targeting")
+    )
+    if export.diag.get("offMapCursor") and totals["mapCursor"]:
+        layers["mapCursor"] = "partial"
     layers["actorMotion"] = (
         "present" if totals["actorMotion"] else "empty" if "actor_tracks" in views else "unavailable"
     )

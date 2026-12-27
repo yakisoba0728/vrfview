@@ -8,6 +8,7 @@ import type { Frame } from './playback.js'
 import { active, button, el, escapeHTML as esc, select } from './ui.js'
 
 function matches(e: ReplayEvent, mode: string) {
+  if (e.targeting) return e.targeting !== 'cursor' && mode === 'utility'
   if (mode === 'kill') return e.kind === 'kill'
   if (mode === 'combat') return e.kind === 'damage' || e.kind === 'shot'
   if (mode === 'spike') return objective.has(e.kind)

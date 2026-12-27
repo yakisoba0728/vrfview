@@ -6,7 +6,7 @@ import { escapeHTML as esc } from './ui.js'
 
 const layerKeys = new Set<MessageKey>([...KINDS, 'movement', 'teams', 'players', 'rounds', 'credits', 'weapon',
   'armor', 'armorType', 'regenPool', 'hp', 'overheal', 'ult', 'assists', 'actorMotion', 'loadouts', 'equippedSlot', 'summon',
-  'respawnPoses', 'magazineAmmo', 'reserveAmmo', 'reloading', 'temporary'])
+  'respawnPoses', 'magazineAmmo', 'reserveAmmo', 'reloading', 'temporary', 'mapClicks', 'mapCursor'])
 const availability: Record<Status, MessageKey> = {
   present: 'present', unavailable: 'unavailable', partial: 'limited', empty: 'empty',
 }
@@ -58,4 +58,5 @@ const diagnostics: Record<string, MessageKey> = {
   noEffectPosition: 'noEffectPosition', preRoundEvent: 'preRoundEvent', unplacedAttempts: 'unplacedAttempts',
   unplacedMotion: 'unplacedMotion', unverifiedEventLayout: 'unverifiedLayout', unverifiedFieldLayout: 'unverifiedField',
   unverifiedClutches: 'unverifiedClutches', verifiedKillCredit: 'verifiedKillCredit',
+  unplacedTarget: 'unplacedTarget', offMapCursor: 'offMapCursor',
 }

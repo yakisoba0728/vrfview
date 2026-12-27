@@ -12,7 +12,7 @@ import { el, image, select } from './ui.js'
 const groups = {
   map: ['image', 'callouts', 'markers', 'corridors', 'grid', 'drawings'],
   players: ['players', 'labels', 'cones', 'health', 'guns', 'height', 'dead'],
-  skills: ['ability', 'summon', 'smoke', 'wall', 'ground', 'cells', 'trap', 'blind', 'shots', 'damage', 'kills', 'spike'],
+  skills: ['ability', 'targeting', 'summon', 'smoke', 'wall', 'ground', 'cells', 'trap', 'blind', 'shots', 'damage', 'kills', 'spike'],
 } as const satisfies Record<string, (keyof typeof displayOptions)[]>
 
 const keys: [MessageKey, string[]][] = [

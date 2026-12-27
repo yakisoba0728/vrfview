@@ -9,6 +9,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge.effects import BARRIER, SCREEN, SECTION, Effects
 from vrfview_bridge.observations import placement
+from vrfview_bridge.targeting import map_targets
 
 
 def actor(guid, name, agent, start=100, end=600, x=0, yaw=0):
@@ -161,3 +162,64 @@ class EffectsTests(unittest.TestCase):
         self.assertEqual(effects.dropped(11, 710, None), {"at": [35, 100, 50], "motion": [750, 750, 0, 0]})
         self.assertEqual(effects.end(11, 110), 600)
         self.assertEqual(effects.end(11, 710), 900)
+
+
+class TargetingTests(unittest.TestCase):
+    def setUp(self):
+        self.actors = scene(actor(70, "Smonk_PostDeath_PC", "Smonk"))
+        self.players = [{"agent": "Smonk"}, {"agent": "Sarge"}]
+        self.path = "/Game/Characters/Smonk/Ability_Smonk_E_MapTargetSmokeV2_C"
+
+    def row(self, t, mode, *points):
+        return {
+            "mode": mode,
+            "time_ms": t,
+            "ability": 25,
+            "path": self.path,
+            "owner": 10,
+            "subject": "local",
+            "points": points,
+            "round": 1,
+            "source": "typed row",
+        }
+
+    def project(self, rows):
+        tracks = [{"p": 1, "samples": [90, 10, 0, 0, 90, 0, 100, 20, 1, 0, 100, 1]}]
+        return list(map_targets(rows, self.actors, self.players, {10: 1, 20: 2}, {"local": 1}, tracks))
+
+    def test_cursor_run_omits_missing_positions_and_gaps(self):
+        records = [
+            self.row(100, "cursor", (10, 20, 30)),
+            self.row(145, "cursor", (40, 50, 60)),
+            self.row(145, "cursor", (44, 56, 68)),
+            self.row(170, "cursor", (6000000, 5000000, 0)),
+            self.row(198, "cursor", (88, 77, 66)),
+            self.row(750, "cursor", (95, 65, 81)),
+        ]
+        a, b, c = self.project(records)
+        self.assertEqual(a["at"], [10, 20, 30])
+        self.assertEqual(a["motion"], [145, 44, 56, 68])
+        self.assertEqual([a["end"], b["end"], c["end"]], [146, 199, 751])
+        self.assertEqual(self.actors.diag["offMapCursor"], 1)
+
+    def test_confirmed_calls_keep_their_own_role_and_require_consistent_caster_evidence(self):
+        one = self.row(160, "single", (5, 6, 7))
+        two = self.row(160, "multi", (5, 6, 7), (8, 9, 10))
+        post = dict(one, owner=70, subject=None, path="/Game/Characters/Smonk/Ability_Smonk_E_PostDeath_C")
+        self.actors.observe(70, 150, "Instigator", 10)
+        events = self.project(
+            [
+                one,
+                two,
+                dict(one, owner=20),
+                dict(two, source="unrecognized"),
+                dict(two, source="child rows (window disagrees)"),
+                dict(one, points=[None]),
+                dict(post, time_ms=149),
+                post,
+            ]
+        )
+        self.assertEqual([e["targeting"] for e in events], ["single", "multi", "single"])
+        self.assertEqual(events[1]["points"], [[5, 6], [8, 9]])
+        self.assertTrue(all(e["p"] == 1 and e["slot"] == 5 for e in events))
+        self.assertEqual(self.actors.diag["unplacedTarget"], 5)

@@ -19,7 +19,7 @@ import type { Frame, Heat, PlayerFrame, Pose } from './playback.js'
 import { Terrain, polyline } from './terrain.js'
 
 export type Layer = keyof typeof displayOptions | 'heat'
-const optional = new Set<Layer>(['grid', 'guns', 'heat', 'health', 'height', 'labels', 'cones', 'shots', 'damage', 'cells'])
+const optional = new Set<Layer>(['grid', 'guns', 'heat', 'health', 'height', 'labels', 'cones', 'shots', 'damage', 'cells', 'targeting'])
 export const defaultLayers = () => Object.fromEntries([...Object.keys(displayOptions), 'heat'].map(k =>
   [k, !optional.has(k as Layer)])) as Record<Layer, boolean>
 

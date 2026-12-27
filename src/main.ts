@@ -271,7 +271,7 @@ input('assets').onchange = () => {
 function preset(detail = false) {
   board.preset = detail ? 'analyze' : 'watch'
   board.layers = defaultLayers()
-  if (detail) Object.assign(board.layers, { guns: true, health: true, labels: true, shots: true, damage: true, cones: true, cells: true })
+  if (detail) Object.assign(board.layers, { guns: true, health: true, labels: true, shots: true, damage: true, cones: true, cells: true, targeting: true })
   board.trail = detail ? 3 : 0
   board.heat = { mode: 'positions', who: 'all', all: false }
   syncLayers()

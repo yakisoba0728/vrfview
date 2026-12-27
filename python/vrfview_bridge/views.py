@@ -15,12 +15,14 @@ import pyarrow.parquet as pq
 from .combat import read_engagements
 from .firearms import firearm_states
 from .source import counters, timestamp
+from .targeting import readings
 
 # Each report is produced in isolation and removed before the next one starts.
 REPORTS = {
     "rounds": None,
     "engagements": "rounds",
     "ability_resources": "casts",
+    "map_targeting": None,
     "lives": "calls",
     "spike_carrier": None,
     "spike_interactions": None,
@@ -38,7 +40,7 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
     if tools is None:
         provenance["notes"].append(
             "Direct Parquet projection. Pass --tools for validated blinds, "
-            "cell geometry, moving effects, spike attempts and firing reports."
+            "cell geometry, map targeting, engagements and firing reports."
         )
         return {}
     views = {}
@@ -73,9 +75,11 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
             tracks = Path(work) / "tracks.parquet"
             if name == "active_effects":
                 flags.extend(("--tracks", tracks))
-            if name == "spike_interactions":
+            if name in ("spike_interactions", "map_targeting"):
                 destination = Path(work) / "view.json"
                 flags[-1] = destination
+                if name == "map_targeting" and (root / "checkpoint_fields.parquet").is_file():
+                    flags.append("--recover-unresolved")
             try:
                 result = subprocess.run(
                     [sys.executable, "-B", script.resolve(), *flags],
@@ -220,13 +224,13 @@ def _read(name, report, destination, tracks, status):
         status["counts"] = counters(data.get("counts", {}))
         status["rejections"] = counters(data.get("rejection_reasons", {}))
     result = {}
-    if name == "spike_interactions":
+    if name in ("spike_interactions", "map_targeting"):
         data = json.loads(destination.read_bytes())
-        if data.get("schema_version") != 1:
+        if data.get("schema_version") not in ((1, 2) if name == "map_targeting" else (1,)):
             status["status"] = "unsupported"
             return {}
         status["counts"] = counters(data.get("counts", {}))
-        result[name] = _attempts(data)
+        result[name] = _attempts(data) if name == "spike_interactions" else list(readings(data))
     elif name == "armor":
         result[name] = _armor(destination)
     elif name == "engagements":

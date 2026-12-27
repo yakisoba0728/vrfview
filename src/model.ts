@@ -86,6 +86,7 @@ export type ReplayEvent = {
   section?: 1 | 2
   viaProxy?: 'Wingman'
   summon?: true
+  targeting?: 'cursor' | 'single' | 'multi'
   ammo?: number
   burst?: number
   slot?: number
@@ -263,6 +264,13 @@ export function validate(value: unknown): Bundle {
           ['carry', 'planting', 'plant', 'defusing', 'defuse'].includes(e.kind), 'spike proxy')
         check(e.summon === undefined || e.summon === true && e.kind === 'ability' &&
           finite(e.slot) && [3, 4, 5, 9].includes(e.slot) && e.end !== undefined && e.at !== undefined, 'summon')
+        if (e.targeting !== undefined) {
+          check(e.kind === 'ability' && !e.summon && id(e.p) && (e.slot === 5 || e.slot === 9) &&
+            e.at !== undefined && (e.targeting === 'single' || e.targeting === 'multi' ||
+              e.targeting === 'cursor' && e.end !== undefined && e.end > e.t), 'map targeting')
+          check(e.targeting === 'multi' || e.points === undefined, 'multiple targets')
+          check(e.targeting === 'cursor' || e.motion === undefined, 'moving click')
+        }
         check(e.outcome === undefined || (typeof e.outcome === 'string' &&
           ['planted', 'cancelled', 'superseded', 'open_at_end', 'completed', 'bomb_closed'].includes(e.outcome)),
           'interaction result')
@@ -271,6 +279,7 @@ export function validate(value: unknown): Bundle {
           check(Array.isArray(a) && a.length > 0 && a.length % 4 === 0, 'actor motion stride')
           for (let i = 0; i < a.length; i += 4) {
             check(timestamp(a[i]) && a[i] >= e.t && (!i || a[i] > a[i - 4]), 'actor motion order')
+            if (e.targeting === 'cursor') check(finite(e.end) && a[i] < e.end, 'cursor duration')
             check(spatial(a[i + 1]) && spatial(a[i + 2]) && spatial(a[i + 3]), 'actor position')
           }
         }

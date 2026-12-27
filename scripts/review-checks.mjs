@@ -181,9 +181,9 @@ async function verifyKeyboard(ctx) {
     }
   }
   await click('#analyze')
-  assert.ok(await js('["cones","labels","shots","damage","health"].every(k=>document.querySelector("[data-layer="+k+"]").checked)'))
+  assert.ok(await js('["cones","labels","shots","damage","health","targeting"].every(k=>document.querySelector("[data-layer="+k+"]").checked)'))
   await click('#watch')
-  assert.ok(await js('["cones","labels","shots","damage","health"].every(k=>!document.querySelector("[data-layer="+k+"]").checked)'))
+  assert.ok(await js('["cones","labels","shots","damage","health","targeting"].every(k=>!document.querySelector("[data-layer="+k+"]").checked)'))
   await key('Escape')
   assert.ok(await js(focused(layers)))
   await key(' ')
@@ -288,6 +288,39 @@ async function verifyClock({ seek, attempt, replay, round, js, lang, synthetic, 
       await capture('-defuse')
     } else if (synthetic && t === moment) assert.equal(result.clock, '0:40.0')
   }
+}
+
+async function verifyTargeting({ replay, js, lang, seek, inspect, click, key, select, capture }) {
+  const choices = replay.data.events.filter(e => e.targeting === 'multi')
+  const target = choices.find(e => e.points?.length > 1) ?? choices[0]
+  if (!target) return false
+  await seek(target.t)
+  await click(layers)
+  await click('#analyze')
+  await key('Escape')
+  await click(events)
+  await select('#event-filter', 'utility')
+  const label = format(lang, 'aimMulti', target.points?.length ?? 1)
+  const row = await js(`[...document.querySelectorAll('.log-row[data-time="${target.t}"]')]
+    .find(b=>b.textContent.includes(${JSON.stringify(label)}))?.dataset.entry`)
+  assert.ok(row, 'Confirmed location missing from the utility log')
+  assert.ok(!await js(`document.querySelector('#log').textContent.includes(${JSON.stringify(format(lang, 'aimPreview'))})`))
+  await click('.log-row[data-entry="' + row + '"]')
+  assert.equal(await js(pos), target.t)
+  assert.ok(await js(`document.querySelector("#spotlight").title.includes(${JSON.stringify(format(lang, 'clickNote'))})`))
+  if (await js('!!window.paintQA')) {
+    const points = await js(`paintQA.marks.filter(m=>m.width===15 &&
+      m.source.src===document.querySelector('#spotlight .skill-image')?.src).length`)
+    assert.ok(points >= (target.points?.length ?? 1), 'Missing selected target artwork')
+  }
+  await inspect()
+  await capture('-targeting')
+  await select('#event-filter', 'all')
+  await key('Escape')
+  await click(layers)
+  await click('#watch')
+  await key('Escape')
+  return true
 }
 
 async function verifyObservations({ replay, js, lang, seek, inspect }) {
@@ -480,6 +513,7 @@ export async function reviewChecks({ client, replay, lang, synthetic, inspect = 
   await verifyLog(ctx)
   await verifyClock(ctx)
   const observations = await verifyObservations(ctx)
+  observations.targeting = await verifyTargeting(ctx)
   await verifyRounds(ctx)
   await verifySpotlight(ctx)
   const logHeights = await verifyLayouts(ctx)

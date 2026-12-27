@@ -127,7 +127,8 @@ export class Descriptions {
       return join(t('revive'), skill?.name, e.caster === e.p ? who : this.name(e.caster) + ' → ' + who)
     }
     const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) : e.p ? who : e.effectAgent && art.agent(e.effectAgent)
-    const action = t(e.summon ? 'summon' : e.kind)
+    const action = e.targeting === 'cursor' ? t('aimPreview') : e.targeting === 'single' ? t('aimSingle') :
+      e.targeting === 'multi' ? t('aimMulti', e.points?.length ?? 1) : t(e.summon ? 'summon' : e.kind)
     const key = e.slot !== undefined && byInventory[e.slot]
     const ability = skill ? skill.name + ' (' + slotKeys[skill.slot] + ')' : key && slotKeys[key]
     return join(skill?.name === action ? '' : action, ability, e.site && t('site', e.site), actor, e.outcome && outcomeName(e.outcome))
@@ -149,6 +150,7 @@ export class Descriptions {
     )
     return join(preciseTime(e.t - r.start), this.describe(e), ...badgeText(kill && kill.tags || undefined),
       kill && kill.meters !== undefined && t('distance', kill.meters.toFixed(1)),
-      kill && kill.damage !== undefined && t('hitDamage', Math.round(kill.damage)), effect, skill?.description)
+      kill && kill.damage !== undefined && t('hitDamage', Math.round(kill.damage)), effect,
+      e.targeting && t(e.targeting === 'cursor' ? 'aimNote' : 'clickNote'), skill?.description)
   }
 }

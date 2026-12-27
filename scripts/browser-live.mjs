@@ -45,6 +45,7 @@ function samples(replay, synthetic) {
   assert.ok(feature, 'A feed with a weapon and headshot is required')
   const skills = new Map()
   for (const e of events) {
+    if (e.targeting) continue
     if (!['smoke', 'wall', 'ground', 'trap', 'blind', 'ultimate', 'ability'].includes(e.kind)) continue
     const agent = e.effectAgent ?? players.find(p => p.id === e.p)?.agent
     if (!agent || (e.kind === 'blind' && !e.target && !e.effectAgent) || !eventSlot(e, agent)) continue

@@ -175,6 +175,16 @@ test('effect motion respects observed timestamps and rejects malformed coordinat
   }
 })
 
+test('map targeting requires a caster, a stationary click or an observed cursor window', () => {
+  const event = { t: 150, p: 1, kind: 'ability', slot: 5, at: [2, 3, 4], targeting: 'single' }
+  const cursor = { ...event, targeting: 'cursor', end: 200, motion: [165, 4, 5, 6] }
+  validate({ ...data, events: [event, cursor] })
+  for (const e of [{ ...cursor, end: 165 }, { ...cursor, end: undefined }, { ...event, p: undefined },
+    { ...event, slot: 3 }, { ...event, points: [[2, 3], [4, 5]] }, { ...cursor, targeting: 'single' }]) {
+    assert.throws(() => validate({ ...data, events: [e] }))
+  }
+})
+
 test('spike attempts expire at observed ends and remain seekable after restarts', () => {
   const events = [
     { t: 100, kind: 'carry', p: 1, end: 400 },

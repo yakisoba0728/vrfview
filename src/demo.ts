@@ -203,6 +203,13 @@ export function demo(map: DemoMap = 'Foundry') {
       [51500, point([91, 48], [724, 217], [417, 463]), 7, 15500],
       [73500, point([78, 39], [707, 381], [317, 342]), 3, 12500],
     ] as [number, Vec, number, number][]) {
+      if (r === DEMO_ROUND && t === 47600) {
+        const p = caster(player)
+        add(t - 1300, 'ability', { p, targeting: 'cursor', at: [at[0] - 460, at[1], at[2]], slot: 5,
+          motion: [start + t - 1100, at[0] - 230, at[1], at[2], start + t - 900, ...at], end: start + t - 800 })
+        add(t - 800, 'ability', { p, targeting: 'single', at, slot: 5 })
+        add(t - 550, 'ability', { p, targeting: 'multi', at, slot: 5 })
+      }
       add(t, 'smoke', { p: caster(player), at, end: start + t + duration, radius: 540, slot: 5 })
     }
     add(40500, 'trap', { p: caster(8), at: point([142, 53], [719, 616], [844, 605]), end: start + 79000, radius: 195, slot: 3 })
@@ -257,7 +264,10 @@ export function demo(map: DemoMap = 'Foundry') {
   for (const s of states) for (const key of Object.keys(s)) {
     if (key !== 't' && key !== 'p') counts[key] = (counts[key] ?? 0) + 1
   }
-  for (const e of events) counts[e.kind] = (counts[e.kind] ?? 0) + 1
+  for (const e of events) {
+    const key = e.targeting === 'cursor' ? 'mapCursor' : e.targeting ? 'mapClicks' : e.kind
+    counts[key] = (counts[key] ?? 0) + 1 + (e.targeting === 'cursor' ? (e.motion?.length ?? 0) / 4 : 0)
+  }
   return validate({ format: 'vrfview', version: 1, map: bind ? { name: 'Bind', url: '/Game/Maps/Duality/Duality' } : { name: 'Foundry' }, players, rounds, tracks,
     events: events.sort((a, b) => a.t - b.t), states: states.sort((a, b) => a.t - b.t),
     provenance: {
@@ -265,7 +275,7 @@ export function demo(map: DemoMap = 'Foundry') {
       notes: ['Generated locally. Callsigns, movement and events are fictional.',
         'Two regulation halves and two overtime rounds.'],
       counts, diagnostics: { nonFinite: 0 }, manifest: { duration_ms: start },
-      layers: Object.fromEntries([...KINDS, 'movement', 'teams', 'players', 'rounds', 'loadouts', 'credits', 'weapon', 'armor', 'armorType', 'hp', 'ult', 'assists']
+      layers: Object.fromEntries([...KINDS, 'movement', 'teams', 'players', 'rounds', 'loadouts', 'credits', 'weapon', 'armor', 'armorType', 'hp', 'ult', 'assists', 'mapCursor', 'mapClicks']
         .map(k => [k, KINDS.includes(k as ReplayEvent['kind']) && !counts[k] ? 'empty' : 'present'])),
     } })
 }
