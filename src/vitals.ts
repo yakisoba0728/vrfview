@@ -1,9 +1,9 @@
 import type { Bundle, State } from './model.js'
 import type { Lives } from './lives.js'
-import { lastAt, upperBound } from './time.js'
+import { inRound, lastAt, upperBound } from './time.js'
 import type { Moment } from './time.js'
 
-type Reset = Moment & { respawn: boolean }
+type Reset = Moment & { respawn: boolean, economy: boolean }
 type Vital = State & { temporaryAt?: number }
 const emptyHands = { weapon: undefined, equippedSlot: undefined, magazineAmmo: undefined,
   reserveAmmo: undefined, reloading: undefined }
@@ -18,10 +18,11 @@ class VitalHistory {
       let prior = this.changes.at(-1)
       // A reset precedes writes in the same tick, even when no later state is available.
       if (index < resets.length && (!row || resets[index].t <= row.t)) {
-        const { t, respawn } = resets[index++]
+        const { t, respawn, economy } = resets[index++]
         if (!prior) continue
         prior = { ...prior, t, hp: undefined, overheal: undefined, temporary: undefined, temporaryAt: undefined }
         if (respawn) prior = { ...prior, ...emptyHands, armor: undefined, armorType: undefined, regenPool: undefined }
+        if (economy) prior = { ...prior, credits: undefined, ult: undefined, ultReady: undefined }
         this.changes.push(prior)
         continue
       }
@@ -64,9 +65,21 @@ class VitalHistory {
   }
 }
 
-export function indexVitals({ players, states, tracks }: Bundle, lives: Lives) {
+export function indexVitals({ players, states, tracks, rounds }: Bundle, lives: Lives) {
   const rows = new Map(players.map(p => [p.id, [] as State[]]))
-  for (const state of states) rows.get(state.p)!.push(state)
+  let i = 0
+  for (const state of states) {
+    const { p, t } = state
+    while (i + 1 < rounds.length && rounds[i + 1].start <= t) i++
+    if (inRound(rounds, i, t)) rows.get(p)!.push(state)
+    else {
+      const persistent: State = { p, t }
+      for (const key of ['credits', 'ult', 'ultReady', 'assists'] as const) {
+        if (state[key] !== undefined) Object.assign(persistent, { [key]: state[key] })
+      }
+      if (Object.keys(persistent).length > 2) rows.get(p)!.push(persistent)
+    }
+  }
   return new Map(players.map(({ id }) => {
     const returns = lives.returns.get(id)!
     const track = tracks.find(track => track.p === id)

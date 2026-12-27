@@ -737,7 +737,9 @@ class ProjectionTests(unittest.TestCase):
         inv.equip(15, 10, 20)
         inv.equip(320, 10, 20)
         inv.equip(355, 11, 21)
-        inv.attach(rounds, {10: 1, 11: 1}, classes)
+        swaps = [{"t": t - 1, "kind": "switch"} for t in (200, 400)]
+        grants = [{"t": t, "p": p, "credits": 5000} for t in (200, 400) for p in (1, 2)]
+        inv.attach(rounds, {10: 1, 11: 1}, classes, swaps, grants)
         self.assertEqual([len(r.get("loadouts", [])) for r in rounds], [1, 1, 0, 1, 0, 0])
         ammo = {"body": 10, "item": 20}
         self.assertEqual(

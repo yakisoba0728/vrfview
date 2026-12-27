@@ -351,7 +351,9 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     projection.rounds.timeline(rounds, projection.events, projection.spike)
     attach_engagements(views.get("engagements"), rounds, projection.events, projection.states, source.diag)
     match_hits(rounds, projection.events, source.diag, projection.increases)
-    shields = projection.inventory.attach(rounds, projection.pawns, source.classes, projection.events)
+    shields = projection.inventory.attach(
+        rounds, projection.pawns, source.classes, projection.events, projection.changes
+    )
     projection.changes.extend(projection.inventory.equipment)
     for row in views.get("firearms", projection.ammo):
         if (p := projection.pawns.get(row["body"])) and projection.inventory.held(p, row):

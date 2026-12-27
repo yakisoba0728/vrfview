@@ -821,13 +821,15 @@ test('buy snapshots require fresh item evidence after death and observed side ch
     bind(0, 10, 103, 5, 2867073273)]
   const starts = [0, 1000, 2000, 3000, 4000, 5000]
   const events = table('events', starts.map((time1, word0) => ({ group: 'roundStarted', time1, word0 }))
-    .concat({ time1: 1500, group: 'characterDeath', word0: 20, word1: 10 }))
+    .concat({ time1: 1500, group: 'characterDeath', word0: 20, word1: 10 }, { time1: 3999, group: 'switchTeams' })
+    .sort((a, b) => a.time1 - b.time1))
   const phases = starts.flatMap((t, i) => [...rpc(t + 90, 88, 'MulticastSetPhase', { NewPhase: 4 }),
     ...rpc(t + 95, 88, 'RoundResults[' + i + ']', { RoundNumber: i, WinningTeam: i === 4 ? 'Blue' : 'Red', WinningTeamRole: 'attacker' })])
   const fields = table('fields', [...slots, ...full(5), ...phases, put(1001, 10, 103, 0), put(2001, 10, 103, 0),
-    ...full(3001), put(4001, 10, 103, 0), put(5001, 10, 103, 0)].sort((a, b) => a.time_ms - b.time_ms))
+    ...full(3001), field(4000, 1, 'Money', 800), field(4000, 2, 'Money', 800),
+    put(4001, 10, 103, 0), ...full(4100), put(5001, 10, 103, 0)].sort((a, b) => a.time_ms - b.time_ms))
   const doc = await loadFiles([actors, fields, events, manifest(), table('movement', [move(10), move(20)])])
-  assert.deepEqual(doc.rounds.map(r => r.loadouts?.length ?? 0), [1, 1, 0, 1, 0, 0])
+  assert.deepEqual(doc.rounds.map(r => r.loadouts?.length ?? 0), [1, 1, 0, 1, 0, 1])
   const m = new Replay(doc)
   assert.deepEqual([4005, 3005, 2005, 1005].map(t => player(m, t).armorType), [undefined, 'Heavy', undefined, 'Heavy'])
 })

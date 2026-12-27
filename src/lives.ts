@@ -1,4 +1,4 @@
-import type { Bundle, Provenance, ReplayEvent } from './model.js'
+import type { Bundle, Provenance, ReplayEvent, Round, State } from './model.js'
 import { inRound, lastAt, roundIndex } from './time.js'
 import { labelFor } from './names.js'
 
@@ -12,7 +12,24 @@ export function knownRoster(p: Provenance) {
   return p.roster !== 'actors' && markers && !['partial', 'unavailable'].includes(layers.players)
 }
 
-export function indexLives({ players, rounds, events }: Pick<Bundle, 'players' | 'rounds' | 'events'>) {
+function resetAt(prior: Round, next: Round, events: ReplayEvent[], credits: State[]) {
+  if (prior.sourceNumber === undefined || next.sourceNumber !== prior.sourceNumber + 1 ||
+    !prior.attack || !next.attack || prior.attack === next.attack || next.live === undefined ||
+    !events.some(e => e.kind === 'switch' && !e.estimate)) return false
+  const seen = new Set<number>(), grants = new Set<string>()
+  for (const { p, t, credits: value } of credits) {
+    if (t < next.start || t > next.live || seen.has(p)) continue
+    seen.add(p)
+    if (value && value > 0) {
+      const grant = t + '/' + value
+      if (grants.has(grant)) return true
+      grants.add(grant)
+    }
+  }
+  return false
+}
+
+export function indexLives({ players, rounds, events, states }: Pick<Bundle, 'players' | 'rounds' | 'events' | 'states'>) {
   const byRound: ReplayEvent[][] = rounds.map(() => [])
   const uncertainAt = rounds.map(() => Infinity)
   for (const e of events) {
@@ -78,14 +95,20 @@ export function indexLives({ players, rounds, events }: Pick<Bundle, 'players' |
     }
     return accepted
   })
+  const credits = states.filter(s => s.credits !== undefined)
+  const boundaries = rounds.map((r, i) => {
+    const prior = rounds[i - 1]
+    const economy = !!prior && resetAt(prior, r, byRound[i - 1], credits)
+    const gap = !prior || prior.end !== r.start || uncertainAt[i - 1] < Infinity ||
+      prior.sourceNumber !== undefined && r.sourceNumber !== undefined && r.sourceNumber !== prior.sourceNumber + 1
+    return { t: r.start, economy, respawn: economy || gap }
+  })
   const resets = new Map(players.map(({ id }) => {
-    const points = rounds.slice(1).map((r, i) => {
-      const prior = rounds[i], death = lastAt(stats.get(id)!, r.start - 1)?.death
-      const swap = prior.sourceNumber !== undefined && r.sourceNumber === prior.sourceNumber + 1 &&
-        prior.attack && r.attack && prior.attack !== r.attack
-      return { t: r.start, respawn: !!swap || !!death && death.t >= prior.start }
+    const points = boundaries.map((boundary, i) => {
+      const death = lastAt(stats.get(id)!, boundary.t - 1)?.death
+      return boundary.respawn || !death || death.t < rounds[i - 1].start ? boundary : { ...boundary, respawn: true }
     })
-    points.push(...returns.get(id)!.map(({ t }) => ({ t, respawn: true })))
+    points.push(...returns.get(id)!.map(({ t }) => ({ t, respawn: true, economy: false })))
     return [id, points.sort((a, b) => a.t - b.t)]
   }))
   return { byRound, changes, credited, deaths, returns, losses, stats, resets, simultaneous, uncertainAt }

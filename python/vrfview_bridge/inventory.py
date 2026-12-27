@@ -13,21 +13,27 @@ ITEMS = ("primary", "sidearm", "armorType")
 SIDEARMS = {"Classic", "Frenzy", "Shorty", "Ghost", "Compact Pistol", "Sheriff"}
 
 
-def _resets(rounds, events, players):
+def _resets(rounds, events, players, states):
     starts = [r["start"] for r in rounds]
     actions = defaultdict(set)
+    swaps, uncertain = set(), set()
     for event in events:
         kind = event["kind"]
-        if kind not in ("kill", "revive") or event.get("estimate"):
+        if kind not in ("kill", "revive", "switch") or event.get("estimate"):
+            continue
+        i = bisect_right(starts, event["t"]) - 1
+        if i < 0 or event["t"] >= rounds[i]["end"] + (i == len(rounds) - 1):
+            continue
+        if kind == "switch":
+            swaps.add(i)
             continue
         p = event.get("target" if kind == "kill" else "p")
         if p:
-            actions[event["t"], p].add(kind)
+            actions[i, event["t"], p].add(kind)
+        else:
+            uncertain.add(i)
     dead = defaultdict(set)
-    for (t, p), kinds in sorted(actions.items()):
-        i = bisect_right(starts, t) - 1
-        if i < 0 or t >= rounds[i]["end"] + (i == len(rounds) - 1):
-            continue
+    for (i, t, p), kinds in sorted(actions.items()):
         if "revive" in kinds:
             yield t, p
         # A tied death and return leave the prior life state unchanged.
@@ -36,15 +42,36 @@ def _resets(rounds, events, players):
                 dead[i].add(p)
             else:
                 dead[i].discard(p)
+    grants = defaultdict(dict)
+    for row in states:
+        if "credits" in row:
+            i = bisect_right(starts, row["t"]) - 1
+            if i > 0 and row["t"] <= rounds[i].get("live", -1):
+                grants[i].setdefault(row["p"], (row["t"], row["credits"]))
+    if starts and starts[0]:
+        for p in players:
+            yield starts[0], p
     for i, (prev, current) in enumerate(pairwise(rounds)):
-        swap = (
-            prev.get("sourceNumber") is not None
+        opening = [grant for grant in grants[i + 1].values() if grant[1] > 0]
+        economy = (
+            i in swaps
+            and len(set(opening)) < len(opening)
+            and prev.get("sourceNumber") is not None
             and current.get("sourceNumber") == prev["sourceNumber"] + 1
             and prev.get("attack")
             and current.get("attack")
             and prev["attack"] != current["attack"]
         )
-        for p in players if swap else dead[i]:
+        gap = (
+            prev["end"] != current["start"]
+            or i in uncertain
+            or (
+                prev.get("sourceNumber") is not None
+                and current.get("sourceNumber") is not None
+                and current["sourceNumber"] != prev["sourceNumber"] + 1
+            )
+        )
+        for p in players if gap or economy else dead[i]:
             yield current["start"], p
 
 
@@ -93,7 +120,7 @@ class Inventory:
             (row["time_ms"], row["actor_net_guid"], key, value, row.get("physical_row_ordinal"))
         )
 
-    def attach(self, rounds, pawns, classes, events=()):
+    def attach(self, rounds, pawns, classes, events=(), states=()):
         shields = []
         if not self.writes:
             return shields
@@ -105,7 +132,7 @@ class Inventory:
             bodies[player].append(body)
         cuts = [
             (t, body, "reset", None, -1)
-            for t, player in _resets(rounds, events, bodies)
+            for t, player in _resets(rounds, events, bodies, states)
             for body in bodies[player]
         ]
         writes = sorted(cuts + self.writes, key=lambda entry: entry[0])

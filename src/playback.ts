@@ -103,7 +103,9 @@ export class Replay {
   pose(id: number, t: number, fresh = false) {
     const samples = this.tracks.get(id)
     if (this.data.provenance.roster === 'actors' && samples && t > samples[samples.length - STRIDE]) return
-    const round = this.data.rounds[roundIndex(this.data.rounds, t)]
+    const { rounds } = this.data, index = roundIndex(rounds, t)
+    if (!inRound(rounds, index, t)) return
+    const round = rounds[index]
     const death = lastAt(this.stats.get(id) ?? [], t)?.death
     if (death && death.t >= round.start && death.t < t) return
     const [start, end] = this.motionBounds(id, t, round)

@@ -88,7 +88,12 @@ export class Gear {
 
   finalize(rounds: Round[], players: Player[], events: ReplayEvent[], resolve: Resolve) {
     this.resolve = resolve
-    const { resets } = indexLives({ players, rounds, events })
+    const states: State[] = []
+    for (const { state, changes } of this.updates) if (changes.credits !== undefined) {
+      const p = resolve(undefined, state)
+      if (p) states.push({ ...changes, p })
+    }
+    const { resets } = indexLives({ players, rounds, events, states })
     const writes: typeof this.writes = []
     for (const [p, points] of resets) for (const { t, respawn } of points) {
       if (respawn) writes.push({ t, run: () => {

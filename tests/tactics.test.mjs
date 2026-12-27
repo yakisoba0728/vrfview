@@ -15,6 +15,7 @@ const rounds = [
   { number: 1, start: 100, live: 300, post: 11000, end: 12000, attack: 'Red', winner: 'Red' },
   { number: 2, start: 15000, live: 15500, post: 25000, end: 26000, attack: 'Blue', winner: 'Blue' },
 ]
+const contiguous = [rounds[0], { ...rounds[1], start: rounds[0].end }]
 const tracks = players.map(({ id }) => ({ p: id, samples: Array.from({ length: 26 }, (_, i) =>
   [i * 1000 + 100, id * 300, id * 400, id * 1200, 0, 0]).flat() }))
 function replay(events, extra) {
@@ -91,7 +92,9 @@ test('estimated combat never ends or resets a life and does not consume a measur
 
 test('a tied return affects only its victim and determines next-round equipment resets', () => {
   const states = [6, 7].map(p => ({ t: 500, p, weapon: 'Ghost' }))
-  const m = replay([kill(300, 1, 6), kill(500, 1, 6), revive(500, 7), kill(500, 2, 7), revive(500, 6)], { states })
+  const m = replay([kill(300, 1, 6), kill(500, 1, 6), revive(500, 7), kill(500, 2, 7), revive(500, 6)], {
+    states, rounds: contiguous,
+  })
   assert.equal(at(m, 15000, 6).weapon, undefined)
   assert.equal(at(m, 15000, 7).weapon, 'Ghost')
   assert.equal(at(m, 500, 7).deadAt, undefined)
@@ -268,7 +271,9 @@ test('life resets expire old HP and equipment before new writes and bound motion
     { t: 800, p: 1, hp: 0 },
     { t: 1000, p: 1, hp: 100, weapon: 'Classic' },
   ]
-  const match = replay([kill(800, 8, 1), revive(1000, 1), kill(1200, 9, 2)], { states })
+  const match = replay([kill(800, 8, 1), revive(1000, 1), kill(1200, 9, 2)], {
+    states, rounds: contiguous,
+  })
   const restored = at(match, 1000)
   assert.equal(restored.pose, undefined)
   assert.ok(at(match, 1100).pose)
@@ -284,6 +289,42 @@ test('life resets expire old HP and equipment before new writes and bound motion
   assert.equal(at(match, 15000, 3).armor, 23)
   assert.equal(at(match, 15000, 3).hp, undefined)
   assert.equal(at(match, 199).overheal, 22)
+})
+
+test('only account counters seed play from pre-roll and unrecorded gaps in either seek direction', () => {
+  const states = [
+    { t: 50, p: 1, hp: 90, armor: 25, weapon: 'Ghost', credits: 800, ult: 3, ultReady: false },
+    { t: 150, p: 1, hp: 42, armor: 0, weapon: 'Vandal', assists: 2 },
+    { t: 13000, p: 1, hp: 20, armor: 10, weapon: 'Ghost', credits: 0, temporary: 'down' },
+  ]
+  const match = replay([kill(12800, 6, 1)], { states })
+  for (const t of [15000, 100, 150, 15000, 100]) {
+    const { hp, armor, weapon, credits, ult, ultReady, assists, temporary, deaths } = at(match, t)
+    const equipped = t === 150
+    assert.deepEqual([hp, armor, weapon, credits, ult, ultReady, assists, temporary, deaths], [
+      equipped ? 42 : undefined, equipped ? 0 : undefined, equipped ? 'Vandal' : undefined,
+      t === 15000 ? 0 : 800, 3, false, t === 100 ? undefined : 2, undefined, 0,
+    ])
+  }
+  assert.equal(match.pose(1, 13100), undefined)
+})
+
+test('repeated switches only reset gear and economy with independent simultaneous grants', () => {
+  const rounds = Array.from({ length: 6 }, (_, i) => ({ number: i + 1, sourceNumber: i + 24,
+    start: i * 1000, live: i * 1000 + 200, end: i * 1000 + 1000, attack: i % 2 ? 'Blue' : 'Red' }))
+  const states = [0, 3, 4].flatMap(i => [{ t: i * 1000 + 50, p: 1, credits: 20, ult: 7,
+    ultReady: true, armor: 22, weapon: 'Vandal', assists: 4 }])
+  for (const t of [1000, 2000, 3000, 4000]) states.push({ p: 2, t, credits: 5000 }, { p: t === 2000 ? 2 : 3, t, credits: 5000 })
+  const match = replay([1900, 2900, 3900].map(t => ({ kind: 'switch', t })), {
+    states: states.sort((a, b) => a.t - b.t), rounds,
+  })
+  for (const t of [5000, 4000, 3000, 2000, 1000, 3050, 4000]) {
+    const { weapon, armor, credits, ult, ultReady, assists } = at(match, t)
+    const reset = t === 3000 || t === 4000
+    assert.deepEqual([weapon, armor, credits, ult, ultReady, assists], reset ?
+      [undefined, undefined, undefined, undefined, undefined, 4] : ['Vandal', 22, 20, 7, true, 4])
+    assert.equal(at(match, t, 2).credits, 5000)
+  }
 })
 
 test('a confirmed ability selection replaces the previous gun and expires on a clear', () => {
