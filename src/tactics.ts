@@ -35,8 +35,6 @@ export function lethalContacts(events: ReplayEvent[], round: Round, verified?: (
   return matched
 }
 
-/** All derivations are computed once in timestamp order. Seeking in either
- * direction only reads these indexes and never mutates match state. */
 export class RoundAnalysis {
   readonly kills = new Map<ReplayEvent, KillTags>()
   readonly clutches: Clutch[] = []

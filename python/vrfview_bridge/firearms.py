@@ -1,5 +1,3 @@
-"""Magazine, reserve and reload state follow both item ownership and the held slot."""
-
 from __future__ import annotations
 
 import json

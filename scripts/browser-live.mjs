@@ -1,6 +1,4 @@
-/** Opt-in end-to-end verification against the live public catalogues.
- * The optional replay is served from an ephemeral loopback origin. The only
- * screenshots this script can save are of the built-in fictional Bind drill. */
+/** Live catalog checks. Only the fictional drill may be captured. */
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -380,7 +378,6 @@ async function verify({ name, replay }, lang, base, client) {
   }
   assert.equal(await pos(), ghost.t)
   assert.ok(await js('!document.getElementById("spotlight").hidden'))
-  // Re-project real callouts after the same orientation changes an analyst can select.
   await click('[data-panel="map"]')
   await click('#map-options summary')
   await select('#rotation', '90°')

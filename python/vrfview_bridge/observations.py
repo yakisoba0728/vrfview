@@ -1,5 +1,3 @@
-"""Resolve replay-local identifiers, typed fields and actor lifetimes."""
-
 from __future__ import annotations
 
 import json
@@ -125,8 +123,7 @@ def identity(export, redact):
                     conflicts.add(pawn)
                 pawns[pawn] = player
         players.append(row)
-    # Resolve all lifetime claims before projecting fields. A contradiction
-    # discovered later must also invalidate earlier damage and movement.
+    # Late ownership conflicts also invalidate earlier damage and motion.
     for state, pawn in export.spawns(CHECKSUMS["SpawnedCharacter"]):
         if state not in states or not timestamp(pawn) or not pawn:
             continue

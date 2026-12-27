@@ -1,4 +1,3 @@
-/** Screen-space occupancy for labels. The underlying world points never move. */
 import type { Point } from './model.js'
 
 export type Rect = { x: number, y: number, w: number, h: number }

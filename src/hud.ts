@@ -1,4 +1,3 @@
-/** Coordinate the independent views of one frame. */
 import type { Board } from './board.js'
 import { join } from './descriptions.js'
 import { details } from './details.js'

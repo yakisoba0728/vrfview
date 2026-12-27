@@ -88,7 +88,6 @@ try {
   await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: work })
   await resize(1500, 920)
-  // Browser preference, persisted switch and explicit URL override, in that order.
   const userAgent = await js('navigator.userAgent')
   await send('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'ko-KR,ko' })
   await send('Page.navigate', { url: base + '/?assets=off' })
@@ -318,7 +317,6 @@ try {
   await click('#map-remove')
   await tick()
   assert.match(await js('document.getElementById("map-mode").textContent'), /Estimated/)
-  // Browser-encoded PNG from a synthetic test swatch, delivered via the drop handler.
   await js(`(async()=>{
     const swatch=document.createElement('canvas'), paint=swatch.getContext('2d')
     paint.fillStyle='#d98032';paint.fillRect(0,0,300,150)
@@ -410,8 +408,7 @@ try {
   await offline(false)
   await check('navigator.onLine===true')
   await click('#close')
-  // For example, Team Deathmatch maps provide a minimap PNG but zero scale.
-  // Require manual alignment and persist only the six coordinates, across locales.
+  // Some Team Deathmatch maps need a manual fit that survives a language change.
   const practice = join(work, 'practice.vrfview.json.gz')
   writeFileSync(practice, gzipSync(JSON.stringify({ ...sample, map: { name: 'Practice', url: '/Game/Maps/Practice/Practice' } })))
   await file('#file', [practice])

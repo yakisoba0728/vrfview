@@ -1,4 +1,3 @@
-/** Official locations use the same projection as the viewed map and all tokens. */
 import type { Board } from './board.js'
 import { calloutName, isSite } from './catalog.js'
 import { apply, clamp, distance } from './geometry.js'
@@ -10,7 +9,6 @@ export function callouts(board: Board, m: Matrix) {
   ctx.save()
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  // Give sites first choice, then fit other labels without covering players or effects.
   const calls = board.art.callouts.slice().sort((a, b) => Number(isSite(b)) - Number(isSite(a)))
   const size = clamp(Math.min(camera.height, camera.width) / 58, 10, 13)
   const density = clamp(camera.zoom ** 1.5, 0.5, 4)

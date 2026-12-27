@@ -1,4 +1,3 @@
-/** Localized descriptions shared by the canvas, roster, timeline and event list. */
 import { findGear, findWeapon } from './catalog.js'
 import type { Art, Skill } from './assets.js'
 import { assistNames, localized, number, outcomeName, playerLabel, roundResult, t } from './i18n.js'

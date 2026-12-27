@@ -105,7 +105,6 @@ export const isSite = (c: Callout) => /^[ABC]$/.test(c.superRegionName ?? '') &&
   ['Site', '지점', '스파이크 지점'].includes(c.regionName)
 export const calloutName = (c: Callout) => [c.superRegionName, c.regionName].filter(Boolean).join(' ')
 
-/** Retain only used fields, including after reading an existing cache entry. */
 export function trimCatalog(result: unknown): AssetRecord[] {
   if (!record(result) || !Array.isArray(result.data)) throw new Error('Imagery catalog unavailable')
   const string = (s: unknown) => typeof s === 'string' && s.length <= 512 ? s : undefined

@@ -1,5 +1,3 @@
-"""CLI and transactional output. Only the explicitly selected tools read raw input."""
-
 from __future__ import annotations
 
 import argparse

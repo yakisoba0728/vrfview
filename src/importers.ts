@@ -1,4 +1,3 @@
-/** Stream the upstream interchange formats. Keep only the observations used by the viewer. */
 import { ViewerError } from './i18n.js'
 import { record, timestamp, validate } from './model.js'
 import type { Bundle } from './model.js'
@@ -61,8 +60,7 @@ async function readLines(file: File, receive: (row: Row, index: number) => void,
 
 const order = ['net_guids', 'actors', 'events', 'fields', 'movement']
 
-// A grouped valplay property keeps just the last value for each name. Match those
-// handoffs to typed rows before accepting a companion table with all the writes.
+// Verify the last handoff in each valplay group before replaying the full field history.
 class FieldCompanion {
   private remaining = new Set<string>()
   private matched = false

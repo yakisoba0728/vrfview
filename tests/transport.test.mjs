@@ -10,7 +10,6 @@ import { Transport } from '../dist/transport.js'
 const replay = new Replay(demo('Bind')), round = replay.data.rounds[DEMO_ROUND]
 const first = replay.kills[DEMO_ROUND][0]
 
-/** Exercise controller state transitions independently of the browser animation cadence. */
 function setup(t) {
   const nodes = new Map()
   const get = id => {

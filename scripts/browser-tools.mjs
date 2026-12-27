@@ -1,4 +1,3 @@
-/** Shared local origin and Chromium controls for offline and live verification. */
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'

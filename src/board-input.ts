@@ -1,4 +1,3 @@
-/** Own pointer capture and hit testing for one replay. */
 import type { Board, Target } from './board.js'
 import { clamp, distance } from './geometry.js'
 import { t } from './i18n.js'

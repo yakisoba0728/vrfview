@@ -66,7 +66,7 @@ export class Roster {
     const ultHint = join(ultimate && skillHint(ultimate), t('ult') + ' ' + (ult ?? '–'), status)
     const hint = join(selected ? t('unfollow') : t('followHint', label), agent, role, life || held.name, ammo,
       loading && t('reloading'), extraHealth(player), reserve(player), player.blind && t('blind'), player.carrier && t('carried'))
-    // Keep the button itself alive while playback updates the values under a pointer or keyboard focus.
+    // Replacing the button would drop focus during playback.
     let card = this.cards.get(id)
     if (!card) {
       card = { node: document.createElement('button'), html: '' }

@@ -1,5 +1,4 @@
-/** Foundry is an invented layout and a deterministic 26-round scenario.
- * The board is reconstructed from these paths just like an imported match. */
+/** Deterministic fictional scenarios for the demo and browser checks. */
 import { bindPosition, bindSite, bindWorld } from './bind.js'
 import { KINDS, validate } from './model.js'
 import type { ArmorType, Loadout, Player, Point, ReplayEvent, Round, State, Team, Track, Vec } from './model.js'
@@ -18,8 +17,6 @@ const world = ([x, y]: Point): Vec => [Math.round((50 - y) * 100), Math.round((x
 export const DEMO_ROUND = 10
 export const DEMO_TIME = 53850
 
-// Each route has separate approach, contact and site positions. Additional
-// lateral routes link them so that the full match explores the entire floor.
 const attacks: Point[][] = [
   [[55, 86], [29, 86], [12, 69], [12, 55], [22, 55], [22, 45], [29, 38]],
   [[60, 80], [50, 70], [35, 70], [35, 58], [43, 50], [43, 38], [29, 38]],
@@ -95,8 +92,7 @@ export function demo(map: DemoMap = 'Foundry') {
   const winners = 'RRBRBBRRBRRBBRBBRBRBRBBR' + 'RR'
   let start = 0
   for (let r = 0; r < winners.length; r++) {
-    // Rotate assignments within each team so different players take entry
-    // and support routes. Stats stay attached to players through side swaps.
+    // Players rotate through lanes but keep their stats across side swaps.
     const seat = (slot: number) => 1 + (slot > 5 ? 5 : 0) + (slot - 1 + r * (slot > 5 ? 2 : 1)) % 5
     const openingAssists = assists.slice()
     const attack = r < 12 || r === 24 ? 'Red' : 'Blue'
@@ -117,7 +113,6 @@ export function demo(map: DemoMap = 'Foundry') {
         ms = 29000 + Math.max(0, ms - 32500) * 11500 / 8000
       }
       if (bind) return bindPosition(id, players[id - 1].team === attack, site, ms, result === 'defuse' && id === d + 3)
-      // Reach the site before starting the plant and hold through completion.
       if (plant && id === a + 2 && ms >= 40500 && ms <= 50000) {
         ms = Math.min(50000, 40500 + (ms - 40500) * 9500 / 5400)
       }
@@ -193,7 +188,6 @@ export function demo(map: DemoMap = 'Foundry') {
       burst(81000, d + 4, a + 1, true)
       if (result === 'elimination') burst(post - 280, d + 2, a + 2, true)
     }
-    // Ability owners refer to stable roster identities, independent of lane rotation.
     const caster = (id: number) => players.find(p => seat(p.id) === id)!.id
     const point = (foundry: Point, atA: Point, atB: Point) => bind ? bindWorld(site ? atB : atA) : world(foundry)
     for (const [t, at, player, duration] of [

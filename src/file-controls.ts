@@ -1,4 +1,3 @@
-/** Native file selection and drag/drop share a single dispatch path. */
 import { button, el, input } from './ui.js'
 
 type FileHandlers = {

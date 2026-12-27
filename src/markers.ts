@@ -1,4 +1,3 @@
-/** Combat flashes, kill spotlights and the Spike marker. */
 import type { Board } from './board.js'
 import { apply, distance } from './geometry.js'
 import type { Matrix } from './geometry.js'
@@ -44,7 +43,7 @@ export function combat(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   ctx.restore()
 }
 
-/** The line links the two participants. It does not claim a projectile path. */
+/** The line connects the two observed player positions. */
 function kill(board: Board, event: ReplayEvent, frame: Frame, matrix: Matrix) {
   const { ctx, replay, info, layers, art, labels } = board
   const selected = board.spotlight === event

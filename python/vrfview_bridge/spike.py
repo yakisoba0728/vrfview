@@ -1,5 +1,3 @@
-"""Spike ownership, interaction windows and observed bomb properties."""
-
 from __future__ import annotations
 
 from collections import defaultdict

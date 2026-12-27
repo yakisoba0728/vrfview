@@ -142,8 +142,7 @@ const label = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 export const timestamp = (v: unknown): v is number => finite(v) && Number.isSafeInteger(v) && v >= 0
 export const spatial = (v: unknown): v is number => finite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER
 const point = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(spatial)
-// The provenance panel formats this tree as JSON. Reject out-of-range JSON
-// exponents and excessive nesting before handing the bundle to the UI.
+// Keep metadata safe to stringify in the details panel.
 function metadata(v: unknown, depth = 0): boolean {
   if (depth > 64) return false
   if (v === null || typeof v === 'string' || typeof v === 'boolean' || finite(v)) return true
@@ -154,7 +153,6 @@ function check(ok: unknown, field: string): asserts ok {
   if (!ok) throw new Error('Invalid vrfview v1 bundle · ' + field)
 }
 
-/** Validate once before constructing indices. Never render unknown HTML from a replay. */
 export function validate(value: unknown): Bundle {
   check(record(value) && value.format === 'vrfview' && value.version === 1, 'expected format vrfview and version 1')
   check(record(value.map) && label(value.map.name), 'map name')

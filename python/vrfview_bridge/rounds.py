@@ -1,5 +1,3 @@
-"""Build played segments and attach only corroborated round and server evidence."""
-
 from __future__ import annotations
 
 from bisect import bisect_right
@@ -143,8 +141,7 @@ class RoundLog:
                 continue
             starts.append((t, number if timestamp(number) else None))
         if not starts:
-            # Phase 3 can repeat within one round. Keep the first until a
-            # reset or a recorded live/post phase separates two starts.
+            # Repeated buy phases need a reset or live/post phase between rounds.
             boundaries = sorted(self.phases[2] + self.phases[4] + self.phases[5])
             for t in sorted(self.phases[3]):
                 if not starts or bisect_right(boundaries, t) > bisect_right(boundaries, starts[-1][0]):
@@ -152,8 +149,7 @@ class RoundLog:
         if not starts:
             self.diag["unsegmented"] += 1
             starts = [(min(tr["samples"][0] for tr in tracks), None)]
-        # Respawn and inventory writes between reset and roundStarted
-        # already belong to the new round.
+        # Respawns and purchases can precede roundStarted.
         resets = sorted(set(self.phases[2]))
         previous = -1
         for native, number in starts:

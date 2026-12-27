@@ -1,5 +1,4 @@
-/** A bounded world-space raster. Each bin contributes a 2-D Gaussian kernel.
- * Color is relative to the selected population, with transparent empty space. */
+/** Gaussian weights use world distances and colors scale to the current selection. */
 import { clamp } from './geometry.js'
 import type { Bounds } from './geometry.js'
 import type { Bin } from './playback.js'

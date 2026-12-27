@@ -1,5 +1,4 @@
-/** Floor paint for the invented Foundry scenario, in its local metre grid.
- * The actual silhouette still comes from the same occupancy pass as every replay. */
+/** Foundry uses a fictional metre grid. Occupancy determines its outline. */
 const steps = [
   [38, 20, 0], [22, 48, 90], [46, 70, 0], [59, 29, 135], [61, 77, 90],
   [84, 18, 90], [102, 23, 90], [118, 29, 135], [110, 68, 90], [137, 71, 90],

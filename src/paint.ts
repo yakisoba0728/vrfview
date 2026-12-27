@@ -1,4 +1,3 @@
-/** Small Canvas primitives in CSS pixels. Only public images supply game art. */
 import { apply, clamp, radians } from './geometry.js'
 import type { Matrix } from './geometry.js'
 import type { Point, Side, Vec } from './model.js'

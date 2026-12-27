@@ -1,5 +1,3 @@
-"""Synthetic contact, trade and last-survivor evidence."""
-
 import json
 import sys
 import tempfile

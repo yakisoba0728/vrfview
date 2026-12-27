@@ -45,7 +45,7 @@ async function request<T>(url: string, signal: AbortSignal, decode: (response: R
       credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
     })
     if (!response.ok) throw new Error('Imagery unavailable')
-    // Date is not consistently exposed over CORS. Stamp reduced JSON and media ourselves.
+    // CORS can hide Date, so cache entries carry a local timestamp.
     const headers = { 'x-vrfview-cached-at': String(Date.now()) }
     const result = url.endsWith('.png') ? new Response(await response.blob(), { headers }) :
       Response.json({ data: trimCatalog(await response.json()) }, { headers })
@@ -94,7 +94,6 @@ export function release(image?: HTMLImageElement) {
 export type AssetState = 'off' | 'loading' | 'ready' | 'partial' | 'fallback'
 export type Skill = { name: string, slot: AbilitySlot, image?: HTMLImageElement, description?: string }
 
-/** Each replay and language has its own generation. Decode each requested image once. */
 export class Art {
   map?: ImageLayer
   // Some Team Deathmatch icons have no usable coordinate multipliers.
@@ -140,7 +139,6 @@ export class Art {
     this.fullSize.clear()
   }
 
-  /** Map tokens always use the small portrait. Request the larger roster image once, on demand. */
   cardPortrait(name: string, selected: boolean) {
     const upgrade = selected && this.upgrades.get(name)
     if (upgrade) {

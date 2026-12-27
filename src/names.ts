@@ -1,5 +1,4 @@
-/** Cross-language lookup keys for bundle labels. The live catalogue always wins.
- * No media paths or IDs are derived from these strings. */
+/** Local labels for offline use and catalog misses. */
 import type { ReplayEvent } from './model.js'
 
 export const normalize = (name?: string) => name?.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') ?? ''
@@ -68,8 +67,7 @@ export type AbilitySlot = typeof slots[number]
 export const slotKeys: Record<AbilitySlot, string> = { Grenade: 'C', Ability1: 'Q', Ability2: 'E', Ultimate: 'X' }
 export const byInventory: Record<number, AbilitySlot> = { 3: 'Grenade', 4: 'Ability1', 5: 'Ability2', 9: 'Ultimate' }
 
-// Only assign a placed effect to a skill when its kind and agent are sufficient.
-// In particular, Chamber's slow can come from two different abilities.
+// A Chamber slow requires its source because two abilities can cause it.
 const effects: Record<string, Partial<Record<ReplayEvent['kind'], AbilitySlot>>> = {
   Jett: { smoke: 'Grenade' },
   Hush: { blind: 'Ability1' },

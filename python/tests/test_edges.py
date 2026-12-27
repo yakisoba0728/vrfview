@@ -1,5 +1,3 @@
-"""Regression cases use small invented observations, including missing or conflicting evidence."""
-
 import json
 import math
 import tempfile
@@ -34,8 +32,6 @@ class ProjectionTests(unittest.TestCase):
         (self.root / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
 
     def test_no_cross_round_damage_and_no_phantom_rounds(self):
-        # An award in RoundResults is not a played round. The blow just before a
-        # boundary cannot establish a weapon for a death just after it.
         self.table(
             "events",
             [
@@ -196,7 +192,6 @@ class ProjectionTests(unittest.TestCase):
         self.assertNotIn("p", next(e for e in doc["events"] if e["kind"] == "kill"))
 
     def test_unusable_optional_views_fall_back_to_direct_rows(self):
-        # Tools can succeed but produce an old or incomplete schema.
         for kind in ("active_effects", "firing", "rounds", "spike_interactions"):
             (self.root / f"extract_{kind}.py").write_text("pass\n", encoding="utf-8")
         doc = pack(self.root, tools=self.root)
@@ -312,7 +307,9 @@ class ProjectionTests(unittest.TestCase):
             "Paint Shells",
         )
         self.assertEqual(
-            weapon("/Game/Characters/Deadeye/Ability_X/Gun_Deadeye_X_Giantslayer_Prototype_FIreRatePrototype"),
+            weapon(
+                "/Game/Characters/Deadeye/Ability_X/Gun_Deadeye_X_Giantslayer_Prototype_FIreRatePrototype"
+            ),
             "Tour de Force",
         )
         self.assertIsNone(weapon("/Game/Characters/Clay/S0/Ability_4/Unverified"))

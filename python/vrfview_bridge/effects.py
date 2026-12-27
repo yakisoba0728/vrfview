@@ -1,5 +1,3 @@
-"""Attach observed actors, caster evidence and independent geometry lifetimes."""
-
 from __future__ import annotations
 
 from bisect import bisect_left

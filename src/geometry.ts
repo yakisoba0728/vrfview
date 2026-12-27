@@ -19,8 +19,7 @@ export function compose([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix):
 export function inverse(m: Matrix): Matrix {
   const [a, b, c, d, e, f] = m
   const det = determinant(m)
-  // Compare cancellation at the scale of this matrix. A uniformly zoomed-out
-  // camera can have a very small determinant while still being well conditioned.
+  // A zoomed-out camera can have a tiny, well-conditioned determinant.
   const tolerance = Number.EPSILON * (Math.abs(a * d) + Math.abs(b * c))
   if (!m.every(finite) || !finite(det) || Math.abs(det) <= tolerance) throw new Error('Singular map transform')
   const result: Matrix = [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det]
@@ -145,8 +144,7 @@ export class Camera {
   }
 
   world(point: Point) { return apply(inverse(this.matrix), ...point) }
-  // Constrain only deliberate pan and zoom. Following a recorded position
-  // outside the transparent minimap bounds must still show that position.
+  // A followed player may move beyond the minimap bounds.
   private move([x, y]: Point) {
     const b = this.fitBounds ?? this.bounds
     this.center = [clamp(x, b.minX, b.maxX), clamp(y, b.minY, b.maxY)]

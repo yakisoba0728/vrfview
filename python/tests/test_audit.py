@@ -1,5 +1,3 @@
-"""The two permitted request locations are specific viewer modules."""
-
 import unittest
 from pathlib import Path
 

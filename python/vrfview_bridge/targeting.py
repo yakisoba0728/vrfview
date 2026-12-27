@@ -1,5 +1,3 @@
-"""Preserve distinct map-click calls and short runs of observed cursor positions."""
-
 from __future__ import annotations
 
 from collections import defaultdict

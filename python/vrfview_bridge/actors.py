@@ -1,5 +1,3 @@
-"""Time-bound actor references and movement. Network identifiers stay local to the bridge."""
-
 from __future__ import annotations
 
 import json

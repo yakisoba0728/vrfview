@@ -1,6 +1,4 @@
-/** Fictional drill waypoints on Bind, authored independently of any recording.
- * The public minimap scale only converts the drill's coordinates to Unreal cm.
- * The renderer still obtains its image and calibration at runtime. */
+/** Fictional waypoints converted to Unreal cm with the public Bind transform. */
 import type { Point, Vec } from './model.js'
 
 export function bindWorld([u, v]: Point): Vec {
@@ -53,7 +51,6 @@ const defenses: Point[][][] = [
   ],
 ]
 
-/** Walk each polyline at constant speed, stopping at the site during interactions. */
 function walk(route: Point[], progress: number): Point {
   const lengths = route.slice(1).map(([x, y], i) => Math.hypot(x - route[i][0], y - route[i][1]))
   let left = lengths.reduce((a, b) => a + b, 0) * Math.max(0, Math.min(1, progress))

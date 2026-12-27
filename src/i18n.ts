@@ -1,7 +1,6 @@
 import type { AssistKind, Kind, ReplayEvent, Round } from './model.js'
 import type { Frame } from './playback.js'
 
-/** Shared UI language. Replay contents and API URLs are independent of browser locale. */
 export type Language = 'en' | 'ko'
 export const locales = { en: 'en-US', ko: 'ko-KR' } as const
 export const preference = 'vrfview:lang'

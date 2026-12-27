@@ -1,4 +1,3 @@
-/** Static UI translation and generated control groups. */
 import type { Art } from './assets.js'
 import { tools } from './drawing.js'
 import type { Tool } from './drawing.js'
@@ -100,7 +99,6 @@ export function translateControls() {
 const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings' } as const
 export type Panel = keyof typeof panels
 
-/** Keyboard and pointer users can open the same panel and return to its trigger. */
 export class Inspector {
   private root = el('inspector')
   private opener?: HTMLElement

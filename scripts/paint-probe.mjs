@@ -1,6 +1,4 @@
-/** Installed in the page by the live test. These observers forward every
- * draw to Chromium and retain the sources of the latest complete board frame.
- * They do not intercept any requests, decode operations or API responses. */
+/** Observe the last complete frame without intercepting requests or decoding. */
 export function observePaint() {
   const ctx = CanvasRenderingContext2D.prototype
   const { drawImage, fillText } = ctx
@@ -42,8 +40,7 @@ export function observePaint() {
   }
 }
 
-/** Verify the actual decoded pixels against freshly downloaded, locally cached
- * PNGs. No replay names, game asset identifiers or bitmaps leave the browser. */
+/** Compare decoded pixels locally. Return counts only. */
 export async function indexArtwork(cacheName, locale) {
   const qa = window.paintQA
   qa.catalog = null

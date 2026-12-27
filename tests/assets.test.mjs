@@ -155,7 +155,6 @@ test('art decodes once per URL, updates a paused board, and refreshes expired me
   requests.length = 0
   await run()
   assert.equal(requests.length, 0)
-  // A bad cache entry is evicted and fetched again. Only that PNG needs a request.
   rejectNextDecode = true
   await run()
   assert.equal(requests.length, 1)
@@ -183,7 +182,6 @@ test('manual map alignment works in memory when storage is unavailable and leave
   assert.equal(art.align(), false)
   assert.equal(art.map.transform, transform)
 
-  // An inaccessible local storage provider must not prevent a session-only fit.
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Unavailable') } })
   try {

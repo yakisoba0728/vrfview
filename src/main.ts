@@ -379,8 +379,7 @@ window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })
 new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(canvas)
-// The HUD measures the current frame after drawing. Repaint its newly occupied
-// areas once even if the user pauses exactly when a panel or callout appears.
+// HUD layout can change after painting, including on a paused frame.
 const overlays = new ResizeObserver(refresh)
 for (const node of board.overlays) overlays.observe(node)
 // Moving between displays can change the backing resolution without a CSS resize.

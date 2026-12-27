@@ -21,7 +21,6 @@ const statuses: Record<string, MessageKey> = {
   rejected: 'reportRejected', invalid: 'reportInvalid', unsupported: 'reportVersion',
 }
 
-/** Only the explicitly expandable original metadata block contains unlocalized source text. */
 export function details(p: Provenance) {
   const metric = (key: string, value: string, style = '') =>
     `<div class="metric"><span>${esc(key)}</span><b class="${style}">${esc(value)}</b></div>`

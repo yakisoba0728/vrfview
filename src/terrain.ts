@@ -1,4 +1,3 @@
-/** Build a multiscale occupancy field once, independently of the current camera. */
 import { apply, clamp, distance, inverse } from './geometry.js'
 import { t } from './i18n.js'
 import type { Labels } from './labels.js'
@@ -118,8 +117,7 @@ function simplify(line: Point[], epsilon: number): Point[] {
   return line.filter((_, i) => keep[i])
 }
 
-/** Align near-axial edges at their midpoint. Keep the measured corner when
- * snapping would displace it by more than two occupancy cells. */
+/** Limit axial snapping to two cells of displacement. */
 export function alignEdges(loop: Point[], size: number) {
   const lines = loop.slice(1).map(([x, y], i) => {
     const [x0, y0] = loop[i]

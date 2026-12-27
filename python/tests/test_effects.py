@@ -1,5 +1,3 @@
-"""Synthetic actor lifetimes and typed placements."""
-
 import json
 import struct
 import sys

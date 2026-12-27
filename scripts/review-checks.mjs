@@ -1,4 +1,3 @@
-/** Real input through Chromium, shared by the deterministic and live runs. */
 import assert from 'node:assert/strict'
 import { DEMO_ROUND } from '../dist/demo.js'
 import { format } from '../dist/i18n.js'

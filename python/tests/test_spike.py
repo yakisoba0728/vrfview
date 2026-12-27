@@ -1,5 +1,3 @@
-"""Objective observations, with and without optional extractors."""
-
 import sys
 import unittest
 from collections import Counter

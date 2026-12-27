@@ -1,5 +1,3 @@
-"""Project verified vrfkit contacts and tactical windows onto anonymous replay events."""
-
 from __future__ import annotations
 
 import json

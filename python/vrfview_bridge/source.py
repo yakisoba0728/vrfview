@@ -124,8 +124,7 @@ def counters(data: dict, depth=0) -> dict:
     for key, value in data.items():
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_ ]{0,95}", key):
             continue
-        # A future manifest can add numeric identifiers next to counters.
-        # Apply the same exclusion inside nested quality and receipt sections.
+        # Nested receipt counters can also contain numeric identifiers.
         normalized = key.replace("_", "").replace(" ", "").lower()
         if re.search(r"(?:puuid|uuid|guid|(?:account|player|match|user|replay|subject)(?:id)?)$", normalized):
             continue
@@ -163,7 +162,6 @@ def public(data: dict) -> tuple[dict, dict]:
 
 
 def rows(path: Path, columns: tuple, *, pattern: str | None = None, ordinals=False):
-    """Select known columns from a completed table. Never read raw event payloads."""
     if not path.is_file():
         return
     with pq.ParquetFile(path, pre_buffer=False) as source:
@@ -292,14 +290,12 @@ class Export:
                     self.diag["nonFinite"] += int(invalid.sum())
                     bad |= invalid
                     bad |= (column < -MAX_SAFE) | (column > MAX_SAFE)
-                # Only integral replay clocks and body references are meaningful.
                 bad |= (t < 0) | (t != np.floor(t)) | (guid != np.floor(guid))
                 # vrfkit's park slot. A low Z alone can also indicate a real fall.
                 parked = (np.abs(x + 50000) <= 2000) & (np.abs(z + 49900) <= 2000)
                 self.diag["parked"] += int(parked.sum())
                 valid = ~(bad | parked)
-                # Group by *player* so same-time corrections on different bodies
-                # keep Parquet order even across Arrow batch boundaries.
+                # Preserve same-tick body corrections across Arrow batches.
                 bodies, inverse = np.unique(guid[valid], return_inverse=True)
                 owners = np.array([owners_by_body.get(int(body), 0) for body in bodies], dtype=np.int64)[
                     inverse

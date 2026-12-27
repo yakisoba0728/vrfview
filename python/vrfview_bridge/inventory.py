@@ -1,5 +1,3 @@
-"""Follow held items and shields and capture complete buy-end inventories from typed slots."""
-
 from __future__ import annotations
 
 from collections import defaultdict

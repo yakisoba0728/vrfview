@@ -1,5 +1,3 @@
-"""Optional high-fidelity vrfkit views. Read only explicit, trusted tools."""
-
 from __future__ import annotations
 
 import json
@@ -17,7 +15,6 @@ from .firearms import firearm_states
 from .source import counters, finite, timestamp
 from .targeting import readings
 
-# Each report is produced in isolation and removed before the next one starts.
 REPORTS = {
     "rounds": None,
     "engagements": "rounds",
@@ -45,7 +42,6 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
         )
         return {}
     views = {}
-    # Limit thread pools and keep caches out of the tools checkout.
     env = dict(
         os.environ,
         OPENBLAS_NUM_THREADS="1",

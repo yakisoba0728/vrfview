@@ -1,5 +1,3 @@
-"""Typed Parquet projection without a tools checkout."""
-
 import math
 import tempfile
 import unittest

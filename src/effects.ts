@@ -1,4 +1,3 @@
-/** Paint active utility and ability badges at the recorded sample time. */
 import type { Board } from './board.js'
 import { apply, clamp } from './geometry.js'
 import type { Matrix } from './geometry.js'

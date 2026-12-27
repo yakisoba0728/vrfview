@@ -1,4 +1,3 @@
-/** The pointer preview, exact jumps and paint all share this CSS-pixel axis. */
 import { palette } from './paint.js'
 import type { Board } from './board.js'
 import { join } from './descriptions.js'
