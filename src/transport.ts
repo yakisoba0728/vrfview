@@ -4,7 +4,7 @@ import { svg } from './glyphs.js'
 import type { Hud } from './hud.js'
 import { t } from './i18n.js'
 import type { ReplayEvent } from './model.js'
-import { roundIndex } from './time.js'
+import { lastSeekTime, roundIndex } from './time.js'
 import { active, button, el, input, select } from './ui.js'
 
 type Controls = { refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean }
@@ -175,10 +175,7 @@ export class Transport {
   private scrubber() {
     const slider = input('seek'), { timeline } = this.hud
     let drag: { id: number, x: number, moved: boolean, resume: boolean, time: number } | undefined
-    const bound = (time: number) => {
-      const rounds = this.board.replay.data.rounds
-      return Math.min(time, rounds[this.index].end - Number(this.index < rounds.length - 1))
-    }
+    const bound = (time: number) => Math.min(time, lastSeekTime(this.board.replay.data.rounds, this.index))
     slider.oninput = () => { if (!drag && !this.ui.blocked()) this.seek(bound(Number(slider.value))) }
     slider.onkeydown = e => {
       if (drag || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || this.ui.blocked()) return

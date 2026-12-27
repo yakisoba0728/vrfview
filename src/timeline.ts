@@ -8,7 +8,7 @@ import { button, el, input, setText, escapeHTML as esc } from './ui.js'
 import { clamp } from './geometry.js'
 import type { MessageKey } from './i18n.js'
 import type { ReplayEvent, Round } from './model.js'
-import { preciseTime, timeText, upperBound } from './time.js'
+import { lastSeekTime, preciseTime, timeText, upperBound } from './time.js'
 import type { Frame } from './playback.js'
 
 const margin = 5
@@ -61,7 +61,9 @@ export class Timeline {
 
   target(clientX: number, frame: Frame, snap = true) {
     const rect = this.timeline.getBoundingClientRect()
-    return timelineTarget(clientX - rect.left, rect.width, frame.round, this.markers, snap)
+    const target = timelineTarget(clientX - rect.left, rect.width, frame.round, this.markers, snap)
+    target.time = Math.min(target.time, lastSeekTime(this.board.replay.data.rounds, frame.index))
+    return target
   }
 
   localize() { this.index = -1; this.hide() }
@@ -93,7 +95,7 @@ export class Timeline {
         e === replay.firstHits[index])
       this.hide()
       input('seek').min = String(round.start)
-      input('seek').max = String(round.end - Number(index < replay.data.rounds.length - 1))
+      input('seek').max = String(lastSeekTime(replay.data.rounds, index))
       setText('total', timeText(round.end - round.start))
       const first = replay.firstAction(index), fallback = first?.kind === 'kill'
       const actions = [

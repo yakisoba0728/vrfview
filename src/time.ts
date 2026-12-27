@@ -58,6 +58,10 @@ export function advanceTime(rounds: Round[], t: number, delta: number, loop: boo
   return clamp(target, rounds[0].start, rounds.at(-1)!.end)
 }
 
+export function lastSeekTime(rounds: Round[], i: number) {
+  return rounds[i].end - Number(i < rounds.length - 1)
+}
+
 export function inRound(rounds: Round[], i: number, t: number) {
   return t >= rounds[i].start && (t < rounds[i].end || i === rounds.length - 1 && t === rounds[i].end)
 }

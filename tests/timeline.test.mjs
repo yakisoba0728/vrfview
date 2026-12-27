@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { demo, DEMO_ROUND } from '../dist/demo.js'
 import { Replay, preciseTime } from '../dist/playback.js'
-import { timelineTarget, markerX, frameClock } from '../dist/timeline.js'
+import { Timeline, timelineTarget, markerX, frameClock } from '../dist/timeline.js'
 
 test('preview resolves an exact key event in CSS pixels and ordinary scrubbing stays continuous', () => {
   const round = { start: 21000, end: 131432 }
@@ -22,6 +22,21 @@ test('preview resolves an exact key event in CSS pixels and ordinary scrubbing s
     assert.equal(timelineTarget(width, width, round, marks).time, round.end)
   }
   assert.equal(preciseTime(61230.99), '1:01.230')
+})
+
+test('a narrow track previews a late plant and the last seekable millisecond of each round', () => {
+  const rounds = [{ start: 0, end: 100000 }, { start: 100000, end: 150000 }]
+  const plant = { kind: 'plant', t: 99100 }
+  const timeline = Object.create(Timeline.prototype)
+  timeline.board = { replay: { data: { rounds } } }
+  timeline.timeline = { getBoundingClientRect: () => ({ left: 40, width: 180 }) }
+  timeline.markers = [plant]
+  const frame = { index: 0, round: rounds[0] }
+  assert.equal(timeline.target(219, frame).event, plant)
+  assert.equal(timeline.target(230, frame, false).time, 99999)
+  timeline.markers = []
+  assert.equal(timeline.target(220, frame).time, 99999)
+  assert.equal(timeline.target(220, { index: 1, round: rounds[1] }).time, 150000)
 })
 
 test('overlapping markers are deterministic and the first known opposing hit is a navigation target', () => {
