@@ -165,7 +165,7 @@ def _parquet(name, path):
         if not set(columns) <= set(table.schema_arrow.names):
             raise ValueError("Missing view columns")
         optional = {
-            "rounds": ("reset_ms", "start_ms"),
+            "rounds": ("reset_ms", "start_ms", "score_award", "has_played_result"),
             "active_effects": ("class_path",),
             "damage_events": (
                 "damage_taken",

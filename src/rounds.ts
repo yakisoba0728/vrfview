@@ -6,17 +6,20 @@ export type RoundInfo = {
   opener: boolean
 }
 
-/** Scores after each round. Identify extra time only after two equal, tied halves.
- * A switch on a partial recording is evidence of a side change alone. */
+export const scoreOnly = (r: Round) => r.scoreAward || r.result === 'surrendered' || r.hasPlayedResult === false
+
+/** Overtime requires two complete, equally long halves with a tied score. */
 export function roundInfo(rounds: Round[]): RoundInfo[] {
   const score = { Red: 0, Blue: 0 }
-  let complete = (rounds[0]?.sourceNumber ?? 0) <= 1
+  const base = rounds[0]?.sourceBase ?? 0
+  let complete = true
   let firstSwap: number | undefined, overtime = false
   return rounds.map((r, i) => {
     const last = rounds[i - 1]
     const swap = i > 0 && last.attack && r.attack && last.attack !== r.attack
     let divider: RoundInfo['divider']
-    if (last?.sourceNumber !== undefined && r.sourceNumber !== undefined && r.sourceNumber !== last.sourceNumber + 1) complete = false
+    if (r.sourceNumber !== i + base || last && last.end !== r.start) complete = false
+    if (!complete) overtime = false
     if (swap && !overtime) {
       if (complete && firstSwap === undefined) {
         firstSwap = i
@@ -31,7 +34,7 @@ export function roundInfo(rounds: Round[]): RoundInfo[] {
     }
     const opener = i === 0 && complete || divider === 'halftime'
     if (r.winner) score[r.winner]++
-    if (!r.attack) complete = false
+    if (!r.attack || !r.winner || scoreOnly(r)) complete = false
     return { score: { ...score }, divider, opener }
   })
 }

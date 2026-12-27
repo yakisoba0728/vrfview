@@ -21,6 +21,9 @@ export type AssistKind = typeof assistKinds[number]
 export type Round = {
   number: number
   sourceNumber?: number
+  sourceBase?: 0 | 1
+  scoreAward?: boolean
+  hasPlayedResult?: boolean
   start: number
   live?: number
   post?: number
@@ -183,6 +186,10 @@ export function validate(value: unknown): Bundle {
     check((r.winner === undefined || team(r.winner)) && (r.attack === undefined || team(r.attack)), 'round team')
     check(r.result === undefined || label(r.result), 'round result')
     check(r.sourceNumber === undefined || timestamp(r.sourceNumber), 'source number')
+    check(r.sourceBase === undefined || !i && (r.sourceBase === 0 || r.sourceBase === 1), 'source numbering')
+    check((r.scoreAward === undefined || typeof r.scoreAward === 'boolean') &&
+      (r.hasPlayedResult === undefined || typeof r.hasPlayedResult === 'boolean') &&
+      !(r.scoreAward && r.hasPlayedResult), 'played result')
     if (r.tactics !== undefined) {
       check(record(r.tactics), 'round tactics')
       for (const e of [r.tactics.firstHit, r.tactics.firstKill]) {

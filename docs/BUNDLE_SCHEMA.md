@@ -52,7 +52,11 @@ World coordinates, radii and angles can have fractional components. Their absolu
 
 ### Rounds and state
 
-Round objects have `{number, sourceNumber?, start, live?, post?, end, attack?, winner?, result?, loadouts?, tactics?}`. `sourceNumber` preserves an upstream ordinal including zero. `start` includes an observed round reset when available. The interval includes `start` and excludes `end` except at the final seek position. The phase order is `start ≤ live ≤ post ≤ end`. An observed `live` marks the end of buying. `post` marks the start of post-round. A plant starts post-plant, and defuse or explosion ends the fuse countdown even without a post-round timestamp. Missing phase evidence gives a recording clock.
+Round objects have `{number, sourceNumber?, sourceBase?, start, live?, post?, end, attack?, winner?, result?, scoreAward?, hasPlayedResult?, loadouts?, tactics?}`. `number` is the one-based display index. `sourceNumber` preserves the upstream ordinal, including zero. vrfkit uses zero-based numbering. One-based producers can set `sourceBase: 1` on the first round. An unknown opening or missing evidence limits side changes to neutral dividers. Overtime requires consecutive, fully scored rounds and a tie after two equal halves.
+
+`winner` gives score credit. A started surrender award can carry `scoreAward: true` and `hasPlayedResult: false`. Either signal or `result: "surrendered"` withholds a tactical win or loss. Unstarted awards do not add timeline segments.
+
+`start` includes an observed round reset when available. The interval includes `start` and excludes `end` except at the final seek position. The phase order is `start ≤ live ≤ post ≤ end`. An observed `live` marks the end of buying. A live timestamp equal to `end` leaves no playable live phase, so entry uses `start`. `post` marks the start of post-round. A plant starts post-plant, and defuse or explosion ends the fuse countdown even without a post-round timestamp. Missing phase evidence gives a recording clock.
 
 `attack` and `winner` are stable Red or Blue team identities. Attack and defense are computed **per round**, which supports side swaps and overtime. Common results include `elimination`, `defuse`, `detonation`, `bomb_detonated` and `time_expired`. The score includes earlier known outcomes and the current round once post-round begins. No winner is inferred from deaths alone.
 

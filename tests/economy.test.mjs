@@ -13,7 +13,7 @@ const gear = [{ displayName: 'Heavy Armor', shopData: { cost: 1000 } },
 const players = [1, 2, 3, 4].map(id => ({ id, team: id > 2 ? 'Blue' : 'Red' }))
 const buy = (p, primary = null, sidearm = 'Classic', armorType = null) => ({ p, primary, sidearm, armorType })
 const rounds = ['Red', 'Red', 'Blue', 'Blue', 'Red', 'Blue'].map((attack, i) => ({
-  number: i + 1, start: i * 10000, live: i * 10000 + 2000, end: i * 10000 + 10000, attack,
+  number: i + 1, sourceNumber: i, start: i * 10000, live: i * 10000 + 2000, end: i * 10000 + 10000, attack,
   winner: i % 2 ? 'Blue' : 'Red', loadouts: [buy(1), buy(2, null, 'Ghost'), buy(3), buy(4)],
 }))
 const calculate = (data = {}, w = weapons, g = gear) => matchEconomy({ players, rounds, states: [], ...data }, w, g)
@@ -25,6 +25,22 @@ test('buy-end inventories sum known slots and classify sidearms only at observed
   assert.deepEqual(values[0].Blue, { total: 0, buy: 'pistol', basis: 'inventory' })
   assert.deepEqual(values.map(row => row.Red.buy), ['pistol', 'eco', 'pistol', 'eco', 'eco', 'eco'])
   assert.equal(calculate({ rounds: [{ ...rounds[0], sourceNumber: 9 }] })[0].Red.buy, 'eco')
+})
+
+test('partial and one-based recordings need a documented origin and continuous scores for named halves', () => {
+  for (const base of [undefined, 1]) {
+    const shifted = rounds.map((r, i) => ({ ...r, sourceNumber: base && base + i }))
+    assert.equal(calculate({ rounds: shifted })[0].Red.buy, 'eco')
+    assert.deepEqual(roundInfo(shifted).filter(r => r.divider).map(r => r.divider), ['switch', 'switch', 'switch'])
+    if (base) {
+      shifted[0].sourceBase = 1
+      assert.deepEqual(roundInfo(shifted), roundInfo(rounds))
+    }
+  }
+  for (const change of [{ winner: undefined }, { sourceNumber: undefined }, { start: 30001 }, { scoreAward: true }]) {
+    const incomplete = rounds.map((r, i) => i === 3 ? { ...r, ...change } : r)
+    assert.equal(roundInfo(incomplete)[4].divider, 'switch')
+  }
 })
 
 test('a full buy uses the live rifle and light shield benchmark without counting backups toward it', () => {

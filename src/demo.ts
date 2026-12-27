@@ -106,7 +106,7 @@ export function demo(map: DemoMap = 'Foundry') {
     const post = result === 'detonation' ? 95000 : result === 'defuse' ? 90100 : 93100
     const end = start + post + 6000
     const loadouts: Loadout[] = []
-    rounds.push({ number: r + 1, loadouts, start, live: start + 18500, post: start + post, end, attack, winner, result })
+    rounds.push({ number: r + 1, sourceNumber: r, loadouts, start, live: start + 18500, post: start + post, end, attack, winner, result })
     const routes = players.map(p => path(p.id, r, p.team === attack, site, result === 'defuse' && p.id === d + 3))
     const position = (id: number, ms: number) => {
       if (id === a + 2 && r % 3 === 2 && ms >= 29000 && ms < 40500) {

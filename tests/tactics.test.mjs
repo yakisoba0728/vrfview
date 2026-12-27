@@ -183,6 +183,15 @@ test('clutches start on real last-survivor transitions, group simultaneous death
   assert.equal(reset.analysis[0].clutches[0].won, undefined)
   const none = replay(events, { rounds: [{ ...rounds[0], winner: undefined }] })
   assert.ok(none.analysis[0].clutches.every(c => c.won === undefined))
+  for (const award of [{ scoreAward: true }, { hasPlayedResult: false }, { result: 'surrendered' }]) {
+    const r = { ...rounds[0], ...award }
+    for (const tactics of [undefined, { clutches: [{ t: 3000, p: 1, against: 4, end: 4600, won: true }] }]) {
+      const awarded = replay(events, { rounds: [{ ...r, tactics }] })
+      assert.equal(awarded.rounds[0].score.Red, 1)
+      assert.ok(awarded.analysis[0].clutches.length)
+      assert.ok(awarded.analysis[0].clutches.every(c => c.won === undefined))
+    }
+  }
   assert.equal(replay([kill(330, 1), ...events]).analysis[0].clutches.length, 0)
   assert.equal(replay(events, { tracks: tracks.slice(1) }).analysis[0].clutches.length, 0)
   assert.equal(replay(events, { players: players.map(p => p.id === 1 ? { ...p, team: null } : p) })

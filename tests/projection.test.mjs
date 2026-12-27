@@ -795,6 +795,25 @@ test('ammo needs a matching component and outer plus a verified modern or class-
   assert.equal(m.data.provenance.diagnostics.unverifiedFieldLayout, 3)
 })
 
+test('a started surrender is scored separately and unstarted award rows do not create rounds', async () => {
+  const result = [0, 1].map(RoundNumber => ({ RoundNumber, WinningTeam: 'Blue', RoundResult: 'surrendered' }))
+  const entry = { group: 'roundStarted', time1: 0, word0: 0 }
+  const docs = [
+    await loadFiles([manifest(), table('movement', [move(10)]), table('events', [entry]),
+      table('fields', result.flatMap((row, i) => rpc(40, 88, 'RoundResults[' + i + ']', row)))]),
+    await loadFiles([manifest(), ndjson('movement', [move(10)]), ndjson('events', [
+      { type: 'server_timeline_event', time_ms: 0, event_group: 'roundStarted', word0: 0 },
+      { type: 'export_group_received', time_ms: 40, actor_net_guid: 88, payload: { RoundResults: result } },
+    ])]),
+  ]
+  for (const data of docs) {
+    assert.equal(data.rounds.length, 1)
+    const [r] = data.rounds
+    assert.deepEqual([r.winner, r.scoreAward, r.hasPlayedResult], ['Blue', true, false])
+    assert.equal(new Replay(data).rounds[0].score.Blue, 1)
+  }
+})
+
 test('buy snapshots require fresh item evidence after death and observed side changes', async () => {
   const actors = table('actors', [actor(30, '/Equippables/Guns/Rifles/AK/Weapon'), actor(31, '/Equippables/Armor/HeavyArmorItem')])
   const full = t => [put(t, 10, 100, 30), put(t, 10, 101, 0), put(t, 10, 102, 31)]

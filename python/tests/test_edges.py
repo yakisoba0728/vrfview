@@ -314,7 +314,7 @@ class ProjectionTests(unittest.TestCase):
             attack = "Red" if i < 12 or i in (24, 26) else "Blue"
             for col, val in (
                 ("RoundNumber", i),
-                ("RoundResult", "surrendered" if i == 27 else "elimination"),
+                ("RoundResult", "surrendered" if i >= 26 else "elimination"),
                 ("WinningTeam", attack),
                 ("WinningTeamRole", "attacker"),
             ):
@@ -330,6 +330,9 @@ class ProjectionTests(unittest.TestCase):
         self.table("fields", fields)
         doc = pack(self.root)
         self.assertEqual(len(doc["rounds"]), 27)
+        self.assertTrue(doc["rounds"][-1]["scoreAward"])
+        self.assertFalse(doc["rounds"][-1]["hasPlayedResult"])
+        self.assertEqual(doc["rounds"][-1]["winner"], "Red")
         self.assertEqual([r["attack"] for r in doc["rounds"][24:]], ["Red", "Blue", "Red"])
         self.assertEqual(doc["rounds"][0]["live"], 0)
         self.assertEqual(doc["provenance"]["counts"]["kill"], 0)

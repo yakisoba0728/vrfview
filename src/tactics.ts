@@ -1,3 +1,4 @@
+import { scoreOnly } from './rounds.js'
 import { knownRoster } from './lives.js'
 import type { Bundle, Clutch, ReplayEvent, Round, Team } from './model.js'
 import { lastAt, upperBound } from './time.js'
@@ -46,7 +47,8 @@ export class RoundAnalysis {
   constructor(data: Bundle, round: Round, events: ReplayEvent[], credited: Set<ReplayEvent>, present: Present) {
     this.damage = new Map([...lethalContacts(events, round)].map(([event, hit]) => [event, hit.amount!]))
     const verified = round.tactics
-    if (verified?.clutches) this.clutches.push(...verified.clutches)
+    const played = !scoreOnly(round)
+    if (verified?.clutches) this.clutches.push(...verified.clutches.map(c => played ? c : { ...c, won: undefined }))
     const { players, provenance } = data
     const teams = new Map(players.map(p => [p.id, p.team]))
     const known = (e: ReplayEvent): e is Attributed => Boolean(e.p && e.target && teams.get(e.p) && teams.get(e.target))
@@ -136,7 +138,7 @@ export class RoundAnalysis {
           active.delete(team)
         }
         if (confident && before[index] > 1 && own.length === 1 && other.length > 0) {
-          const entry = { p: own[0], against: other.length, t, won: round.winner && round.winner === team }
+          const entry = { p: own[0], against: other.length, t, won: played && round.winner ? round.winner === team : undefined }
           this.clutches.push(entry)
           active.set(team, entry)
         }

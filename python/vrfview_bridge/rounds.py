@@ -246,6 +246,10 @@ class RoundLog:
             trusted = self.verified.get(number, {})
             entry = results.get(number, {})
             result = trusted.get("result", entry.get("RoundResult"))
+            award = trusted.get("score_award")
+            played = trusted.get("has_played_result")
+            if result == "surrendered" or award is True:
+                award, played = True, False
             winner = trusted.get("winning_team", entry.get("WinningTeam"))
             role = entry.get("WinningTeamRole")
             attack = trusted.get("attacker_team")
@@ -270,6 +274,8 @@ class RoundLog:
                     attack=attack if attack in TEAMS else None,
                     winner=winner if winner in TEAMS else None,
                     result=result if result in OUTCOMES else None,
+                    scoreAward=award if type(award) is bool else None,
+                    hasPlayedResult=played if type(played) is bool else None,
                 )
             )
         for cast in self.casts:

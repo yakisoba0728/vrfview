@@ -175,6 +175,7 @@ export class RoundObservations {
       const round: Round = { number: i + 1, sourceNumber: number, start: t, end, live,
         post: post !== undefined && post >= (live ?? t) ? post : undefined,
         winner, attack, result: method && Object.hasOwn(resultNames, method) ? method : undefined }
+      if (method === 'surrendered') { round.scoreAward = true; round.hasPlayedResult = false }
       if (number !== undefined) segments.set(number, { round, buy: phase(3) ?? native[i] })
       return round
     })

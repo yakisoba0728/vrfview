@@ -125,6 +125,7 @@ def attach_engagements(reports, rounds, events, states, diag):
             else:
                 diag["unverifiedContacts"] += 1
         windows = []
+        played = not segment.get("scoreAward") and segment.get("hasPlayedResult") is not False
         for actor, t, end, against, won in row["windows"] or ():
             if (
                 actor in states
@@ -135,7 +136,11 @@ def attach_engagements(reports, rounds, events, states, diag):
             ):
                 windows.append(
                     item(
-                        t=t, p=states[actor], end=end, against=against, won=won if type(won) is bool else None
+                        t=t,
+                        p=states[actor],
+                        end=end,
+                        against=against,
+                        won=won if played and type(won) is bool else None,
                     )
                 )
         if row["windows"] is not None and len(windows) == len(row["windows"]):
