@@ -6,12 +6,24 @@ import {
   phaseName, phases, playerLabel, results, roundResult, setLanguage, t, ViewerError,
 } from '../dist/i18n.js'
 import { defaultLayers } from '../dist/board.js'
+import classes from '../dist/classes.js'
+import { layerKeys } from '../dist/coverage.js'
 import { details } from '../dist/details.js'
 import { headshot, hitDetails } from '../dist/descriptions.js'
 import { Camera, imageBounds } from '../dist/geometry.js'
 import { glyphs } from '../dist/glyphs.js'
 import { Labels } from '../dist/labels.js'
 import { escapeHTML } from '../dist/ui.js'
+
+test('every bridge layer and wire tag has a unique browser policy and localized label', () => {
+  const facts = ['players', 'teams', 'rounds', 'movement', 'respawnPoses', 'loadouts', 'identifiedDeaths']
+  const layers = [...facts, ...classes.stateKeys, ...Object.values(classes.layerSources).flat()]
+  assert.deepEqual(layers.sort(), [...layerKeys].sort())
+  assert.equal(new Set(layers).size, layers.length)
+  for (const [tags, labels] of [[classes.assistTags, assistNames], [classes.spikeOutcomes, outcomes], [classes.roundResults, results]]) {
+    assert.deepEqual([...tags].sort(), Object.keys(labels).sort())
+  }
+})
 
 test('every control, tooltip, event, status and layer has matching English and Korean placeholders', () => {
   const placeholders = s => (s.match(/\{\d+\}/g) ?? []).sort()

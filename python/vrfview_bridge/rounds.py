@@ -5,25 +5,11 @@ from collections import Counter, defaultdict
 from typing import NamedTuple
 
 from .observations import item, xyz
-from .source import finite, timestamp
+from .source import CLASSES, finite, timestamp
 
 TEAMS = ("Red", "Blue")
-OUTCOMES = {
-    "elimination",
-    "defuse",
-    "detonate",
-    "detonation",
-    "time_expired",
-    "bomb_detonated",
-    "surrendered",
-}
-TIMELINE = {
-    "characterDeath": "kill",
-    "spikePlanted": "plant",
-    "spikeDefused": "defuse",
-    "spikeExploded": "explode",
-    "switchTeams": "switch",
-}
+OUTCOMES = set(CLASSES["roundResults"])
+TIMELINE = CLASSES["timeline"]
 
 
 def death_layout(row, diag):

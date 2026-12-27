@@ -63,10 +63,10 @@ export function labelFor(group: Group, name: string, lang: 'ko' | 'en' = 'en') {
   return labels[group].get(normalize(name))?.[lang === 'ko' ? 1 : 0] ?? name
 }
 
-export const slots = ['Grenade', 'Ability1', 'Ability2', 'Ultimate'] as const
+export const slots = classes.abilitySlots.map(([, , slot]) => slot)
 export type AbilitySlot = typeof slots[number]
-export const slotKeys: Record<AbilitySlot, string> = { Grenade: 'C', Ability1: 'Q', Ability2: 'E', Ultimate: 'X' }
-export const byInventory: Record<number, AbilitySlot> = { 3: 'Grenade', 4: 'Ability1', 5: 'Ability2', 9: 'Ultimate' }
+export const slotKeys = Object.fromEntries(classes.abilitySlots.map(([, key, slot]) => [slot, key]))
+export const byInventory: Record<number, AbilitySlot> = Object.fromEntries(classes.abilitySlots.map(([id, , slot]) => [id, slot]))
 
 const effects = new Map<string, AbilitySlot | undefined>([
   ['Hush/blind', 'Ability1'], ['Omen/blind', 'Ability1'], ['Phoenix/blind', 'Ability2'],

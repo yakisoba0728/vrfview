@@ -1,3 +1,5 @@
+import classes from './classes.js'
+
 /** Portable v1 wire types. Coordinates are Unreal centimetres, time is replay milliseconds. */
 export type Team = 'Red' | 'Blue'
 export type Side = 'attack' | 'defend' | 'unknown'
@@ -15,9 +17,9 @@ export type ArmorType = 'Heavy' | 'Light' | 'Plasma'
 export type Loadout = { p: number, primary: string | null, sidearm: string | null, armorType: ArmorType | null }
 export type Clutch = { p: number, against: number, t: number, end?: number, won?: boolean }
 type Contact = { t: number, p: number, target: number }
-export const assistKinds = ['Smoke', 'Blind', 'Reveal', 'Heal', 'Suppression', 'CombatBuff', 'Slow',
-  'Concussion', 'Resurrection', 'Detain', 'Decay', 'Vulnerable'] as const
-export type AssistKind = typeof assistKinds[number]
+export type AssistKind = 'Smoke' | 'Blind' | 'Reveal' | 'Heal' | 'Suppression' | 'CombatBuff' | 'Slow' |
+  'Concussion' | 'Resurrection' | 'Detain' | 'Decay' | 'Vulnerable'
+export const assistKinds = classes.assistTags
 export type Round = {
   number: number
   sourceNumber?: number
@@ -308,7 +310,7 @@ export function validate(value: unknown): Bundle {
           check(e.targeting === 'cursor' || e.motion === undefined, 'moving click')
         }
         check(e.outcome === undefined || (typeof e.outcome === 'string' &&
-          ['planted', 'cancelled', 'superseded', 'open_at_end', 'completed', 'bomb_closed'].includes(e.outcome)),
+          classes.spikeOutcomes.includes(e.outcome)),
           'interaction result')
         if (e.motion !== undefined) {
           const a = e.motion

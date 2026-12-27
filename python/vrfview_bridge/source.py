@@ -17,6 +17,7 @@ from .lifetimes import ActorClasses
 CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes())
 WALL_RPCS = CLASSES["wallRpcs"]
 BOMB_FIELDS = set(CLASSES["bombFields"])
+DISSIPATION = "|".join(re.escape(name) for name in CLASSES["dissipation"])
 WALL_FIELDS = "|".join(
     re.escape(f"{name}.{key}") for name, (_, fields, *_) in WALL_RPCS.items() for key in fields
 )
@@ -49,8 +50,7 @@ FIELDS = (
     r"MulticastNotifyDamage_(Point|Base)\..+|Multicast(SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
     r"MulticastEndDownedTimer|MulticastRecoverWhileDowned\.RecoveredByPlayer|"
-    rf"{WALL_FIELDS}|IsAlive_0|WallActivated|RuntimeRadius|Multicast Destroy Smoke|"
-    r"MulticastBeginDissipate|MulticastStartEndTelegraphAndDestroySmoke"
+    rf"{WALL_FIELDS}|IsAlive_0|WallActivated|RuntimeRadius|{DISSIPATION}"
 )
 DIRECT = {
     "lives": (

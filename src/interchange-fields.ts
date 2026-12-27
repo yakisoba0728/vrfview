@@ -7,8 +7,7 @@ import type { Row } from './interchange.js'
 import { record, timestamp } from './model.js'
 
 const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|RecoverWhileDowned|EndDownedTimer|ResetForRespawn|ReceivePlayerResurrectEvent|ReceivePlayerTemporaryDeathEvent(?:_Point|_Base)?|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel|DefuseStart|DefuseStop|DefuseCheckpointReached)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
-const properties = new Set([...Object.keys(classes.checksums).filter(k => !k.includes('.')), '241', 'Multicast Destroy Smoke',
-  'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
+const properties = new Set([...Object.keys(classes.checksums).filter(k => !k.includes('.')), '241', ...classes.dissipation])
 export type FieldOrder = { packet: unknown, channel: unknown, group: unknown }
 type Call = (t: number, actor: number, component: number, name: string, payload: Row, order?: FieldOrder) => void
 type Packet = FieldOrder & { t: number, actor: number, component: number, name: string, payload: Row }

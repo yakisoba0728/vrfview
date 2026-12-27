@@ -1,4 +1,29 @@
 {
+  "stateKeys": [
+    "credits", "hp", "overheal", "temporary", "armor", "armorType", "regenPool", "weapon",
+    "equippedSlot", "magazineAmmo", "reserveAmmo", "reloading", "ult", "ultReady", "assists"
+  ],
+  "layerSources": {
+    "events": ["kill", "plant", "defuse", "explode", "switch"],
+    "fields": ["damage", "shot", "planting", "carry", "drop", "defusing", "fuse", "progress", "revive", "ability", "ultimate"],
+    "actors": ["smoke", "ground", "trap", "wall"],
+    "blinds": ["blind"],
+    "movement": ["summon"],
+    "map_targeting": ["mapCursor", "mapClicks"],
+    "ground_volumes": ["patch"],
+    "cellular_patches": ["cells"],
+    "actor_tracks": ["actorMotion"]
+  },
+  "abilitySlots": [[3, "C", "Grenade"], [4, "Q", "Ability1"], [5, "E", "Ability2"], [9, "X", "Ultimate"]],
+  "sidearms": ["Classic", "Frenzy", "Shorty", "Ghost", "Compact Pistol", "Sheriff"],
+  "dissipation": ["Multicast Destroy Smoke", "MulticastBeginDissipate", "MulticastStartEndTelegraphAndDestroySmoke"],
+  "timeline": {
+    "characterDeath": "kill", "spikePlanted": "plant", "spikeDefused": "defuse",
+    "spikeExploded": "explode", "switchTeams": "switch"
+  },
+  "assistTags": ["Smoke", "Blind", "Reveal", "Heal", "Suppression", "CombatBuff", "Slow", "Concussion", "Resurrection", "Detain", "Decay", "Vulnerable"],
+  "roundResults": ["elimination", "defuse", "detonate", "detonation", "time_expired", "bomb_detonated", "surrendered"],
+  "spikeOutcomes": ["planted", "cancelled", "superseded", "open_at_end", "completed", "bomb_closed"],
   "checksums": {
     "Money": 2437143533,
     "NumUltimatePoints": 3828482062,

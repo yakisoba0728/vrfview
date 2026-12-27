@@ -16,7 +16,7 @@ from .observations import (
     placement,
     summon_slot,
 )
-from .source import WALL_RPCS, finite
+from .source import CLASSES, WALL_RPCS, finite
 
 FAMILY = {"smoke": "smoke", "trap": "trap", "slow": "ground", "damage_zone": "ground", "wall": "wall"}
 BARRIER = "GameObject_Thorne_E_Wall_Fortifying"
@@ -169,11 +169,7 @@ class Effects(Actors):
                     self.radii[guid, time, path].add(value)
         elif name == "WallActivated" and type(value) is bool and class_name(self.path(guid, time)) == SCREEN:
             self.toggles[guid].append((time, value))
-        elif name in (
-            "Multicast Destroy Smoke",
-            "MulticastBeginDissipate",
-            "MulticastStartEndTelegraphAndDestroySmoke",
-        ):
+        elif name in CLASSES["dissipation"]:
             self.fades[guid].append(time)
         else:
             super().observe(guid, time, name, value)

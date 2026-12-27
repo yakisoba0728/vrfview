@@ -5,7 +5,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 
 from .observations import item
-from .source import timestamp
+from .source import CLASSES, timestamp
 
 REGIONS = {0: "normal", 1: "head", 2: "legs"}
 
@@ -24,20 +24,7 @@ def hit_flags(region, bone, zoomed, wallbang):
     )
 
 
-ASSIST_TAGS = {
-    "Smoke",
-    "Blind",
-    "Reveal",
-    "Heal",
-    "Suppression",
-    "CombatBuff",
-    "Slow",
-    "Concussion",
-    "Resurrection",
-    "Detain",
-    "Decay",
-    "Vulnerable",
-}
+ASSIST_TAGS = set(CLASSES["assistTags"])
 
 
 def _lines(folder, name):

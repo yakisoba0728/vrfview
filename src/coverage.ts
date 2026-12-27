@@ -1,9 +1,9 @@
+import classes from './classes.js'
 import { KINDS, STRIDE } from './model.js'
 import type { Bundle, Status } from './model.js'
 
 export const layerKeys = ['players', 'teams', 'rounds', 'movement', 'respawnPoses', 'loadouts',
-  'credits', 'hp', 'overheal', 'temporary', 'armor', 'armorType', 'regenPool', 'weapon', 'equippedSlot',
-  'magazineAmmo', 'reserveAmmo', 'reloading', 'ult', 'ultReady', 'assists', 'identifiedDeaths', ...KINDS,
+  ...classes.stateKeys, 'identifiedDeaths', ...KINDS,
   'summon', 'actorMotion', 'mapClicks', 'mapCursor'] as const
 
 type Observations = Pick<Bundle, 'players' | 'rounds' | 'tracks' | 'events' | 'states'>

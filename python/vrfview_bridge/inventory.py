@@ -6,11 +6,10 @@ from itertools import pairwise
 
 from .lifetimes import path_at
 from .observations import SLOTS, agent, armor_type, weapon
-from .source import timestamp
+from .source import CLASSES, timestamp
 
-ABILITIES = {"C": 3, "Q": 4, "E": 5, "X": 9}
 ITEMS = ("primary", "sidearm", "armorType")
-SIDEARMS = {"Classic", "Frenzy", "Shorty", "Ghost", "Compact Pistol", "Sheriff"}
+SIDEARMS = set(CLASSES["sidearms"])
 
 
 def _resets(rounds, events, players, states):
@@ -253,7 +252,7 @@ def _held(body, actor, slots, contents, classes, t):
     # The class letters are not stable hotkeys. Require a unique live slot.
     matches = [
         code
-        for key, code in ABILITIES.items()
+        for code, key, _ in CLASSES["abilitySlots"]
         if slots.get(key) and contents.get((body, slots[key])) == actor
     ]
     if len(matches) == 1:

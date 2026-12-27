@@ -5,9 +5,9 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from .observations import FieldOrder, agent, class_name, coords, item, xyz
-from .source import BOMB_FIELDS, finite, timestamp
+from .source import BOMB_FIELDS, CLASSES, finite, timestamp
 
-OUTCOMES = {"planted", "cancelled", "superseded", "open_at_end", "completed", "bomb_closed"}
+OUTCOMES = set(CLASSES["spikeOutcomes"])
 
 
 def site_name(n):

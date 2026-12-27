@@ -9,8 +9,7 @@ import { indexLives } from './lives.js'
 type Slots = Partial<Record<typeof classes.slots[number][0], number>>
 type Ammo = Pick<State, 'magazineAmmo' | 'reserveAmmo' | 'reloading'>
 type Inventory = { slots: Slots, contents: Map<number, number>, touched?: number }
-const hotkeys = { C: 3, Q: 4, E: 5, X: 9 } as const
-const sidearms = new Set(['Classic', 'Frenzy', 'Shorty', 'Ghost', 'Compact Pistol', 'Sheriff'])
+const sidearms = new Set(classes.sidearms)
 
 function armor(path?: string) {
   return actorName(path).match(/^(Heavy|Light|Plasma)ArmorItem/)?.[1] as ArmorType | undefined
@@ -233,9 +232,9 @@ export class Gear {
     const changes: Update['changes'] = { t, weapon: held(path) ?? null }
     const inv = this.inventories.get(body), agent = agentCode(path)
     if (item && inv && agent && agent === agentCode(this.actors.itemPath(body, t))) {
-      const matches = (Object.keys(hotkeys) as (keyof typeof hotkeys)[]).filter(k =>
+      const matches = classes.abilitySlots.filter(([, k]) =>
         inv.slots[k] && inv.contents.get(inv.slots[k]!) === item)
-      if (matches.length === 1) changes.equippedSlot = hotkeys[matches[0]]
+      if (matches.length === 1) changes.equippedSlot = matches[0][0]
     }
     if (!legacy && this.owners.get(item) === body) Object.assign(changes, this.amounts.get(item))
     this.updates.push({ pawn: body, changes })

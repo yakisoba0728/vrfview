@@ -18,7 +18,6 @@ type Life = {
 
 const screen = 'GameObject_Pandemic_E_SmokeScreenManager'
 const wire = /^GameObject_Gumshoe_(?:4|E)_TripWire(_SecondWire)?$/
-const dissipation = ['Multicast Destroy Smoke', 'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke']
 
 function binding(rows: Binding[], t: number) {
   let latest: Binding | undefined
@@ -124,7 +123,7 @@ export class ActorHistory {
     if ((k === 'Instigator' || k === 'Owner' || k === 'PlayerState' || k === 'SpawnedCharacter') && timestamp(v)) {
       life[k].push({ t, value: v })
     }
-    if (dissipation.includes(k)) life.fadeAt ??= t
+    if (classes.dissipation.includes(k)) life.fadeAt ??= t
     if (k === 'IsAlive_0' && v === false && actorName(life.path) === 'GameObject_Thorne_E_Wall_Segment_Fortifying') life.broken ??= t
     if (k === 'WallActivated' && typeof v === 'boolean' && actorName(life.path) === screen) life.switches.push({ t, active: v })
   }

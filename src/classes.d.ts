@@ -1,5 +1,14 @@
 type Placement = [agent: string, kind: 'ability' | 'ground' | 'smoke' | 'trap' | 'wall', slot: number | null, referenceRadius?: number]
 declare const classes: {
+  stateKeys: Exclude<keyof import('./model.js').State, 'p' | 't'>[]
+  layerSources: Record<string, string[]>
+  abilitySlots: [3 | 4 | 5 | 9, 'C' | 'Q' | 'E' | 'X', 'Grenade' | 'Ability1' | 'Ability2' | 'Ultimate'][]
+  sidearms: string[]
+  dissipation: string[]
+  timeline: Record<string, import('./model.js').Kind>
+  assistTags: import('./model.js').AssistKind[]
+  roundResults: string[]
+  spikeOutcomes: string[]
   checksums: Record<string, number>
   actorOnly: string[]
   bombFields: string[]

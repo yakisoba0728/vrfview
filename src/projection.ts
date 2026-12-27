@@ -23,8 +23,7 @@ type Ref = {
 }
 const scalars = { Money: 'credits', NumUltimatePoints: 'ult', AggregateAssists: 'assists' } as const
 const forms = new Set(['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'])
-const actorProperties = new Set(['Owner', 'Instigator', 'PlayerState', 'ReplicatedMovement', 'WallActivated', 'IsAlive_0', 'Multicast Destroy Smoke',
-  'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
+const actorProperties = new Set(['Owner', 'Instigator', 'PlayerState', 'ReplicatedMovement', 'WallActivated', 'IsAlive_0', ...classes.dissipation])
 const spikeProperties = new Set(['Owner', ...classes.bombFields])
 
 export class Projection {

@@ -1,6 +1,6 @@
 import classes from './classes.js'
 import { finite, record, spatial, STRIDE, timestamp } from './model.js'
-import type { Kind, ReplayEvent, State, Team, Track, Vec } from './model.js'
+import type { ReplayEvent, State, Team, Track, Vec } from './model.js'
 import { skillWeapon } from './names.js'
 
 export type Row = Record<string, unknown>
@@ -77,10 +77,7 @@ export function placed(path: string) {
   return
 }
 
-export const groups: Record<string, Kind> = {
-  characterDeath: 'kill', spikePlanted: 'plant',
-  spikeDefused: 'defuse', spikeExploded: 'explode', switchTeams: 'switch',
-}
+export const groups = classes.timeline
 
 export function metrics(v: unknown, depth = 0): Row {
   const out: Row = {}
