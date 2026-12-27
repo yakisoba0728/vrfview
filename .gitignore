@@ -19,3 +19,7 @@ build/
 *.jpg
 *.jpeg
 .ruff_cache/
+maps-3d/
+maps-manifest.json
+*.glb
+*.gltf

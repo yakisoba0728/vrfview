@@ -28,6 +28,8 @@ DISALLOWED = {
     ".mp3",
     ".wav",
     ".wasm",
+    ".glb",
+    ".gltf",
     ".woff",
     ".woff2",
 }
@@ -42,13 +44,13 @@ CHECKS = {
     ),
 }
 ORIGINS = {"https://valorant-api.com", "https://media.valorant-api.com", "https://www.riotgames.com"}
-# Public media and validated same-origin replay downloads have separate owners.
-FETCH_SOURCES = {"src/assets.ts", "src/reader.ts"}
+# Public media, same-origin replay downloads and the fixed local map directory have separate owners.
+FETCH_SOURCES = {"src/assets.ts", "src/reader.ts", "src/view3d/local.ts"}
 LINK = re.compile(r"https?://[a-z0-9.-]+(?::\d+)?", re.IGNORECASE)
 
 
 def inspect(path: Path, data: bytes) -> list[str]:
-    if path.suffix.lower() in DISALLOWED or path.name in {"manifest.json", ".env"}:
+    if path.suffix.lower() in DISALLOWED or path.name.lower() in {"manifest.json", "maps-manifest.json", ".env"}:
         return ["replay, media or local data file"]
     if path.name.endswith(".vrfview.json") or len(data) > 1_000_000 or b"\0" in data:
         return ["bundle, large file or binary"]

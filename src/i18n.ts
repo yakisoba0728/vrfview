@@ -408,6 +408,12 @@ export const messages = {
   map3dData: ['Invalid GLB mesh data. Check the buffers, attributes and triangle indices.', 'GLB 메시 데이터가 잘못되었습니다. 버퍼, 속성, 삼각형 인덱스를 확인하세요.'],
   map3dScene: ['The GLB scene has no usable geometry or contains invalid nodes.', 'GLB 장면에 표시할 지오메트리가 없거나 노드가 올바르지 않습니다.'],
   map3dUnsupported: ['Use a self-contained GLB with uncompressed, static triangle meshes.', '압축하지 않은 정적 삼각형 메시를 하나의 GLB 파일로 내보내세요.'],
+  map3dChecking: ['Loading 3D map…', '3D 맵 불러오는 중…'],
+  map3dChoose: ['Choose {0} to finish loading the map.', '{0} 파일을 선택하면 맵을 불러옵니다.'],
+  map3dFiles: ['Choose a .glb file and, optionally, maps-manifest.json.', '.glb 파일을 선택하세요. maps-manifest.json도 함께 선택할 수 있습니다.'],
+  map3dRead: ['Could not open this 3D map. Check the file and try again.', '3D 맵을 열 수 없습니다. 파일을 확인하고 다시 시도하세요.'],
+  map3dDigest: ['SHA-256 verification requires HTTPS or localhost.', 'SHA-256을 확인하려면 HTTPS 또는 localhost로 접속하세요.'],
+  map3dOutside: ['Reference points fall outside the model. Check the map alignment.', '기준점이 모델 범위를 벗어납니다. 맵 좌표 정렬을 확인하세요.'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {
