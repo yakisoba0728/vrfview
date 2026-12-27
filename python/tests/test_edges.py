@@ -11,8 +11,9 @@ from test_pack import fixture
 from vrfview_bridge import pack
 from vrfview_bridge.firearms import firearm_states
 from vrfview_bridge.inventory import Inventory
-from vrfview_bridge.observations import armor_changes, weapon
+from vrfview_bridge.observations import weapon
 from vrfview_bridge.source import Export, public
+from vrfview_bridge.vitals import armor_changes
 
 
 class ProjectionTests(unittest.TestCase):

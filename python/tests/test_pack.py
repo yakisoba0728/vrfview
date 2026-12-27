@@ -19,10 +19,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge import pack
 from vrfview_bridge.cli import main, write_bundle
 from vrfview_bridge.effects import Effects
-from vrfview_bridge.observations import armor_changes
 from vrfview_bridge.source import Export
 from vrfview_bridge.spike import observed_site
 from vrfview_bridge.views import _project
+from vrfview_bridge.vitals import armor_changes
 
 
 def fixture(folder):

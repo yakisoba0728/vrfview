@@ -6,14 +6,12 @@ from collections import defaultdict
 from pathlib import Path
 
 from .combat import attach_engagements, match_hits
+from .coverage import coverage
 from .effects import Effects
 from .firearms import Firearms
 from .inventory import Inventory
 from .observations import (
-    ShieldReadings,
-    armor_changes,
     coords,
-    coverage,
     damage_label,
     event_groups,
     identity,
@@ -21,7 +19,6 @@ from .observations import (
     quantity,
     reset_pose,
     shot,
-    snapshot_fields,
     tag_table,
     weapon,
     xyz,
@@ -31,6 +28,7 @@ from .source import WALL_RPCS, Export, finite, public, timestamp, version_text
 from .spike import SpikeLog
 from .targeting import map_targets
 from .views import collect
+from .vitals import ShieldReadings, armor_changes, snapshot_fields
 
 SCALARS = {"Money": "credits", "NumUltimatePoints": "ult", "AggregateAssists": "assists"}
 

@@ -148,7 +148,7 @@ The direct packer reads `manifest.json`, `movement.parquet` and available `actor
 | `damage_events`, `firing` | Damage dealt and taken, shot directions and firearm state |
 | `armor`, `patch_geometry`, `ground_volumes`, `cellular_patches` | Checkpoint-dependent shield ownership, measured outer radii, terrain fragments and cells |
 
-The bridge reuses the ground report bundled with patch geometry and enables unresolved targeting recovery when checkpoint fields are present. Checkpoint snapshots stay out of the main movement timeline. Each extractor reports `ok`, `missing`, `requires checkpoints`, `rejected` or `invalid`. Missing or rejected reports leave available direct observations intact. [Browser interchange imports](../README.md#browser-imports) never invoke these tools.
+The bridge reuses the ground report bundled with patch geometry and enables unresolved targeting recovery when checkpoint fields are present. Checkpoint snapshots stay out of the main movement timeline. Each extractor reports `ok`, `missing`, `requires checkpoints`, `unsupported`, `rejected` or `invalid`. Missing or rejected reports leave available direct observations intact. [Browser interchange imports](../README.md#browser-imports) never invoke these tools.
 
 ## Calibration
 
