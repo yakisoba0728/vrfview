@@ -8,6 +8,7 @@ from .actors import Actors
 from .observations import (
     RUNTIME_RADII,
     SCREEN,
+    UNKNOWN_ORDER,
     agent,
     class_name,
     coords,
@@ -143,7 +144,7 @@ class Effects(Actors):
         self.zones.append(event)
         self.placed[guid].append((event, row.get("class_path")))
 
-    def observe(self, guid, time, name, value):
+    def observe(self, guid, time, name, value, order=UNKNOWN_ORDER):
         if name == "IsAlive_0" and value is False:
             life = self.current(guid, time)
             if life and class_name(life.row.get("class_path")) == SECTION:
@@ -159,7 +160,7 @@ class Effects(Actors):
         elif name in CLASSES["dissipation"]:
             self.fades[guid].append(time)
         else:
-            super().observe(guid, time, name, value)
+            super().observe(guid, time, name, value, order)
 
     def hint(self, guid, event, pawns, players, path=None):
         source = path or self.path(guid, event["t"]) or ""

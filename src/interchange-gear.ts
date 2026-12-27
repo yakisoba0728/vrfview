@@ -1,5 +1,5 @@
 import classes from './classes.js'
-import type { ActorHistory } from './interchange-actors.js'
+import type { ActorHistory, Mark } from './interchange-actors.js'
 import { actorName, agentCode, weapon } from './interchange.js'
 import type { Resolve, Row, Update } from './interchange.js'
 import { finite, timestamp } from './model.js'
@@ -201,21 +201,27 @@ export class Gear {
     if (pawn && !this.inventory(pawn).suspended) this.updates.push({ pawn, changes: { t, regenPool: v } })
   }
 
-  balance(t: number, item: number, component: number, payload: Row) {
+  reading(t: number, id: number, component: number, name: string, payload: Row, packet?: unknown) {
+    const mark = this.actors.mark(packet)
+    this.record(t, () => name === 'MulticastNotifySetLife' ?
+      this.balance(t, id, component, payload, mark) : this.life(t, id, payload, mark))
+  }
+
+  private balance(t: number, item: number, component: number, payload: Row, mark: Mark) {
     if (payload.bNewAlive !== true || !armor(this.actors.itemPath(item, t))) return
     if (this.sections.get(item) !== component) { this.diagnostics.missingArmorSection++; return }
     const life = finite(payload.NewLife) ? payload.NewLife : null, prior = this.balances.get(item)
     if (life === null && prior?.t === t && prior.life === 0) return
     this.balances.set(item, { t, life })
     const pawn = this.shields.get(item)
-    if (pawn) this.measured(t, item, pawn, life, false)
+    if (pawn) this.measured(t, item, pawn, life, false, mark)
   }
 
-  private measured(t: number, item: number, pawn: number, life: number | null, pawnReading: boolean) {
+  private measured(t: number, item: number, pawn: number, life: number | null, pawnReading: boolean, mark: Mark) {
     const inv = this.inventories.get(pawn)
     const changes: Update['changes'] = { t, armor: life }
     if (inv?.suspended) {
-      if (life === null || !this.actors.attached(item, t, pawn, pawnReading)) return
+      if (life === null || !this.actors.attached(item, t, pawn, pawnReading, mark)) return
       inv.suspended = false
       changes.armorType = armor(this.actors.path(item, t))
       if (changes.armorType === 'Plasma' && this.pools.has(item)) changes.regenPool = this.pools.get(item)
@@ -223,7 +229,7 @@ export class Gear {
     this.updates.push({ pawn, changes })
   }
 
-  life(t: number, body: number, payload: Row) {
+  private life(t: number, body: number, payload: Row, mark: Mark) {
     for (const [k, id] of Object.entries(payload)) {
       if (!k.endsWith('.ChangedComponent') || !timestamp(id)) continue
       const v = payload[k.slice(0, -'ChangedComponent'.length) + 'LifeResult']
@@ -240,7 +246,7 @@ export class Gear {
         if (inv && Object.hasOwn(inv.slots, 'armorType') && inv.shield !== outer) continue
         if (inv?.suspended && this.sections.get(outer) !== id) continue
         this.balances.set(outer, { t, life: v })
-        this.measured(t, outer, body, v, true)
+        this.measured(t, outer, body, v, true, mark)
         continue
       } else continue
       this.updates.push({ pawn: body, changes: { t, [key]: v } })

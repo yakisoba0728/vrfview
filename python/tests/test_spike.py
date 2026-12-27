@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge.actors import Actors
-from vrfview_bridge.observations import event_groups
+from vrfview_bridge.observations import FieldOrder, event_groups
 from vrfview_bridge.spike import SpikeLog
 
 
@@ -123,6 +123,65 @@ class SpikeTests(unittest.TestCase):
                 {"t": 300, "end": 390, "kind": "carry", "viaProxy": "Wingman", "at": [99, 2, 3]},
             ],
         )
+
+    def test_instigator_at_handoff_in_direct_and_reported_custody(self):
+        rows = [
+            (200, 30, 4, 7),
+            (200, 31, 7, 11),
+            (250, 40, 4, 7),
+            (250, 41, 7, 0),
+            (300, 50, 4, 7),
+            (300, 50, 7, 11),
+            (350, 60, 4, 7),
+            (350, 60, 7, 12),
+            (400, 69, 7, 11),
+            (400, 70, 4, 7),
+            (450, 80, 7, 0),
+            (450, 80, 4, 7),
+        ]
+        for reported in (True, False):
+            actors, views, events = Actors(self.source, []), {}, []
+            if reported:
+                views["spike_carrier"] = [
+                    dict(carrier(t, t + 50, 7, 11, "proxy"), bomb_net_guid=4) for t in range(200, 451, 50)
+                ]
+            spike = SpikeLog(actors, views, self.players, {11: 1, 12: 2})
+            for i, (t, packet, actor, value) in enumerate(rows):
+                order = FieldOrder(i, packet)
+                if actor == 4:
+                    spike.observe(t, actor, None, "Owner", {"": value}, events, order)
+                else:
+                    actors.observe(actor, t, "Instigator", value, order)
+            spike.enrich(events)
+            self.assertEqual([e.get("p") for e in events], [None, 1, None, 1, 1, None])
+            self.assertTrue(all(e["viaProxy"] == "Wingman" for e in events))
+
+    def test_proxy_defuser_is_resolved_at_the_observation_even_after_start(self):
+        for reported in (True, False):
+            actors, views, events = Actors(self.source, []), {}, []
+            if reported:
+                views["spike_interactions"] = [
+                    {
+                        "start_time_ms": 200,
+                        "start_packet_id": 30,
+                        "end_time_ms": 230,
+                        "kind": "defuse",
+                        "outcome": "cancelled",
+                        "bomb_net_guid": 5,
+                        "defuser_net_guid": 7,
+                    }
+                ]
+            spike = SpikeLog(actors, views, self.players, {11: 1, 12: 2})
+            spike.observe(200, 5, None, "CurrentDefuser", {"": 99}, events, FieldOrder(1, 30))
+            spike.observe(200, 5, None, "BombDefuseState", {"": 1}, events, FieldOrder(2, 30))
+            actors.observe(7, 220, "Instigator", 11, FieldOrder(3, 31))
+            spike.observe(220, 5, None, "CurrentDefuser", {"": 7}, events, FieldOrder(4, 31))
+            actors.observe(7, 220, "Instigator", 0, FieldOrder(5, 31))
+            spike.observe(230, 5, None, "BombDefuseState", {"": 0}, events, FieldOrder(6, 32))
+            spike.enrich(events)
+            self.assertEqual(
+                [(e["t"], e["end"], e["viaProxy"], e["p"]) for e in events], [(200, 230, "Wingman", 1)]
+            )
 
     def test_handoffs_bound_motion_before_resolving_the_next_carrier(self):
         self.actors.observe(7, 130, "Instigator", 11)

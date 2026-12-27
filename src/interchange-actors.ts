@@ -1,5 +1,5 @@
 import classes from './classes.js'
-import { actorName, agentCode, placed, vector } from './interchange.js'
+import { actorName, agentCode, num, placed, vector } from './interchange.js'
 import type { Resolve } from './interchange.js'
 import { wallPoints } from './interchange-walls.js'
 import { sampleAfter } from './motion.js'
@@ -7,7 +7,8 @@ import { record, STRIDE, timestamp } from './model.js'
 import type { Player, ReplayEvent, Vec } from './model.js'
 import { lastAt } from './time.js'
 
-type Binding = { t: number, value: number }
+export type Mark = { ordinal: number, packet?: number }
+type Binding = Mark & { t: number, value: number }
 type Life = {
   opening: number
   t: number, end?: number, packet?: number, closePacket?: number, path: string, at?: Vec, yaw?: number
@@ -24,9 +25,17 @@ function opened(life: Life, t: number, packet?: number) {
   return life.t < t || life.t === t && (packet === undefined || life.packet === undefined || life.packet <= packet)
 }
 
-function binding(rows: Binding[], t: number) {
+function precedes(a: Mark, b: Mark) {
+  if (a.packet !== undefined && b.packet !== undefined && a.packet !== b.packet) return a.packet < b.packet
+  return a.ordinal <= b.ordinal
+}
+
+function binding(rows: Binding[], t: number, mark?: Mark) {
   let latest: Binding | undefined
-  for (const row of rows) if (row.t <= t && (!latest || row.t >= latest.t)) latest = row
+  for (const row of rows) {
+    if (row.t > t || row.t === t && mark && !precedes(row, mark)) continue
+    if (!latest || row.t > latest.t || row.t === latest.t && precedes(latest, row)) latest = row
+  }
   return latest?.value
 }
 
@@ -41,6 +50,7 @@ export class ActorHistory {
   readonly samples = new Map<number, number[]>()
   private lives = new Map<number, Life[]>()
   private openings = 0
+  private ordinal = 0
   private timers: Life[] = []
   private replicated = new Map<number, Map<number, Vec>>()
   private motion = new Map<number, number[]>()
@@ -93,10 +103,14 @@ export class ActorHistory {
     return lives?.length === 1 && t < lives[0].t ? lives[0].path : this.path(id, t, packet)
   }
 
-  attached(id: number, t: number, body: number, pawnReading: boolean) {
-    const life = this.life(id, t)
+  mark(packet?: unknown): Mark {
+    return { ordinal: this.ordinal, packet: num(packet) }
+  }
+
+  attached(id: number, t: number, body: number, pawnReading: boolean, mark: Mark) {
+    const life = this.life(id, t, mark.packet)
     return !!life && [life.Owner, life.Instigator].every(rows => {
-      const ref = binding(rows, t)
+      const ref = binding(rows, t, mark)
       return ref === body || pawnReading && ref === undefined
     })
   }
@@ -118,8 +132,8 @@ export class ActorHistory {
     wallPoints(this.life(id, t), t, name, payload)
   }
 
-  observe(t: number, id: number, k: string, v: unknown) {
-    const life = this.life(id, t)
+  observe(t: number, id: number, k: string, v: unknown, packet?: unknown) {
+    const life = this.life(id, t, num(packet))
     if (!life) return
     if (k === 'ReplicatedMovement') {
       let value = v
@@ -135,21 +149,21 @@ export class ActorHistory {
       return
     }
     if ((k === 'Instigator' || k === 'Owner' || k === 'PlayerState' || k === 'SpawnedCharacter') && timestamp(v)) {
-      life[k].push({ t, value: v })
+      life[k].push({ t, value: v, packet: num(packet), ordinal: ++this.ordinal })
     }
     if (classes.dissipation.includes(k)) life.fadeAt ??= t
     if (k === 'IsAlive_0' && v === false && actorName(life.path) === 'GameObject_Thorne_E_Wall_Segment_Fortifying') life.broken ??= t
     if (k === 'WallActivated' && typeof v === 'boolean' && actorName(life.path) === screen) life.switches.push({ t, active: v })
   }
 
-  caster(life: Life, t: number, resolve: Resolve) {
-    const source = binding(life.Instigator, t)
+  caster(life: Life, t: number, resolve: Resolve, mark?: Mark) {
+    const source = binding(life.Instigator, t, mark)
     if (!source) return
     const p = resolve(source)
     if (p) return p
-    const form = this.life(source, t)
+    const form = this.life(source, t, mark?.packet)
     if (!form || !['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'].includes(actorName(form.path))) return
-    const parent = resolve(binding(form.Instigator, t)), owner = resolve(binding(form.Owner, t))
+    const parent = resolve(binding(form.Instigator, t, mark)), owner = resolve(binding(form.Owner, t, mark))
     if (parent && (!owner || parent === owner)) return parent
     return
   }

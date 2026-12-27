@@ -207,6 +207,14 @@ class FieldOrder(NamedTuple):
     channel: int | None = None
     group: str | None = None
 
+    def precedes(self, other):
+        if self.packet is not None and other.packet is not None and self.packet != other.packet:
+            return self.packet < other.packet
+        return self.ordinal is None or other.ordinal is None or self.ordinal <= other.ordinal
+
+
+UNKNOWN_ORDER = FieldOrder()
+
 
 def cast_capacity(row):
     """The parent follows its sparse children and starts with a packed array length."""

@@ -44,7 +44,9 @@ REPORTS = {
     ),
     "lives": Report("calls", metrics=("call_rows", "calls", "events", "resets", "revivals", "self_revivals")),
     "spike_carrier": Report(
-        required="carrier_pawn_guid holder_kind owner_net_guid from_ms to_ms", clock="from_ms"
+        required="carrier_pawn_guid holder_kind owner_net_guid from_ms to_ms",
+        optional="bomb_net_guid",
+        clock="from_ms",
     ),
     "spike_interactions": Report(
         clock=None,
@@ -307,6 +309,8 @@ def _attempts(data):
     attempts = []
     keys = (
         "start_time_ms",
+        "start_packet_id",
+        "bomb_net_guid",
         "end_time_ms",
         "outcome",
         "planter_net_guid",
@@ -349,6 +353,7 @@ def _armor(folder):
                     {
                         "physical_row_ordinal": row["physical_row_ordinal"],
                         "time_ms": row["parameters"][0]["time_ms"],
+                        "packet_id": row["parameters"][0].get("packet_id"),
                         "section_net_guid": section,
                         "pool" if pool else "life": event.get("value"),
                     }

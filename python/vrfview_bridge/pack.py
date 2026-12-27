@@ -68,7 +68,7 @@ class Projection:
             self.last_t = max(self.last_t, t)
             value = values.get("")
             state, body = self.states.get(actor), self.pawns.get(actor)
-            self.effects.observe(actor, t, name, value)
+            self.effects.observe(actor, t, name, value, order)
             if guns:
                 self.ammo.extend(guns.direct(self.source.registry, t, actor, name, value, component))
             if name == "241" and state and value:
@@ -134,14 +134,14 @@ class Projection:
             elif name.startswith("AbilityCastsThisRound"):
                 casts.observe(t, actor, component, name, values, order.packet)
             elif self.shields and name in ("MulticastNotifySetLife", "CurrentRegenPool"):
-                self.shields.observe(t, actor, component, name, values, ordinal)
+                self.shields.observe(t, actor, component, name, values, ordinal, order.packet)
             elif name in WALL_RPCS:
                 self.effects.wall_call(actor, t, name, values)
             else:
                 self.spike.observe(t, actor, component, name, values, self.events, order)
             if body and name.startswith("Multicast"):
                 self.changes.extend(
-                    snapshot_fields(self.source, body, actor, t, values, ordinal, self.balances)
+                    snapshot_fields(self.source, body, actor, t, values, ordinal, self.balances, order.packet)
                 )
 
         for row in self.views.get("lives", ()):

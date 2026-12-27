@@ -924,6 +924,24 @@ test('item-only measurements after repeated revivals need both live references',
   assert.deepEqual([21, 50, 51, 101, 151, 21, 51].map(t => player(m, t).armor), [28, undefined, 0, undefined, undefined, 28, 0])
 })
 
+test('a later owner cannot restore a shield on an earlier post-revival write', async () => {
+  const rows = [bind(1, 10, 130), put(2, 10, 130, 30)]
+  for (const [t, earlier, separate] of [[20, false, true], [30, false, false], [40, true, true], [50, true, false]]) {
+    const refs = ['Owner', 'Instigator'].map(k => field(t + 1, 30, k, 10, { packet_id: separate ? earlier ? 29 : 31 : 30 }))
+    const life = rpc(t + 1, 30, 'MulticastNotifySetLife', { NewLife: 17, bNewAlive: true }, 30)
+      .map(r => ({ ...r, object_net_guid: 300 }))
+    rows.push(field(t - 1, 30, 'Owner', 0), field(t - 1, 30, 'Instigator', 0),
+      ...rpc(t, 10, 'MulticastReceivePlayerResurrectEvent', { ResurrectedPlayer: 1 }),
+      ...earlier ? refs.concat(life) : life.concat(refs), field(t + 1, 30, 'Owner', 0, { packet_id: 32 }))
+  }
+  const data = await loadFiles([manifest(), table('actors', [actor(30, '/Equippables/Armor/HeavyArmorItem')]),
+    table('net_guids', [{ net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }]),
+    table('movement', [move(10)]), table('fields', rows)])
+  const m = new Replay(data)
+  assert.deepEqual([21, 31, 41, 51, 41, 31, 21].map(t => player(m, t).armor),
+    [undefined, undefined, 17, 17, 17, undefined, undefined])
+})
+
 test('old gun updates need a matching new equip after revival or a change of body', async () => {
   const actors = table('actors', [actor(30, '/Equippables/Guns/Rifles/AK/Weapon'), actor(31, '/Equippables/Guns/Rifles/Carbine/Weapon')])
   const registry = table('net_guids', [[103, 'MagazineAmmo', 30], [104, 'ReserveAmmo', 30],
@@ -1040,6 +1058,54 @@ test('the last tick is inclusive for phase and site evidence and shared seams be
   assert.deepEqual(doc.rounds.map(r => [r.live, r.post, r.end]), [[undefined, undefined, 9000], [9000, 9001, 9001]])
   assert.deepEqual(doc.events.filter(e => e.kind === 'plant').map(e => [e.p, e.at, e.site]),
     [[undefined, undefined, undefined], [1, [45, 35, 1], 'B']])
+})
+
+async function propertyProjections(actors, rows) {
+  const typed = actors.map(([id, path, t]) => actor(id, path, t))
+  const grouped = actors.map(([id, path, t]) => spawn(id, path, t))
+  const fields = rows.flatMap(([t, id, payload, packet_id]) => Object.entries(payload)
+    .map(([k, v]) => field(t, id, k, v, { packet_id })))
+  grouped.push(...rows.map(([t, id, payload, packet_id]) => ({ ...property(t, id, payload), packet_id })))
+  return Promise.all([
+    loadFiles([manifest(), table('actors', typed), table('movement', [move(10), move(20)]), table('fields', fields)]),
+    loadFiles([manifest(), ndjson('events', grouped), ndjson('movement', [valMove(10), valMove(20)])]),
+  ])
+}
+
+test('Wingman handoffs see only references available by their packet and row', async () => {
+  const actors = [[10, '/Characters/AggroBot/AggroBot_PC'], [20, '/Characters/Wushu/Wushu_PC'],
+    [5, '/BombEquippable'], [7, '/Characters/AggroBot/Pawn_Aggrobot_SeekerNade', 100]]
+  const rows = [[200, 5, { Owner: 7 }, 30], [200, 7, { Instigator: 10 }, 31],
+    [250, 5, { Owner: 7 }, 40], [250, 7, { Instigator: 0 }, 41],
+    [300, 5, { Owner: 7 }, 50], [300, 7, { Instigator: 10 }, 50],
+    [350, 5, { Owner: 7 }, 60], [350, 7, { Instigator: 20 }, 60],
+    [400, 7, { Instigator: 10 }, 69], [400, 5, { Owner: 7 }, 70],
+    [450, 7, { Instigator: 0 }, 80], [450, 5, { Owner: 7 }, 80]]
+  for (const data of await propertyProjections(actors, rows)) {
+    const events = data.events.filter(e => e.kind === 'carry')
+    assert.deepEqual(events.map(e => e.p), [undefined, 1, undefined, 1, 1, undefined])
+    assert.ok(events.every(e => e.viaProxy === 'Wingman'))
+    const replay = new Replay(data)
+    assert.deepEqual([450, 350, 200, 250, 300].map(t => replay.frame(t).spike?.carrier), [undefined, 1, undefined, 1, undefined])
+  }
+})
+
+test('a typed defuse retains the first resolved operator at the observation time', async () => {
+  const actors = [[10, '/Characters/AggroBot/AggroBot_PC'], [40, '/TimedBomb'],
+    [7, '/Characters/AggroBot/Pawn_Aggrobot_SeekerNade', 415]]
+  const rows = []
+  for (const [t, initial, next] of [[100, 99, 20], [200, 0, 20], [300, 10, 20], [400, 99, 7]]) {
+    rows.push([t, 40, { CurrentDefuser: initial, BombDefuseState: 1 }, t])
+    if (next === 7) rows.push([t + 20, 7, { Instigator: 10 }, t + 20])
+    rows.push([t + 20, 40, { CurrentDefuser: next }, t + 20],
+      [t + 20, 7, { Instigator: 0 }, t + 20], [t + 30, 40, { BombDefuseState: 0 }, t + 30])
+  }
+  for (const data of await propertyProjections(actors, rows)) {
+    const attempts = data.events.filter(e => e.kind === 'defusing')
+    assert.deepEqual(attempts.map(e => [e.t, e.end, e.p, e.viaProxy]), [
+      [100, 130, 2, undefined], [200, 230, 2, undefined], [300, 330, 1, undefined], [400, 430, 1, 'Wingman'],
+    ])
+  }
 })
 
 test('only packet-local defusers and verified stop/start pairs supply an operator and restart', async () => {

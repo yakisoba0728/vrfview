@@ -5,7 +5,7 @@ from bisect import bisect_right
 from collections import defaultdict
 
 from .lifetimes import ActorClasses, path_at
-from .observations import agent, class_name, coords, item, xyz
+from .observations import UNKNOWN_ORDER, FieldOrder, agent, class_name, coords, item, xyz
 from .source import timestamp
 
 
@@ -37,9 +37,9 @@ class Actors:
         life = self.current(guid, t)
         return life.end if life else None
 
-    def observe(self, guid, time, name, value):
+    def observe(self, guid, time, name, value, order=UNKNOWN_ORDER):
         if name in ("Instigator", "Owner", "PlayerState", "SpawnedCharacter") and timestamp(value):
-            self.references[guid].append((time, name, value))
+            self.references[guid].append((time, name, value, order))
         elif name == "ReplicatedMovement" and isinstance(value, str):
             try:
                 data = json.loads(value)
@@ -52,24 +52,31 @@ class Actors:
             else:
                 self.diag["unplacedMotion"] += 1
 
-    def binding(self, guid, name, t):
-        life = self.current(guid, t)
+    def binding(self, guid, name, t, order=UNKNOWN_ORDER):
+        life = self.current(guid, t, order.packet)
         if not life and guid in self.lives:
             return None
-        latest, result = life.start if life else 0, None
-        for at, field, value in self.references.get(guid, ()):
-            if field == name and latest <= at <= t:
-                latest, result = at, value
+        latest, previous, result = -1, FieldOrder(), None
+        for at, field, value, observed in self.references.get(guid, ()):
+            if field != name or at > t or (at == t and not observed.precedes(order)):
+                continue
+            if life and not life.contains(at, observed.packet):
+                continue
+            if at > latest or (at == latest and previous.precedes(observed)):
+                latest, previous, result = at, observed, value
         return result
 
-    def caster(self, guid, t, pawns):
-        body = self.binding(guid, "Instigator", t)
+    def caster(self, guid, t, pawns, order=UNKNOWN_ORDER):
+        body = self.binding(guid, "Instigator", t, order)
         if body in pawns:
             return pawns[body]
-        if class_name(self.path(body, t)) not in ("Smonk_PostDeath_PC", "Rift_TargetingForm_PC"):
+        if class_name(path_at(self.history, body, t, packet=order.packet)) not in (
+            "Smonk_PostDeath_PC",
+            "Rift_TargetingForm_PC",
+        ):
             return None
-        parent = self.binding(body, "Instigator", t)
-        owner = self.binding(body, "Owner", t)
+        parent = self.binding(body, "Instigator", t, order)
+        owner = self.binding(body, "Owner", t, order)
         return pawns.get(parent) if owner not in pawns or owner == parent else None
 
     def cast_owner(self, guid, t, pawns, states):

@@ -370,6 +370,42 @@ class DirectTests(FieldCase):
             [{"p": 2, "t": t, "armorType": "Heavy", "armor": value} for t, value in [(1001, 28), (1051, 0)]],
         )
 
+    def test_revived_shield_uses_owner_and_instigator_at_the_measurement(self):
+        self.rows.extend([binding(917, 12, 300, 13, 1867528214), contents(918, 12, 300, 50)])
+        for t, earlier, separate in [
+            (1000, False, True),
+            (1050, False, False),
+            (1100, True, True),
+            (1150, True, False),
+        ]:
+            self.field(t - 1, 50, "Owner", 0)
+            self.field(t - 1, 50, "Instigator", 0)
+            self.rpc(t, 12, "MulticastReceivePlayerResurrectEvent", ResurrectedPlayer=8)
+            for before in (True, False):
+                if before == earlier:
+                    packet = (29 if earlier else 31) if separate else 30
+                    for key in ("Owner", "Instigator"):
+                        self.field(t + 1, 50, key, 12, packet_id=packet)
+                else:
+                    for key, value in [("NewLife", 17.0), ("bNewAlive", True)]:
+                        self.field(
+                            t + 1,
+                            50,
+                            "MulticastNotifySetLife." + key,
+                            value,
+                            packet_id=30,
+                            object_net_guid=91,
+                        )
+            self.field(t + 1, 50, "Owner", 0, packet_id=32)
+        self.assertEqual(
+            [
+                (s["t"], s["armor"])
+                for s in self.project()["states"]
+                if s["t"] >= 1000 and s.get("armor") is not None
+            ],
+            [(1101, 17), (1151, 17)],
+        )
+
     def test_registry_binds_ammunition_and_same_tick_shield_life(self):
         registry = self.read("net_guids")
         for n, name, owner in [
@@ -436,6 +472,18 @@ class DirectTests(FieldCase):
         self.assertEqual(
             [(e["p"], e["t"], e["end"], e["outcome"], e.get("section")) for e in attempts],
             [(1, 910, 970, "cancelled", None), (2, 980, 1090, "completed", 1)],
+        )
+
+    def test_defuser_prefers_the_first_supported_reference(self):
+        for t, who in [(900, 99), (1000, 0), (1100, 10)]:
+            self.field(t, 40, "CurrentDefuser", who)
+            self.field(t, 40, "BombDefuseState", 1)
+            self.field(t + 20, 40, "CurrentDefuser", 12)
+            self.field(t + 30, 40, "BombDefuseState", 0)
+        attempts = [e for e in self.project()["events"] if e["kind"] == "defusing"]
+        self.assertEqual(
+            [(e["t"], e["end"], e.get("p")) for e in attempts],
+            [(900, 930, 2), (1000, 1030, 2), (1100, 1130, 1)],
         )
 
     def test_restarts_require_one_operator_matching_calls_and_a_progress_write(self):

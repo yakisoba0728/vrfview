@@ -150,7 +150,7 @@ export class Projection {
 
   private prop(t: number, id: number, k: string, v: unknown, group?: string, component = 0, packet?: unknown) {
     if (component && component !== id && classes.actorOnly.includes(k)) return
-    if (k === 'SpawnedCharacter') this.actors.observe(t, id, k, v)
+    if (k === 'SpawnedCharacter') this.actors.observe(t, id, k, v, packet)
     if (k === 'SpawnedCharacter' && time(v) && v) {
       this.claim(v, id)
       this.gear.record(t, () => this.gear.activate(t, v))
@@ -192,7 +192,7 @@ export class Projection {
     else if (k.startsWith('RoundResults') || k === 'AbilityCastsThisRound') this.rounds.property(t, id, component, k, v)
     else {
       if (k === 'Owner' && time(v)) this.gear.record(t, () => this.gear.owner(t, id, v))
-      if (actorProperties.has(k)) this.actors.observe(t, id, k, v)
+      if (actorProperties.has(k)) this.actors.observe(t, id, k, v, packet)
       if (spikeProperties.has(k)) this.spike.property(t, id, k, v, packet, group)
     }
   }
@@ -223,7 +223,7 @@ export class Projection {
       const ref = shot(t, payload, this.tags, this.actors, this.diagnostics)
       if (ref) this.references.push(ref)
     } else if (name.startsWith('MulticastNotifyDamage_')) {
-      this.gear.record(t, () => this.gear.life(t, id, payload))
+      this.gear.reading(t, id, component, name, payload, order?.packet)
       if (!finite(payload.DamageDealt)) return
       const item = record(payload.EquippableUsed) ? num(payload.EquippableUsed.NetGuid) : num(payload.EquippableUsed)
       const causer = num(payload.DamageCauser), packet = num(order?.packet)
@@ -240,10 +240,10 @@ export class Projection {
         source: { item, cause, type: num(payload.DamageType), packet },
         event: { t, kind: 'damage', at: vector(payload.DamageImpactLocation), amount: payload.DamageDealt, taken: num(payload.DamageTaken),
           lethal: typeof killed === 'boolean' ? killed : undefined, ...hitFlags(payload) } })
-    } else if (name === 'MulticastNotifySetLife') this.gear.record(t, () => this.gear.balance(t, id, component, payload))
-    else if (name === 'MulticastNotifyHeal' || name === 'MulticastSectionLifeChange' || name === 'MulticastNotifyOverhealDecay') {
-      this.gear.record(t, () => this.gear.life(t, id, payload))
-    } else if (actorProperties.has(name)) this.actors.observe(t, id, name, payload.Translation)
+    } else if (name === 'MulticastNotifySetLife' || name === 'MulticastNotifyHeal' ||
+        name === 'MulticastSectionLifeChange' || name === 'MulticastNotifyOverhealDecay') {
+      this.gear.reading(t, id, component, name, payload, order?.packet)
+    } else if (actorProperties.has(name)) this.actors.observe(t, id, name, payload.Translation, order?.packet)
   }
 
   receive(r: Row, table: string) {

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from .lifetimes import path_at
-from .observations import armor_type
+from .observations import FieldOrder, armor_type
 from .source import finite
 
 
-def snapshot_fields(export, player, actor, t, payload, ordinal, shields):
+def snapshot_fields(export, player, actor, t, payload, ordinal, shields, packet=None):
     for key, section in payload.items():
         if not key.endswith(".ChangedComponent") or not section:
             continue
@@ -24,6 +24,7 @@ def snapshot_fields(export, player, actor, t, payload, ordinal, shields):
                 {
                     "time_ms": t,
                     "physical_row_ordinal": ordinal,
+                    "packet_id": packet,
                     "balance": result,
                     "player": player,
                     "character_net_guid": actor,
@@ -43,7 +44,7 @@ class ShieldReadings:
             if name == "AttachedDamageSection" and self.sections.setdefault(item, component) != component:
                 self.sections[item] = None
 
-    def observe(self, t, item, component, name, values, ordinal):
+    def observe(self, t, item, component, name, values, ordinal, packet=None):
         section = self.sections.get(item)
         kind = armor_type(path_at(self.classes, item, t, item=True))
         if not kind:
@@ -56,6 +57,7 @@ class ShieldReadings:
             "section_net_guid": section,
             "time_ms": t,
             "physical_row_ordinal": ordinal,
+            "packet_id": packet,
         }
         if name == "CurrentRegenPool" and kind == "Plasma":
             row["pool"] = values.get("")
@@ -86,17 +88,18 @@ def armor_changes(entries, pawns, diag, shields=(), balances=(), actors=None):
             if sections.setdefault(actor, section) != section:
                 sections[actor] = None
 
-    def measured(p, section, t, value, pawn=None):
+    def measured(p, section, t, value, row, pawn=None):
         change = {"p": p, "t": t, "armor": value}
         if p in suspended:
             body, item = equipped[p]
             if value is None or not actors or sections.get(item) != section or pawn not in (None, body):
                 return None
-            kind = armor_type(actors.path(item, t))
+            mark = FieldOrder(row.get("physical_row_ordinal"), row.get("packet_id"))
+            kind = armor_type(path_at(actors.history, item, t, packet=mark.packet))
             # Item-only writes need both live references. A pawn reading already identifies its victim.
             allowed = (body,) if pawn is None else (None, body)
             if not kind or any(
-                actors.binding(item, key, t) not in allowed for key in ("Owner", "Instigator")
+                actors.binding(item, key, t, mark) not in allowed for key in ("Owner", "Instigator")
             ):
                 return None
             suspended.remove(p)
@@ -124,7 +127,7 @@ def armor_changes(entries, pawns, diag, shields=(), balances=(), actors=None):
             p, section = row["player"], row["section_net_guid"]
             linked = inventory.get(p) in (section, ("slot", row["item_net_guid"]))
             if (p not in bound or linked) and (
-                change := measured(p, section, t, row["balance"], row.get("character_net_guid"))
+                change := measured(p, section, t, row["balance"], row, row.get("character_net_guid"))
             ):
                 yield change
             else:
@@ -169,7 +172,7 @@ def armor_changes(entries, pawns, diag, shields=(), balances=(), actors=None):
             life = row["life"] if finite(row["life"]) else None
             if life is None and previous and depleted.get(section) == (t, previous):
                 continue
-            if previous and (change := measured(previous, section, t, life)):
+            if previous and (change := measured(previous, section, t, life, row)):
                 yield change
                 if life is None:
                     diag["unplacedArmorLife"] += 1

@@ -3,8 +3,9 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
+from typing import NamedTuple
 
-from .observations import FieldOrder, agent, class_name, coords, item, xyz
+from .observations import UNKNOWN_ORDER, FieldOrder, agent, class_name, coords, item, xyz
 from .source import BOMB_FIELDS, CLASSES, finite, timestamp
 
 OUTCOMES = set(CLASSES["spikeOutcomes"])
@@ -29,12 +30,18 @@ def observed_site(reports, decoded, diag):
     return None
 
 
+class Source(NamedTuple):
+    guid: int | None
+    t: int
+    order: FieldOrder
+
+
 @dataclass
 class Restart:
     key: tuple
     stop: int
     start: int | None = None
-    who: int | None = None
+    source: Source | None = None
     bomb: tuple | None = None
     progress: bool = False
 
@@ -45,6 +52,8 @@ class SpikeLog:
         self.views, self.players, self.pawns = views, players, pawns
         self.calls = {"plant": [], "defuse": []}
         self.sites, self.attempts, self.owners = [], [], []
+        self.carrier_orders, self.planter_orders = {}, {}
+        self.defusers = defaultdict(list)
         self.open = {}
         self.bombs = defaultdict(list)
         self.pairs: dict[int, Restart | None] = {}
@@ -79,21 +88,28 @@ class SpikeLog:
                 and (not order.group or order.group.endswith("Comp_BombEvents_C_ClassNetCache"))
             )
             self.calls["plant"].append(
-                (t, values.get("BombPlanter"), xyz(values.get("PlantLocation"), self.diag), complete)
+                (t, values.get("BombPlanter"), xyz(values.get("PlantLocation"), self.diag), complete, order)
             )
             self._close(key, t, "planted")
         elif name == "BombDefusedRPC":
-            self.calls["defuse"].append((t, values.get("DefusingCharacter"), None, False))
-        elif name == "BombPlantStartRPC" and "spike_interactions" not in self.views:
+            self.calls["defuse"].append((t, values.get("DefusingCharacter"), None, False, order))
+        elif name == "BombPlantStartRPC":
+            guid = values.get("Planter")
+            if "spike_interactions" in self.views:
+                self.planter_orders[t, guid] = order
+                return
             self._close(key, t, "superseded")
             event = self.open[key] = {"kind": "planting", "t": t}
-            self.attempts.append((event, values.get("Planter")))
+            self.attempts.append((event, Source(guid, t, order)))
         elif name == "BombPlantCancelRPC":
             self._close(key, t, "cancelled")
         elif name in ("BombDefuseStartRPC", "BombDefuseStopRPC", "BombDefuseCheckpointReachedRPC"):
-            self._restart_call(t, key, name, order.packet, values.get("Defuser"))
-        elif name == "Owner" and cls == "BombEquippable" and "spike_carrier" not in self.views:
-            self.owners.append((t, self.actors.end(actor, t), value, None))
+            self._restart_call(t, key, name, order, values.get("Defuser"))
+        elif name == "Owner" and cls == "BombEquippable":
+            if "spike_carrier" in self.views:
+                self.carrier_orders[t, actor, value] = order
+            else:
+                self.owners.append((t, life.end, value, None, order))
         elif name in BOMB_FIELDS:
             if not actor or (order.group and class_name(order.group) != "TimedBomb"):
                 return
@@ -111,10 +127,12 @@ class SpikeLog:
             bomb = actor, life.opening if life else None, life.end if life else None
             if "spike_interactions" not in self.views:
                 if name in ("BombDefuseState", "CurrentDefuser", "CurrentDefuseSection"):
-                    self.bombs[bomb].append((t, name, value if timestamp(value) else None, order.packet))
+                    self.bombs[bomb].append((t, name, value if timestamp(value) else None, order))
                 if pair := self.pairs.get(t):
                     self._paired_write(pair, t, bomb, name, value, order.packet)
                 self.last_tick = t
+            elif name == "CurrentDefuser" and timestamp(value) and value:
+                self.defusers[actor].append(Source(value, t, order))
             if name == "PlantedAtSite":
                 self.sites.append((t, site_name(value)))
             elif name == "CurrentDefuseSection":
@@ -131,7 +149,8 @@ class SpikeLog:
                     {"t": t, "kind": "fuse" if name.startswith("Time") else "progress", "seconds": seconds}
                 )
 
-    def _restart_call(self, t, key, name, packet, who):
+    def _restart_call(self, t, key, name, order, who):
+        packet = order.packet
         pair = self.pairs.get(t)
         if (
             name == "BombDefuseStopRPC"
@@ -151,7 +170,7 @@ class SpikeLog:
             and timestamp(who)
             and who
         ):
-            pair.start, pair.who = packet, who
+            pair.start, pair.source = packet, Source(who, t, order)
         else:
             self.pairs[t] = None
 
@@ -177,38 +196,40 @@ class SpikeLog:
     def _defuses(self):
         for t, pair in self.pairs.items():
             if pair and pair.progress:
-                self.bombs[pair.bomb].append((t, "restart", pair.who, pair.start))
+                self.bombs[pair.bomb].append((t, "restart", pair.source.guid, pair.source.order))
         for (actor, opening, end), writes in self.bombs.items():
             typed = any(name == "BombDefuseState" for _, name, _, _ in writes)
             key = ("defuse", actor, opening)
             section = candidate = active = completed = None
-            for t, name, value, packet in sorted(writes, key=lambda row: row[0]):
+            for t, name, value, order in sorted(writes, key=lambda row: row[0]):
+                packet = order.packet
                 if name == "CurrentDefuseSection":
                     section = 1 if value == 1 else None
                     continue
                 if name == "CurrentDefuser" and typed:
-                    candidate = (packet, value) if value and packet is not None else None
+                    known = Source(value, t, order) if value and self._operator(value, t, order) else None
+                    candidate = known if packet is not None else None
                     attempt = active or (completed[1] if completed and completed[0] == packet else None)
-                    if value and attempt and not attempt[1] and self._operator(value, t):
-                        attempt[1] = value
+                    if known and attempt and not attempt[1]:
+                        attempt[1] = known
                         candidate = None
                     continue
                 if name == "restart":
-                    if not active or active[0]["t"] >= t or active[1] != value:
+                    if not active or active[0]["t"] >= t or not active[1] or active[1].guid != value:
                         continue
-                    state, guid = 1, value
+                    state, source = 1, Source(value, t, order)
                 elif typed:
                     state = value
-                    guid = candidate[1] if candidate and candidate[0] == packet else None
+                    source = candidate if candidate and candidate.order.packet == packet else None
                 elif name == "CurrentDefuser":
-                    state, guid = int(bool(value)), value
+                    state, source = int(bool(value)), Source(value, t, order)
                 else:
                     continue
                 candidate = completed = None
                 if state == 1:
                     self._close(key, t, "cancelled" if name == "restart" else "superseded")
                     event = self.open[key] = item(t=t, kind="defusing", section=section)
-                    active = [event, guid]
+                    active = [event, source]
                     self.attempts.append(active)
                 elif state in (0, 2):
                     self._close(key, t, "completed" if state == 2 else "cancelled")
@@ -218,21 +239,22 @@ class SpikeLog:
             if end is not None:
                 self._close(key, end, "bomb_closed")
 
-    def _operator(self, guid, t):
+    def _operator(self, guid, t, order=UNKNOWN_ORDER):
         if guid in self.pawns:
             return {"p": self.pawns[guid]}
-        life = self.actors.current(guid, t)
+        life = self.actors.current(guid, t, order.packet)
         path = life and life.row.get("class_path")
         if class_name(path) != "Pawn_Aggrobot_SeekerNade" or agent(path) != "AggroBot":
             return {}
-        player = self.actors.caster(guid, t, self.pawns)
+        player = self.actors.caster(guid, t, self.pawns, order)
         if player and self.players[player - 1]["agent"] != "AggroBot":
             player = None
         return item(p=player, viaProxy="Wingman")
 
-    def _carrier(self, t, end, owner, report):
+    def _carrier(self, t, end, owner, report, order):
         kind = report and report["holder_kind"]
-        loose = class_name(self.actors.path(owner, t)) in {
+        life = self.actors.current(owner, t, order.packet)
+        loose = class_name(life and life.row.get("class_path")) in {
             "EquippableGroundPickup",
             "EquippablePickupProjectile",
             "GroundPickup",
@@ -240,7 +262,7 @@ class SpikeLog:
         }
         if kind == "loose" or not report and loose:
             return item(t=t, end=end, kind="drop", **self.actors.dropped(owner, t, end))
-        operator = self._operator(owner, t)
+        operator = self._operator(owner, t, order)
         if report:
             if kind != ("proxy" if "viaProxy" in operator else "player"):
                 operator = {}
@@ -252,9 +274,11 @@ class SpikeLog:
             return None
         moving = {}
         if "viaProxy" in operator:
-            close = self.actors.end(owner, t)
+            close = life.end
             if close is not None:
                 end = min(end, close) if end is not None else close
+                if end <= t:
+                    return None
             moving = self.actors.dropped(owner, t, end)
         return item(t=t, end=end, kind="carry", **operator, **moving)
 
@@ -278,21 +302,40 @@ class SpikeLog:
                 section=1 if not plant and type(section) is int and section == 1 else None,
                 outcome=outcome if outcome in OUTCOMES else None,
             )
-            self.attempts.append((event, row["planter_net_guid" if plant else "defuser_net_guid"]))
-        for event, guid in self.attempts:
-            event.update(self._operator(guid, event["t"]))
+            guid = row["planter_net_guid" if plant else "defuser_net_guid"]
+            order = FieldOrder(packet=row.get("start_packet_id"))
+            if plant:
+                source = Source(guid, start, self.planter_orders.get((start, guid), order))
+            else:
+                source = next(
+                    (
+                        ref
+                        for ref in self.defusers[row.get("bomb_net_guid")]
+                        if ref.guid == guid
+                        and start <= ref.t
+                        and (end is None or ref.t <= end)
+                        and (ref.t > start or order.precedes(ref.order))
+                    ),
+                    Source(guid, start, order),
+                )
+            self.attempts.append((event, source))
+        for event, source in self.attempts:
+            if source:
+                event.update(self._operator(*source))
             events.append(event)
         for row in self.views.get("spike_carrier", ()):
-            self.owners.append((row["from_ms"], row["to_ms"], row["owner_net_guid"], row))
+            t, owner = row["from_ms"], row["owner_net_guid"]
+            order = self.carrier_orders.get((t, row.get("bomb_net_guid"), owner), FieldOrder())
+            self.owners.append((t, row["to_ms"], owner, row, order))
         owners = sorted(self.owners, key=lambda v: v[0])
-        for i, (t, end, owner, report) in enumerate(owners):
+        for i, (t, end, owner, report, order) in enumerate(owners):
             # A handoff can be superseded within the same tick, including a Wingman pickup.
             if i + 1 < len(owners):
                 following = owners[i + 1][0]
                 end = following if end is None else min(end, following)
             if end is not None and end <= t:
                 continue
-            if carrier := self._carrier(t, end, owner, report):
+            if carrier := self._carrier(t, end, owner, report, order):
                 events.append(carrier)
 
     def annotate(self, event, segment, checked, *, final=False):
@@ -302,8 +345,12 @@ class SpikeLog:
         start, end = segment["start"], segment["end"] + final
         calls = [call for call in self.calls[kind] if start <= call[0] < end]
         near = [call for call in calls if abs(call[0] - t) <= 50]
-        time, guid, at, complete = (
-            near[0] if len(near) == 1 else calls[0] if len(calls) == 1 else (t, None, None, False)
+        time, guid, at, complete, order = (
+            near[0]
+            if len(near) == 1
+            else calls[0]
+            if len(calls) == 1
+            else (t, None, None, False, FieldOrder())
         )
         if kind == "plant":
             reports = [site for ms, site in self.sites if start <= ms < end]
@@ -318,4 +365,4 @@ class SpikeLog:
             event.update(item(at=at, site=site))
         elif checked:
             guid = checked["defuser_guid"] or guid
-        event.update(self._operator(guid, time))
+        event.update(self._operator(guid, time, order))
