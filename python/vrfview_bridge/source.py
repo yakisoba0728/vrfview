@@ -102,6 +102,10 @@ PUBLIC_NUMBERS = (
 MAX_SAFE = 2**53 - 1
 
 
+class ExportError(ValueError):
+    """Fixed diagnostics safe to display without exposing source values."""
+
+
 def finite(value) -> bool:
     # Also bounds coordinates, integer conversions and JSON shared with JS.
     return type(value) in (int, float) and -MAX_SAFE <= value <= MAX_SAFE
@@ -211,7 +215,7 @@ class Export:
                 with pq.ParquetFile(file) as source:
                     self.tables[table] = source.metadata.num_rows
         if not self.tables.get("movement"):
-            raise ValueError("Export requires non-empty movement.parquet")
+            raise ExportError("Export requires non-empty movement.parquet")
         self.actors = list(
             self._clocked(
                 rows(
@@ -304,7 +308,7 @@ class Export:
         owners_by_body.update(pawns)
         with pq.ParquetFile(self.root / "movement.parquet", pre_buffer=False) as source:
             if not set(MOVEMENT) <= set(source.schema_arrow.names):
-                raise ValueError("Export movement schema needs time, character, position and rotation")
+                raise ExportError("Export movement schema needs time, character, position and rotation")
             columns = list(MOVEMENT)
             if resets and "packet_id" in source.schema_arrow.names:
                 columns.append("packet_id")
@@ -380,7 +384,7 @@ class Export:
             if gaps := sorted(t for t in times.difference(cuts) if t > samples[0]):
                 tracks[-1]["gaps"] = gaps
         if not tracks:
-            raise ValueError("Export has no finite movement for known player bodies")
+            raise ExportError("Export has no finite movement for known player bodies")
         return tracks
 
 

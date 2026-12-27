@@ -274,6 +274,82 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
             self.assertEqual(main(["--export", str(self.root), "--out", str(dest)]), 0)
         self.assertEqual(json.loads(dest.read_bytes()), pack(self.root))
 
+    def cli_rejects(self, *args):
+        errors = io.StringIO()
+        with redirect_stderr(errors), redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            main([str(arg) for arg in args])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertNotIn(str(self.folder), errors.getvalue())
+
+    def test_cli_protects_source_directories_reserved_names_and_hard_links(self):
+        source = self.root / "manifest.json"
+        before = source.read_bytes()
+        for name in ("manifest.json", "Manifest.json", "MANIFEST.JSON", "Manifest.json.GZ"):
+            dest = self.folder / name
+            self.cli_rejects("--export", self.root, "-o", dest)
+            with self.assertRaises(ValueError):
+                write_bundle({}, dest)
+            self.assertFalse(dest.exists())
+        for dest in (self.root / "Manifest.json", self.root / "nested" / "review.json.gz"):
+            self.cli_rejects("--export", self.root, "--output", dest)
+        self.assertFalse((self.root / "nested").exists())
+        alias = self.folder / "alias.json"
+        alias.hardlink_to(source)
+        self.cli_rejects("--export", self.root, "-o", alias)
+        self.cli_rejects("--vrf", source, "--out", alias)
+        self.assertTrue(source.samefile(alias))
+        self.assertEqual(source.read_bytes(), before)
+
+    def test_cli_redaction_is_explicit_and_the_receipt_is_ascii(self):
+        dest = self.folder / "리플레이.JSON.GZ"
+        args = ["--export", str(self.root), "--out", str(dest)]
+        for flags in (["--no"], ["--no-r"], ["--redact", "--no-redact"], ["--no-redact", "--redact"]):
+            self.cli_rejects(*args, *flags)
+            self.assertFalse(dest.exists())
+        for flags, anonymous in (([], True), (["--redact"], True), (["--no-redact"], False)):
+            buffer = io.BytesIO()
+            errors = io.StringIO()
+
+            def publish(doc, path, errors=errors, anonymous=anonymous):
+                self.assertEqual("Private bundle." in errors.getvalue(), not anonymous)
+                write_bundle(doc, path)
+
+            with (
+                io.TextIOWrapper(buffer, encoding="ascii", write_through=True) as stream,
+                redirect_stdout(stream),
+                redirect_stderr(errors),
+                patch("vrfview_bridge.cli.write_bundle", publish),
+            ):
+                self.assertEqual(main([*args, *flags]), 0)
+                self.assertIn(f"{dest.stat().st_size} bytes", buffer.getvalue().decode("ascii"))
+            doc = json.loads(gzip.decompress(dest.read_bytes()))
+            self.assertEqual(doc["provenance"]["redacted"], anonymous)
+            self.assertEqual("private-guest" in json.dumps(doc), not anonymous)
+
+    def test_cli_bounds_malformed_inputs_without_echoing_arguments(self):
+        args = ["--export", str(self.root), "--out", str(self.folder / "review.json")]
+        self.cli_rejects(*args, "--hz", self.folder / "private")
+        self.cli_rejects(*args, self.folder / "private")
+        for method, exception in [
+            ("pathlib.Path.resolve", RuntimeError("private input")),
+            ("vrfview_bridge.cli.pack", ValueError("Export private input")),
+            ("vrfview_bridge.cli.pack", AttributeError("private input")),
+        ]:
+            errors = io.StringIO()
+            with patch(method, side_effect=exception), redirect_stderr(errors):
+                self.assertEqual(main(args), 2)
+            self.assertNotIn("private", errors.getvalue())
+            self.assertLess(len(errors.getvalue()), 200)
+
+    def test_malformed_tag_exports_leave_shot_tags_unavailable(self):
+        for fields in ([None], 4, [{"handle": 13, "name": 99}]):
+            self.manifest["net_field_export_groups"] = [
+                None,
+                {"path": "NetworkGameplayTagNodeIndex", "fields": fields},
+            ]
+            self.save_manifest()
+            self.assertEqual(pack(self.root)["provenance"]["layers"]["shot"], "unavailable")
+
     def test_cli_temp_export_cleanup(self):
         fake = self.folder / "test tool.py"
         fake.write_text(
@@ -301,10 +377,11 @@ sys.exit(int((root / "fail").exists()))
         for status in (0, 2):
             with (
                 patch("vrfview_bridge.cli._run", launch),
-                redirect_stderr(io.StringIO()),
+                redirect_stderr(io.StringIO()) as errors,
                 redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(main(args), status)
+                self.assertNotIn(str(self.folder), errors.getvalue())
             where = self.folder / "where"
             self.assertFalse(Path(where.read_text(encoding="utf-8")).parent.exists())
             self.assertEqual(json.loads(target.read_bytes())["provenance"]["vrfkitVersion"], "8.1.2")

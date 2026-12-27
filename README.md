@@ -58,8 +58,8 @@ vrfview-pack --vrf "$WORK/input.vrf" --vrfkit "$VRFKIT/target/release/vrfkit" \
 | `--export DIR` or `--vrf FILE` | Choose one. The replay route runs `vrfkit export` with checkpoints. `--vrfkit PATH` selects the executable, defaulting to `vrfkit` on PATH. |
 | `--tools DIR` | Run [trusted upstream extractors](docs/BUNDLE_SCHEMA.md#source-coverage) in temporary directories. Defaults to `VRFKIT_TOOLS` when set. The packer never downloads tools. |
 | `--hz N` | Integer from 0 to 1000. The default 12 Hz bins preserve observed timestamps, XYZ, yaw, pitch and discontinuities. Zero keeps every distinct valid time after filtering. |
-| `--redact` / `--no-redact` | Anonymous `Player 1` through `Player N` labels in player-state order by default. Disabling redaction exposes available account subjects. |
-| `-o`, `--out`, `--output` | Write strict JSON to `.json` or `.json.gz`, defaulting to `replay.vrfview.json.gz`. The packer replaces the destination atomically and reserves `manifest.json` for input. |
+| `--redact` / `--no-redact` | Anonymous `Player 1` through `Player N` labels in player-state order by default. Only the full `--no-redact` switch exposes available account subjects. Choose at most one of these flags. |
+| `-o`, `--out`, `--output` | Write strict JSON to `.json` or `.json.gz`, defaulting to `replay.vrfview.json.gz`. Choose a destination outside the export directory, separate from every input. The packer replaces the destination atomically and reserves `manifest.json` and its compressed form in any letter case. |
 
 For the most complete review, use checkpoints and `--tools`. This adds engagement and assist evidence, map targeting, blinds, ground geometry and other recorded details. **More → Replay details** shows layer coverage, extractor status and source counters. To prepare a new export separately, run `vrfkit export "$WORK/input.vrf" --out "$WORK/export" --checkpoints`.
 

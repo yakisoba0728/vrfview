@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from typing import NamedTuple
 
 from .observations import item, xyz
-from .source import CLASSES, finite, timestamp
+from .source import CLASSES, ExportError, finite, timestamp
 
 TEAMS = ("Red", "Blue")
 OUTCOMES = set(CLASSES["roundResults"])
@@ -221,14 +221,14 @@ class RoundLog:
             starts[-1][0] + 1,
         )
         if not timestamp(end):
-            raise ValueError("Export round boundaries exceed the replay clock")
+            raise ExportError("Export round boundaries exceed the replay clock")
         results = {v["RoundNumber"]: v for v in self.results.values() if timestamp(v.get("RoundNumber"))}
         rounds = []
         epochs = {}
         for index, (start, number, native) in enumerate(starts):
             stop = starts[index + 1][0] if index + 1 < len(starts) else end
             if stop <= start:
-                raise ValueError("Export contains duplicate or reversed round boundaries")
+                raise ExportError("Export contains duplicate or reversed round boundaries")
             trusted = self.verified.get(number, {})
             entry = results.get(number, {})
             result = trusted.get("result", entry.get("RoundResult"))

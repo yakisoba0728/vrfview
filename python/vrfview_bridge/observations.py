@@ -7,7 +7,7 @@ import struct
 from typing import NamedTuple
 
 from .lifetimes import ActorClasses, path_at
-from .source import BOMB_FIELDS, WALL_RPCS, finite, timestamp
+from .source import BOMB_FIELDS, WALL_RPCS, ExportError, finite, timestamp
 from .source import CLASSES as _CLASSES
 
 CHECKSUMS = _CLASSES["checksums"]
@@ -114,7 +114,7 @@ def summon_slot(path):
 def identity(export, redact):
     roster = export.manifest.get("players") or []
     if not isinstance(roster, list) or not roster:
-        raise ValueError("Export has no manifest players")
+        raise ExportError("Export has no manifest players")
     players, states, pawns, subjects = [], {}, {}, {}
     conflicts = set()
     ambiguous_subjects = set()
@@ -122,7 +122,7 @@ def identity(export, redact):
         state = entry["actor_net_guid"]
         subject = entry.get("subject")
         if not timestamp(state) or not state or state in states:
-            raise ValueError("Export repeats or omits a player state")
+            raise ExportError("Export repeats or omits a player state")
         player = len(players) + 1
         states[state] = player
         if not isinstance(subject, str) or not 0 < len(subject) <= 256:
@@ -338,15 +338,20 @@ def reset_pose(export, t, values, pawns, actors, packet):
 
 
 def tag_table(manifest):
-    groups = [
-        g
-        for g in manifest.get("net_field_export_groups", []) or []
-        if g.get("path") == "NetworkGameplayTagNodeIndex"
-    ]
+    exports = manifest.get("net_field_export_groups")
+    if not isinstance(exports, list):
+        return {}
+    groups = [g for g in exports if isinstance(g, dict) and g.get("path") == "NetworkGameplayTagNodeIndex"]
     if len(groups) != 1:
         return {}
     fields = groups[0].get("fields", [])
-    tags = {f["handle"]: f.get("name") for f in fields}
+    if not isinstance(fields, list):
+        return {}
+    tags = {
+        f["handle"]: f["name"]
+        for f in fields
+        if isinstance(f, dict) and timestamp(f.get("handle")) and isinstance(f.get("name"), str)
+    }
     return tags if len(tags) == len(fields) else {}
 
 

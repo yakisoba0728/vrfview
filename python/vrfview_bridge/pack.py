@@ -25,7 +25,7 @@ from .observations import (
     xyz,
 )
 from .rounds import Cast, CastArrays, RoundLog
-from .source import WALL_RPCS, Export, finite, public, timestamp, version_text
+from .source import WALL_RPCS, Export, ExportError, finite, public, timestamp, version_text
 from .spike import SpikeLog
 from .targeting import map_targets
 from .views import collect
@@ -292,7 +292,7 @@ class Projection:
 def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     """Read a completed export. No executable is run unless a tools directory is supplied."""
     if type(hz) is not int or not 0 <= hz <= 1000:
-        raise ValueError("Export sampling rate must be between 0 and 1000")
+        raise ExportError("Export sampling rate must be between 0 and 1000")
     source = Export(Path(root).resolve())
     manifest, level = public(source.manifest, source.diag)
     provenance = {
