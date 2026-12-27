@@ -27,13 +27,14 @@ export class Gear {
   private owners = new Map<number, number>()
   private amounts = new Map<number, Ammo>()
   private shields = new Map<number, number>()
+  private sections = new Map<number, number | null>()
   private pools = new Map<number, number>()
   private balances = new Map<number, { t: number, life: number | null }>()
   private writes: { t: number, run: () => void }[] = []
   private bodies = new Map<number, number>()
   private resolve!: Resolve
 
-  constructor(private actors: ActorHistory, private updates: Update[]) {}
+  constructor(private actors: ActorHistory, private updates: Update[], private diagnostics: Record<string, number>) {}
 
   private inventory(body: number) {
     let entry = this.inventories.get(body)
@@ -88,6 +89,9 @@ export class Gear {
 
   finalize(rounds: Round[], players: Player[], events: ReplayEvent[], resolve: Resolve) {
     this.resolve = resolve
+    for (const [id, { path, outer }] of this.actors.registry) {
+      if (outer && path === 'AttachedDamageSection') this.sections.set(outer, this.sections.has(outer) ? null : id)
+    }
     const states: State[] = []
     for (const { state, changes } of this.updates) if (changes.credits !== undefined) {
       const p = resolve(undefined, state)
@@ -95,6 +99,14 @@ export class Gear {
     }
     const { resets } = indexLives({ players, rounds, events, states })
     const writes: typeof this.writes = []
+    for (const { id, path, end } of this.actors.closures()) if (armor(path) && end <= rounds.at(-1)!.end) {
+      writes.push({ t: end, run: () => {
+        const body = this.shields.get(id)
+        if (body) this.assign(end, body, this.inventory(body).slots.armorType!)
+        this.pools.delete(id)
+        this.balances.delete(id)
+      } })
+    }
     for (const [p, points] of resets) for (const { t, respawn } of points) {
       if (respawn) writes.push({ t, run: () => {
         for (const body of this.inventories.keys()) if (resolve(body) === p) this.clear(body)
@@ -173,16 +185,17 @@ export class Gear {
   }
 
   pool(t: number, item: number, v: unknown) {
-    if (armor(this.actors.itemPath(item, t)) !== 'Plasma' || !finite(v) || v < 0) return
+    if (armor(this.actors.itemPath(item, t)) !== 'Plasma') return
+    if (!this.sections.get(item)) { this.diagnostics.missingArmorSection++; return }
+    if (!finite(v) || v < 0) { this.diagnostics.invalidShield++; return }
     this.pools.set(item, v)
     const pawn = this.shields.get(item)
     if (pawn) this.updates.push({ pawn, changes: { t, regenPool: v } })
   }
 
   balance(t: number, item: number, component: number, payload: Row) {
-    const section = this.actors.registry.get(component)
-    if (section?.path !== 'AttachedDamageSection' || section.outer !== item || payload.bNewAlive !== true ||
-        !armor(this.actors.itemPath(item, t))) return
+    if (payload.bNewAlive !== true || !armor(this.actors.itemPath(item, t))) return
+    if (this.sections.get(item) !== component) { this.diagnostics.missingArmorSection++; return }
     const life = finite(payload.NewLife) ? payload.NewLife : null, prior = this.balances.get(item)
     if (life === null && prior?.t === t && prior.life === 0) return
     this.balances.set(item, { t, life })

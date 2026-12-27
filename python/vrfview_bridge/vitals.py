@@ -37,6 +37,7 @@ def snapshot_fields(export, player, actor, t, payload, ordinal, shields):
 class ShieldReadings:
     def __init__(self, export):
         self.sections = {}
+        self.diag = export.diag
         self.classes = export.classes
         self.entries = []
         for component, (name, item) in export.registry.items():
@@ -46,7 +47,10 @@ class ShieldReadings:
     def observe(self, t, item, component, name, values, ordinal):
         section = self.sections.get(item)
         kind = armor_type(path_at(self.classes, item, t, item=True))
-        if not section or not kind:
+        if not kind:
+            return
+        if not section or name == "MulticastNotifySetLife" and section != component:
+            self.diag["missingArmorSection"] += 1
             return
         row = {
             "item_net_guid": item,
@@ -87,6 +91,13 @@ def armor_changes(entries, pawns, diag, shields=(), balances=()):
 
     for row in sorted([*shields, *entries, *balances], key=order):
         t = row["time_ms"]
+        if closed := row.get("closed"):
+            section = sections.get(closed) or ("slot", closed)
+            pools.pop(section, None)
+            if previous := owners.get(section):
+                detach(previous)
+                yield {"p": previous, "t": t, "armorType": None, "armor": None}
+            continue
         if "balance" in row:
             p = row["player"]
             if p not in bound or inventory.get(p) in (
@@ -122,6 +133,8 @@ def armor_changes(entries, pawns, diag, shields=(), balances=()):
                 pools[section] = pool
                 if previous and inventory.get(previous) == section:
                     yield {"p": previous, "t": t, "regenPool": pool}
+            else:
+                diag["invalidShield"] += 1
             continue
         if "life" in row:
             life = row["life"] if finite(row["life"]) else None

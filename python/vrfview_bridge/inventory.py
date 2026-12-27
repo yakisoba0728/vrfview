@@ -122,8 +122,6 @@ class Inventory:
 
     def attach(self, rounds, pawns, classes, events=(), states=()):
         shields = []
-        if not self.writes:
-            return shields
         bindings = defaultdict(dict)
         contents, assigned = {}, {}
         touched, active = {}, {}
@@ -135,6 +133,14 @@ class Inventory:
             for t, player in _resets(rounds, events, bodies, states)
             for body in bodies[player]
         ]
+        for item, lives in getattr(classes, "lives", {}).items():
+            for life in lives:
+                if (
+                    life.end is not None
+                    and armor_type(life.row.get("class_path"))
+                    and (not rounds or life.end <= rounds[-1]["end"])
+                ):
+                    cuts.append((life.end, item, "close", None, -2))
         writes = sorted(cuts + self.writes, key=lambda entry: entry[0])
         i = 0
 
@@ -153,6 +159,14 @@ class Inventory:
             while i < len(writes) and (limit is None or writes[i][0] <= limit):
                 t, body, key, value, ordinal = writes[i]
                 i += 1
+                if key == "close":
+                    prior = assigned.pop(body, None)
+                    if prior:
+                        old = prior, bindings[prior].get("armorType")
+                        if contents.get(old) == body:
+                            contents.pop(old)
+                    shields.append({"time_ms": t, "physical_row_ordinal": -2, "closed": body})
+                    continue
                 if body not in pawns:
                     continue
                 p = pawns[body]

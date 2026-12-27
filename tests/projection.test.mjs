@@ -889,6 +889,27 @@ test('old gun updates need a matching new equip after revival or a change of bod
   assert.equal(player(m, 510).reloading, undefined)
 })
 
+test('Plasma reserve ends with its item and requires an unambiguous attached section', async () => {
+  const path = '/Equippables/Armor/PlasmaArmorItem'
+  const section = { net_guid: 300, path: 'AttachedDamageSection', outer_net_guid: 30 }
+  const actors = table('actors', [actor(30, path), close(30, 6), actor(30, path, 9)])
+  const fields = table('fields', [bind(1, 10, 130), put(2, 10, 130, 30),
+    ...rpc(3, 30, 'MulticastNotifySetLife', { NewLife: 9, bNewAlive: true }).map(r => ({ ...r, object_net_guid: 300 })),
+    field(4, 30, 'CurrentRegenPool', 31), put(5, 10, 130, 0), put(10, 10, 130, 30),
+    field(11, 30, 'CurrentRegenPool', -1), field(12, 30, 'CurrentRegenPool', 0)])
+  for (const entries of [[section], [], [section, { ...section, net_guid: 301 }], [{ ...section, outer_net_guid: 31 }]]) {
+    const valid = entries[0] === section && entries.length === 1
+    const game = new Replay(await loadFiles([actors, fields, table('net_guids', entries), manifest(), table('movement', [move(10)])]))
+    const { diagnostics, counts } = game.data.provenance
+    assert.deepEqual([diagnostics.missingArmorSection, diagnostics.invalidShield, counts.regenPool], valid ? [0, 1, 2] : [4, 0, 0])
+    for (const t of [12, 10, 4, 5, 11, 12, 4]) {
+      const { armor, armorType, regenPool } = player(game, t)
+      assert.deepEqual([armor, armorType, regenPool], t === 5 ? [0, null, undefined] :
+        [valid && t === 4 ? 9 : null, 'Plasma', valid && t === 4 ? 31 : valid && t === 12 ? 0 : undefined])
+    }
+  }
+})
+
 test('reopened shield items keep their own class and a closed gap supplies no class', async () => {
   const heavy = '/Equippables/Armor/HeavyArmorItem', light = '/Equippables/Armor/LightArmorItem'
   const actors = table('actors', [actor(30, heavy, 1), actor(30, heavy, 3), close(30, 5), actor(30, light, 8)])

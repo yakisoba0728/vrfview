@@ -291,6 +291,19 @@ test('life resets expire old HP and equipment before new writes and bound motion
   assert.equal(at(match, 199).overheal, 22)
 })
 
+test('a live Plasma reserve expires on revive before new same-tick measurements', () => {
+  for (const replace of [true, false]) {
+    const fresh = { p: 1, t: 1000, armorType: 'Plasma', armor: 11, regenPool: 0 }
+    const states = [{ ...fresh, t: 150, armor: 9, regenPool: 31 }, ...replace ? [fresh] : []]
+    const m = replay([kill(800, 6, 1), revive(1000, 1)], { states })
+    for (const t of [1001, 999, 1000, 799, 1001, 999]) {
+      const { armorType, armor, regenPool, deadAt } = at(m, t)
+      assert.deepEqual([armorType, armor, regenPool, deadAt], t < 1000 ?
+        ['Plasma', 9, 31, t >= 800 ? 800 : undefined] : replace ? ['Plasma', 11, 0, undefined] : Array(4).fill(undefined))
+    }
+  }
+})
+
 test('only account counters seed play from pre-roll and unrecorded gaps in either seek direction', () => {
   const states = [
     { t: 50, p: 1, hp: 90, armor: 25, weapon: 'Ghost', credits: 800, ult: 3, ultReady: false },

@@ -47,6 +47,7 @@ export class Projection {
     legacyDeathLayout: 0, ambiguousShotOrigin: 0, ambiguousRounds: 0, ambiguousCastClock: 0,
     sparseCastArrays: 0, invalidCastArrays: 0, rejectedWallPoint: 0, unorderedResetSamples: 0, incompleteShots: 0,
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
+    missingArmorSection: 0, invalidShield: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
     ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,
     malformedEffects: 0, noEffectPosition: 0, invalidPhaseOrder: 0, duplicateBoundaries: 0, unsegmented: 0, unplacedCast: 0, verifiedKillCredit: 0,
@@ -54,7 +55,7 @@ export class Projection {
   private actors = new ActorHistory()
   private rounds = new RoundObservations(this.diagnostics, (id, t) => forms.has(actorName(this.actors.path(id, t))) ?
     this.actors.controlledBody(id, t, this.spawn, this.roster) : id)
-  private gear = new Gear(this.actors, this.updates)
+  private gear = new Gear(this.actors, this.updates, this.diagnostics)
   private spike = new SpikeObservations(this.actors)
   private fields = new Fields(this.actors, this.gear, this.diagnostics, this.rpc.bind(this), this.prop.bind(this))
   private tags: Map<number, string>

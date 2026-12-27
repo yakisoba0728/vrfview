@@ -15,7 +15,7 @@ from vrfview_bridge.lifetimes import ActorClasses, path_at
 from vrfview_bridge.observations import weapon
 from vrfview_bridge.rounds import Cast
 from vrfview_bridge.source import Export, public
-from vrfview_bridge.vitals import armor_changes
+from vrfview_bridge.vitals import ShieldReadings, armor_changes
 
 
 class ProjectionTests(unittest.TestCase):
@@ -393,6 +393,44 @@ class ProjectionTests(unittest.TestCase):
         )
         self.assertIsNone(weapon("/Game/Characters/Clay/S0/Ability_4/Unverified"))
         self.assertIsNone(weapon("/Game/Equippables/Bomb/Bomb_Defuser.Bomb_Defuser_C"))
+
+    def test_regen_reserve_belongs_to_a_single_item_lifetime_and_section(self):
+        source = Export(self.root)
+        source.classes = ActorClasses(
+            [
+                {
+                    "actor_net_guid": 30,
+                    "time_ms": t,
+                    "event": event,
+                    "class_path": "/Equippables/Armor/PlasmaArmorItem",
+                }
+                for t, event in [(0, "open"), (6, "close"), (9, "open")]
+            ]
+        )
+        section = ("AttachedDamageSection", 30)
+        for registry in [{300: section}, {}, {300: section, 301: section}, {300: (section[0], 31)}]:
+            valid = registry == {300: section}
+            source.registry, source.diag = registry, Counter()
+            inv = Inventory()
+            inv.writes = [
+                (1, 10, "armorType", 130, 0),
+                (2, 10, 130, 30, 1),
+                (5, 10, 130, 0, 4),
+                (10, 10, 130, 30, 5),
+            ]
+            slots = inv.attach([], {10: 1}, source.classes)
+            readings = ShieldReadings(source)
+            readings.observe(3, 30, 300, "MulticastNotifySetLife", {"NewLife": 9, "bNewAlive": True}, 2)
+            for t, amount in [(4, 31), (11, -1), (12, 0)]:
+                readings.observe(t, 30, None, "CurrentRegenPool", {"": amount}, t)
+            changes = list(armor_changes(readings.entries, {10: 1}, source.diag, slots))
+            self.assertEqual(
+                [(s["t"], s["regenPool"]) for s in changes if "regenPool" in s],
+                [(4, 31), (12, 0)] if valid else [],
+            )
+            self.assertEqual([s["armor"] for s in changes if s["t"] == 10], [None])
+            self.assertEqual(source.diag["invalidShield"], int(valid))
+            self.assertEqual(source.diag["missingArmorSection"], 0 if valid else 4)
 
     def test_regen_reserve_follows_the_slot_and_never_sets_armor_life(self):
         def owner(t, body):

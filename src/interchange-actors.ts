@@ -88,6 +88,12 @@ export class ActorHistory {
     return lives?.length === 1 && t < lives[0].t ? lives[0].path : this.path(id, t)
   }
 
+  *closures() {
+    for (const [id, lives] of this.lives) for (const { path, end } of lives) {
+      if (end !== undefined) yield { id, path, end }
+    }
+  }
+
   radius(t: number, id: number, component: number, value: number) {
     const life = this.life(id, t), entry = this.registry.get(component)
     if (!life || life.t !== t || value <= 0 || entry?.outer !== id || entry.path !== 'AbilityRadius' ||
