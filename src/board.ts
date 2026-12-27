@@ -1,6 +1,6 @@
 import { Art } from './assets.js'
 import type { ImageLayer } from './assets.js'
-import { Descriptions, join } from './descriptions.js'
+import { Descriptions, join, lifeStatus } from './descriptions.js'
 import { Sketch } from './drawing.js'
 import { apply, boundsOf, Camera, clamp, distance, imageBounds } from './geometry.js'
 import type { Matrix } from './geometry.js'
@@ -107,7 +107,11 @@ export class Board {
     const hits = this.pick(screen)
     if (hits.length > 1) return join(t('selectPlayer'), ...hits.map(h => this.info.name(h.p)))
     if (hits.length) return this.title(hits[0])
-    const spot = this.hotspots.find(({ q }) => distance(q, screen) < 16)
+    let spot, nearest = 16
+    for (const mark of this.hotspots) {
+      const d = distance(mark.q, screen)
+      if (d < nearest || spot && d === nearest) { spot = mark; nearest = d }
+    }
     return spot?.event ? this.info.detail(spot.event) : spot?.title ?? ''
   }
 
@@ -303,7 +307,7 @@ export class Board {
       if (player.hp !== undefined) ring(ctx, q, r + 3.6, player.hp / 100, player.hp < 40 ? '#ffc04a' : '#eaffff', 1.4)
       if (player.armor != null) text(ctx, String(Math.ceil(player.armor)), x + r + 7, y + 9, 10, '#a3d2ff')
     }
-    const life = player.temporary && t(player.temporary === 'down' ? 'downed' : 'returned')
+    const life = lifeStatus(player)
     const captions = [(layers.labels || selected && this.preset === 'watch') && name, life || layers.guns && this.info.equipped(player).name]
       .filter((v): v is string => !!v)
     if (captions.length) {

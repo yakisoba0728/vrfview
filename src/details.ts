@@ -26,10 +26,11 @@ export function details(p: Provenance) {
   const metric = (key: string, value: string, style = '') =>
     `<div class="metric"><span>${esc(key)}</span><b class="${style}">${esc(value)}</b></div>`
   const heading = (key: MessageKey) => '<h3>' + t(key) + '</h3>'
+  const build = p.build?.replace(/^\+\+Ares-Core\+release-/, '')
   const data = [
     heading('dataTitle'),
     metric(t('source'), p.source === 'synthetic' ? t('synthetic') : p.source === 'jsonl' ? 'vrfkit JSONL' : p.source),
-    metric(t('build'), p.build?.split('-').at(-1) ?? t('unavailable')),
+    metric(t('build'), build?.startsWith('china-') ? t('chinaBuild', build.slice(6)) : build || t('unavailable')),
     metric('vrfkit', p.vrfkitVersion ?? t('unavailable')),
     metric(t('identity'), t(p.redacted ? 'anonymous' : 'private')),
     metric(t('movement'), p.sampleHz ? p.sampleHz + ' Hz' : t('originalTimes')),

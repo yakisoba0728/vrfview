@@ -76,15 +76,17 @@ test('messages sent by workers and generated replay labels are localized at rend
 })
 
 test('replay details translate extractor labels, outcomes and diagnostic counters before raw metadata', () => {
-  const source = { source: 'vrfkit', layers: { mapCursor: 'partial' }, counts: { mapCursor: 300 },
+  const source = { source: 'vrfkit', build: '++Ares-Core+release-china-13.11', layers: { mapCursor: 'partial' }, counts: { mapCursor: 300 },
     diagnostics: { offMapCursor: 12, duplicateTimes: 3 }, extractors: {
-      map_targeting: { status: 'ok', rows: 42 }, armor: { status: 'requires checkpoints' },
+      map_targeting: { status: 'ok', rows: 42 }, patch_geometry: { status: 'ok', rows: 7 }, armor: { status: 'requires checkpoints' },
       damage_events: { status: 'rejected' }, spike_interactions: { status: 'invalid' },
       blinds: { status: 'missing' }, lives: { status: 'unsupported' }, constructor: { status: 'unknown' },
     } }
   for (const lang of ['ko', 'en']) {
     setLanguage(lang)
     const html = details(source).split('<pre>')[0]
+    assert.ok(html.includes(t('chinaBuild', '13.11')))
+    assert.ok(html.includes(t('reportGeometry')))
     for (const key of ['reportTitle', 'reportTargeting', 'reportCheckpoints', 'reportRejected', 'reportInvalid',
       'reportVersion', 'reportMissing', 'offMapCursor', 'duplicateTimes', 'mapCursor']) assert.ok(html.includes(t(key)))
     assert.ok(html.includes(t('reportReady') + ' · 42'))

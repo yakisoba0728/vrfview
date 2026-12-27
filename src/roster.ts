@@ -1,5 +1,5 @@
 import type { Board } from './board.js'
-import { badgeText, join, skillHint } from './descriptions.js'
+import { badgeText, join, lifeStatus, skillHint } from './descriptions.js'
 import { clamp } from './geometry.js'
 import { language, number, t } from './i18n.js'
 import { side } from './model.js'
@@ -53,8 +53,8 @@ export class Roster {
     const accent = art.accents.get(key)
     const hotkey = this.hotkeys.indexOf(id)
     const held = info.equipped(player)
-    const ammo = !player.temporary && ammunition(player), loading = !dead && player.reloading
-    const life = player.temporary && t(player.temporary === 'down' ? 'downed' : 'returned')
+    const life = lifeStatus(player)
+    const ammo = !life && ammunition(player), loading = !dead && !life && player.reloading
     const gunHint = join(held.hint, loading && t('reloading'), ammo && player.magazineAmmo != null &&
       t('magazineAmmo') + ' ' + player.magazineAmmo, ammo && player.reserveAmmo != null && t('reserveAmmo') + ' ' + player.reserveAmmo)
     const shield = armorType ? art.armor(armorType) : t('armor')
@@ -64,8 +64,8 @@ export class Roster {
     const ultimate = art.abilities.get(key)?.get('Ultimate')
     const status = dead ? '' : player.ultimateActive ? t('ultActive') : player.ultReady ? t('ultReady') : ''
     const ultHint = join(ultimate && skillHint(ultimate), t('ult') + ' ' + (ult ?? '–'), status)
-    const hint = join(selected ? t('unfollow') : t('followHint', label), agent, role, held.name, ammo, loading && t('reloading'), extraHealth(player), reserve(player),
-      life, player.blind && t('blind'), player.carrier && t('carried'))
+    const hint = join(selected ? t('unfollow') : t('followHint', label), agent, role, life || held.name, ammo,
+      loading && t('reloading'), extraHealth(player), reserve(player), player.blind && t('blind'), player.carrier && t('carried'))
     // Keep the button itself alive while playback updates the values under a pointer or keyboard focus.
     let card = this.cards.get(id)
     if (!card) {
@@ -187,8 +187,9 @@ export class Roster {
     const shield = t('armor') + ' ' + (p.armor == null || p.deadAt !== undefined ? '—' : Math.ceil(p.armor))
     const stats = join('K/D/A ' + this.kda(p),
       t('roundKills', this.counts ? p.roundKills : '—'), t('roundDamage', p.roundDamage === undefined ? '—' : Math.round(p.roundDamage)))
-    const life = p.temporary && t(p.temporary === 'down' ? 'downed' : 'returned')
-    const details = join(agent, life || gun, !life && ammunition(p), p.deadAt === undefined && p.reloading && t('reloading'), hp, extraHealth(p), shield, reserve(p))
+    const life = lifeStatus(p)
+    const details = join(agent, life || gun, !life && ammunition(p), p.deadAt === undefined && !life && p.reloading && t('reloading'),
+      hp, extraHealth(p), shield, reserve(p))
     pill.title = join(title, details, stats, t('unfollow'))
     pill.setAttribute('aria-label', pill.title)
     pill.innerHTML = `<span class="focus-info"><b>${esc(join(title, !p.pose && !p.deathPosition && t('noPosition'), p.clutch && t('clutch', p.clutch)))}</b>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { defaultLayers, nearby } from '../dist/board.js'
+import { Board, defaultLayers, nearby } from '../dist/board.js'
 import { callouts } from '../dist/callouts.js'
 import { apply, Camera } from '../dist/geometry.js'
 import { effect } from '../dist/effects.js'
@@ -20,6 +20,16 @@ const scene = () => {
   return { camera, paint, ctx, layers: defaultLayers(), labels: new Labels(500, 500), hotspots: [],
     art: { callouts: [site], spike: {} } }
 }
+
+test('overlapping tooltip targets use the nearest marker and break ties in paint order', () => {
+  const board = { pick: () => [], info: { detail: e => e.name }, hotspots: [
+    { q: [34, 60], title: 'Callout' }, { q: [40, 60], title: 'Smoke' }, { q: [40, 60], event: { name: 'Spike' } },
+  ] }
+  const hover = x => Board.prototype.tooltip.call(board, [x, 60])
+  assert.equal(hover(35), 'Callout')
+  assert.equal(hover(40), 'Spike')
+  assert.equal(hover(56), '')
+})
 
 test('nearby portraits are selectable in stable order, including coincident death locations', () => {
   const hit = (p, x, death) => ({ p, q: [x, 50], radius: 18, death })
