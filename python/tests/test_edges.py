@@ -1,13 +1,8 @@
 import json
 import math
-import tempfile
-import unittest
 from collections import Counter
-from pathlib import Path
 
-import pyarrow as pa
-import pyarrow.parquet as pq
-from test_pack import fixture
+from fixtures import ExportCase, binding, contents, extractor
 from vrfview_bridge import pack
 from vrfview_bridge.firearms import firearm_states
 from vrfview_bridge.inventory import Inventory
@@ -18,22 +13,7 @@ from vrfview_bridge.source import Export, public
 from vrfview_bridge.vitals import ShieldReadings, armor_changes
 
 
-class ProjectionTests(unittest.TestCase):
-    def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.root = Path(work.name)
-        self.manifest = fixture(self.root)
-
-    def table(self, name, rows):
-        pq.write_table(pa.Table.from_pylist(rows), self.root / (name + ".parquet"))
-
-    def read(self, name):
-        return pq.read_table(self.root / (name + ".parquet"), use_threads=False).to_pylist()
-
-    def save_manifest(self):
-        (self.root / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
-
+class ProjectionTests(ExportCase):
     def test_automatic_map_fit_requires_a_single_played_level(self):
         levels = self.manifest["level_names_and_times"] = [
             {"name": "/Game/Maps/Menu/MainMenu", "time_ms": 0},
@@ -137,40 +117,36 @@ class ProjectionTests(unittest.TestCase):
                 "values": {"round": 0, "slot": 5, "cast_time": clock, "cast_location": [10, 20, 30]},
             }
 
-        def tool(name, table, records):
-            data = "".join(json.dumps(r) + "\n" for r in records)
-            (self.root / f"extract_{name}.py").write_text(
-                "import sys\nfrom pathlib import Path\nd=Path(sys.argv[-1])\nd.mkdir()\n"
-                f"(d/'{table}.ndjson').write_text({data!r})\n",
-                encoding="utf-8",
-            )
-
-        tool(
+        extractor(
+            self.root,
             "ability_resources",
-            "casts",
-            [
-                cast(2, 0.005),
-                cast(3, 0.050),
-                cast(4, 0.100),
-                cast(4, 0.100),
-                cast(5, 1.7),
-                cast(5, 0.010),
-                cast(4, 1, 12),
-                cast(3, 1),
-            ],
+            {
+                "casts.ndjson": [
+                    cast(2, 0.005),
+                    cast(3, 0.050),
+                    cast(4, 0.100),
+                    cast(4, 0.100),
+                    cast(5, 1.7),
+                    cast(5, 0.010),
+                    cast(4, 1, 12),
+                    cast(3, 1),
+                ]
+            },
         )
-        tool(
+        extractor(
+            self.root,
             "lives",
-            "calls",
-            [
-                {
-                    "status": "decoded",
-                    "time_ms": 1000,
-                    "function": "MulticastReceivePlayerResurrectEvent",
-                    "target": {"player_state_net_guid": 8, "character_net_guid": 12},
-                    "caster": {"player_state_net_guid": 2},
-                }
-            ],
+            {
+                "calls.ndjson": [
+                    {
+                        "status": "decoded",
+                        "time_ms": 1000,
+                        "function": "MulticastReceivePlayerResurrectEvent",
+                        "target": {"player_state_net_guid": 8, "character_net_guid": 12},
+                        "caster": {"player_state_net_guid": 2},
+                    }
+                ]
+            },
         )
         doc = pack(self.root, tools=self.root)
         self.assertEqual([r["start"] for r in doc["rounds"]], [4, 2000])
@@ -281,15 +257,22 @@ class ProjectionTests(unittest.TestCase):
             "pq.write_table(pa.table({'round_number':[0], 'buy_end_ms':[9999]}),sys.argv[-1])\n",
             encoding="utf-8",
         )
-        (self.root / "extract_firing.py").write_text(
-            "import sys\nfrom pathlib import Path\nd=Path(sys.argv[-1])\nd.mkdir()\n"
-            "(d/'shots.ndjson').write_text('{}')\n",
+        shot = {"time_ms": 77, "firing": {"character_net_guid": 10, "weapon_class": None}}
+        extractor(self.root, "firing", {"shots.ndjson": [shot, {}]})
+        extractor(self.root, "armor", {"ownership.ndjson": []})
+        (self.root / "extract_spike_interactions.py").write_text(
+            "import sys\nfrom pathlib import Path\nPath(sys.argv[-1]).write_text('{\"schema_version\":true}')\n",
             encoding="utf-8",
         )
         doc = pack(self.root, tools=self.root)
         self.assertEqual(doc["rounds"][0]["live"], 150)
         self.assertEqual(doc["provenance"]["counts"]["shot"], 1)
-        self.assertEqual(doc["provenance"]["extractors"]["firing"]["status"], "invalid")
+        self.assertNotIn(77, [e["t"] for e in doc["events"] if e["kind"] == "shot"])
+        reports = doc["provenance"]["extractors"]
+        self.assertEqual(reports["firing"]["status"], "invalid")
+        self.assertEqual(reports["spike_interactions"]["status"], "unsupported")
+        self.assertEqual(reports["armor"]["status"], "requires checkpoints")
+        self.assertEqual(reports["lives"]["status"], "missing")
 
     def test_anonymous_metadata_filters_numeric_aliases_and_untrusted_versions(self):
         manifest, _ = public(
@@ -477,26 +460,8 @@ class ProjectionTests(unittest.TestCase):
             20: "/Game/Characters/Hunter/Ability_Q/Ability_Hunter_Q_RevealBolt_Signature",
             21: "/Game/Equippables/Guns/Rifles/AK/AssaultRifle_AK",
         }
-        inventory.observe(
-            {
-                "actor_net_guid": 10,
-                "time_ms": 5,
-                "handle": 7,
-                "group_path": "/Script/ShooterGame.AresInventory",
-                "field_name": "ItemSlots",
-                "compatible_checksum": 2408533797,
-            },
-            72,
-        )
-        write = {
-            "actor_net_guid": 10,
-            "time_ms": 20,
-            "handle": 0,
-            "object_net_guid": 72,
-            "group_path": "/Script/ShooterGame.ItemSlot",
-            "field_name": "Contents",
-            "compatible_checksum": 914122246,
-        }
+        inventory.observe(binding(5, 10, 72, 7, 2408533797), 72)
+        write = contents(20, 10, 72, 20)
         inventory.equip(10, 10, 20)
         inventory.observe(write, 20)
         inventory.equip(25, 10, 20)
@@ -653,19 +618,12 @@ class ProjectionTests(unittest.TestCase):
         inventory = Inventory()
 
         def write(t, body, slot, item=None):
-            binding = item is None
-            inventory.observe(
-                {
-                    "time_ms": t,
-                    "actor_net_guid": body,
-                    "object_net_guid": slot,
-                    "field_name": "ItemSlots" if binding else "Contents",
-                    "handle": 13 if binding else 0,
-                    "group_path": "/Script/ShooterGame." + ("AresInventory" if binding else "ItemSlot"),
-                    "compatible_checksum": 1867528214 if binding else 914122246,
-                },
-                slot if binding else item,
+            row = (
+                binding(t, body, slot, 13, 1867528214, slot)
+                if item is None
+                else contents(t, body, slot, item)
             )
+            inventory.observe(row, row["value_i64"])
 
         write(0, 10, 130)
         write(1, 10, 130, 30)
@@ -697,36 +655,15 @@ class ProjectionTests(unittest.TestCase):
         self.table("actors", actors)
         fields = self.read("fields")
 
-        def ref(t, idx, value, checksum):
-            return dict(
-                fields[0],
-                time_ms=t,
-                actor_net_guid=10,
-                object_net_guid=44,
-                handle=idx,
-                field_name="ItemSlots",
-                group_path="/Script/ShooterGame.AresInventory",
-                value_i64=value,
-                compatible_checksum=checksum,
-            )
-
-        def write(t, obj, value):
-            return dict(
-                ref(t, 0, value, 914122246),
-                object_net_guid=obj,
-                field_name="Contents",
-                group_path="/Script/ShooterGame.ItemSlot",
-            )
-
         slots = [
-            write(20, 51, 21),
-            ref(21, 2, 51, 3092365079),
-            ref(22, 3, 52, 15587442),
-            ref(23, 13, 53, 1867528214),
-            write(60, 52, 79),
-            write(150, 53, 50),
-            write(151, 51, 0),
-            write(2150, 53, 0),
+            contents(20, 10, 51, 21),
+            binding(21, 10, 51, 2, 3092365079, 44),
+            binding(22, 10, 52, 3, 15587442, 44),
+            binding(23, 10, 53, 13, 1867528214, 44),
+            contents(60, 10, 52, 79),
+            contents(150, 10, 53, 50),
+            contents(151, 10, 51, 0),
+            contents(2150, 10, 53, 0),
         ]
         self.table(
             "fields",
@@ -751,7 +688,7 @@ class ProjectionTests(unittest.TestCase):
         self.table("events", events)
         self.assertFalse(pack(self.root)["rounds"][1].get("loadouts"))
         # A damaged binding invalidates the prior row. No inference from a selected weapon.
-        bad = ref(105, 2, 55, 0)
+        bad = binding(105, 10, 55, 2, 0, 44)
         self.table("fields", sorted([*self.read("fields"), bad], key=lambda r: r["time_ms"]))
         self.assertEqual(pack(self.root)["rounds"][0]["loadouts"], [])
 

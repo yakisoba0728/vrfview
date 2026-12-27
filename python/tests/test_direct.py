@@ -1,62 +1,22 @@
 import json
 import math
-import tempfile
-import unittest
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
-import pyarrow as pa
-import pyarrow.parquet as pq
-from test_pack import fixture
-from vrfview_bridge import pack
+from fixtures import FieldCase, binding, contents
 from vrfview_bridge.combat import match_hits
-from vrfview_bridge.observations import CHECKSUMS, shot
+from vrfview_bridge.observations import shot
 from vrfview_bridge.pack import Projection
 from vrfview_bridge.source import Export, sample_frames
 
 
-class DirectTests(unittest.TestCase):
+class DirectTests(FieldCase):
     def test_diagonal_discontinuities_survive_sampling(self):
         for tick in (40, 49, 50, 51):
             for delta in ((400, 400, 0), (300, 0, 400)):
                 a = np.array([[0, 0, 0, 0], [tick, *delta], [100, *delta]], dtype=float)
                 np.testing.assert_array_equal(sample_frames(a, 12, [], np.zeros(2, bool)), a)
-
-    def setUp(self):
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        self.root = Path(work.name)
-        fixture(self.root)
-        self.rows = pq.read_table(self.root / "fields.parquet").to_pylist()
-
-    def field(self, t, actor, key, value, **extra):
-        row = dict.fromkeys(self.rows[0])
-        column = {int: "value_i64", float: "value_f64", bool: "value_bool", str: "value_str"}[type(value)]
-        row.update(
-            time_ms=t,
-            packet_id=t,
-            actor_net_guid=actor,
-            field_name=key,
-            compatible_checksum=CHECKSUMS.get(key),
-            object_net_guid=None,
-            handle=None,
-        )
-        row[column] = value
-        row.update(extra)
-        self.rows.append(row)
-
-    def rpc(self, t, actor, name, **args):
-        for k, value in args.items():
-            self.field(t, actor, name + "." + k, value)
-
-    def project(self):
-        rows = sorted(self.rows, key=lambda row: row["time_ms"])
-        for row in rows:
-            row.setdefault("handle", None)
-            row.setdefault("object_net_guid", None)
-        pq.write_table(pa.Table.from_pylist(rows), self.root / "fields.parquet")
-        return pack(self.root)
 
     def test_shot_slots_preserve_later_rays_and_separate_projectile_counts(self):
         export = Export(self.root)
@@ -150,14 +110,13 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(doc["provenance"]["diagnostics"]["invalidCastArrays"], 1)
 
     def test_controlled_form_cast_requires_reciprocal_body_state_and_shared_controller_at_the_write(self):
-        path = self.root / "actors.parquet"
-        actors = pq.read_table(path).to_pylist()
+        actors = self.read("actors")
         actors[0]["class_path"] = "/Game/Characters/Rift/Rift_PC"
         actors[1:1] = [
             dict(actors[0], actor_net_guid=30, class_path="/Game/Characters/Rift/Rift_TargetingForm_PC"),
             dict(actors[0], actor_net_guid=2, class_path="/Game/GameModes/Bomb/BombPlayerState"),
         ]
-        pq.write_table(pa.Table.from_pylist(actors), path)
+        self.table("actors", actors)
         self.field(100, 30, "Instigator", 10)
         self.field(100, 2, "SpawnedCharacter", 10)
         self.field(100, 10, "PlayerState", 2)
@@ -212,8 +171,7 @@ class DirectTests(unittest.TestCase):
             Scale3D="(1,1,1)",
             **{"249": "(0,0,0.5)"},
         )
-        path = self.root / "movement.parquet"
-        base, other = pq.read_table(path).to_pylist()[:2]
+        base, other = self.read("movement")[:2]
 
         def move(t, x=60, body=10, packet=101):
             return dict(base, time_ms=t, pos_x=x, character_net_guid=body, packet_id=packet)
@@ -231,26 +189,24 @@ class DirectTests(unittest.TestCase):
             ([move(150)], "reopened"),
         ]:
             if expected == "reopened":
-                actors = self.root / "actors.parquet"
-                rows = pq.read_table(actors).to_pylist()
+                rows = self.read("actors")
                 rows += [dict(rows[0], event="close", time_ms=110), dict(rows[0], time_ms=120)]
-                pq.write_table(pa.Table.from_pylist(sorted(rows, key=lambda row: row["time_ms"])), actors)
+                self.table("actors", sorted(rows, key=lambda row: row["time_ms"]))
                 expected = None
-            pq.write_table(pa.Table.from_pylist([move(0, 5), *later]), path)
+            self.table("movement", [move(0, 5), *later])
             doc = self.project()
             track = doc["tracks"][0]
             a = track["samples"]
             self.assertEqual(dict(zip(a[::6], a[1::6], strict=True)).get(100), expected)
             self.assertIn(100, track["gaps" if expected is None else "cuts"])
             self.assertEqual(doc["provenance"]["counts"]["respawnPoses"], int(expected == 315))
-        pq.write_table(pa.Table.from_pylist([other]), path)
+        self.table("movement", [other])
         self.assertEqual(self.project()["provenance"]["counts"]["respawnPoses"], 0)
 
     def test_downed_recovery_requires_the_same_pawn_and_timer(self):
-        path = self.root / "actors.parquet"
-        actors = pq.read_table(path).to_pylist()
+        actors = self.read("actors")
         actors[0]["class_path"] = "/Game/Characters/Grenadier/Grenadier_PC"
-        pq.write_table(pa.Table.from_pylist(actors), path)
+        self.table("actors", actors)
         self.rpc(100, 88, "MulticastReceivePlayerTemporaryDeathEvent", DownedPlayer=2)
         self.field(120, 2, "MulticastEndDownedTimer", 0)
         self.rpc(120, 12, "MulticastRecoverWhileDowned", RecoveredByPlayer=8)
@@ -273,7 +229,7 @@ class DirectTests(unittest.TestCase):
                 (303, "Other", 10),
             ]
             registry = [{"net_guid": n, "path": path, "outer_net_guid": owner} for n, path, owner in entries]
-            pq.write_table(pa.Table.from_pylist(registry), self.root / "net_guids.parquet")
+            self.table("net_guids", registry)
             for first in (True, False):
                 self.rows = list(base)
 
@@ -347,8 +303,7 @@ class DirectTests(unittest.TestCase):
         )
 
     def test_registry_binds_ammunition_and_same_tick_shield_life(self):
-        path = self.root / "net_guids.parquet"
-        registry = pq.read_table(path).to_pylist()
+        registry = self.read("net_guids")
         for n, name, owner in [
             (100, "MagazineAmmo", 21),
             (101, "ReserveAmmo", 21),
@@ -358,7 +313,7 @@ class DirectTests(unittest.TestCase):
             (105, "MagazineAmmo", 88),
         ]:
             registry.append({"net_guid": n, "path": name, "outer_net_guid": owner})
-        pq.write_table(pa.Table.from_pylist(registry), path)
+        self.table("net_guids", registry)
         self.field(50, 21, "Owner", 10)
         self.field(51, 10, "NewCurrentEquippable", 21, object_net_guid=104)
         self.field(52, 21, "AuthResourceAmount", 7, object_net_guid=100, compatible_checksum=None)
@@ -377,27 +332,10 @@ class DirectTests(unittest.TestCase):
         )
         self.field(55, 21, "AuthResourceAmount", 4, object_net_guid=100, compatible_checksum=1)
         self.field(55, 21, "AuthResourceAmount", 3, object_net_guid=105)
-        self.field(
-            917,
-            12,
-            "ItemSlots",
-            300,
-            handle=13,
-            group_path="/Script/ShooterGame.AresInventory",
-            compatible_checksum=1867528214,
-        )
+        self.rows.append(binding(917, 12, 300, 13, 1867528214))
         self.field(918, 50, "MulticastNotifySetLife.NewLife", 25.0, object_net_guid=91)
         self.field(918, 50, "MulticastNotifySetLife.bNewAlive", True, object_net_guid=91)
-        self.field(
-            918,
-            12,
-            "Contents",
-            50,
-            object_net_guid=300,
-            handle=0,
-            group_path="/Script/ShooterGame.ItemSlot",
-            compatible_checksum=914122246,
-        )
+        self.rows.append(contents(918, 12, 300, 50))
         doc = self.project()
         rows = {r["t"]: r for r in doc["states"]}
         self.assertEqual([rows[54][k] for k in ("magazineAmmo", "reserveAmmo", "reloading")], [7, 42, True])
@@ -465,17 +403,15 @@ class DirectTests(unittest.TestCase):
         )
 
     def test_timer_lifetime_and_snapshot_clears(self):
-        path = self.root / "actors.parquet"
-        actors = pq.read_table(path).to_pylist()
+        actors = self.read("actors")
         for row in actors:
             row["packet_id"] = row["time_ms"]
         actors.append(dict(actors[6], event="close", time_ms=900, packet_id=900))
         actors.append(dict(actors[6], actor_net_guid=41, time_ms=2310, packet_id=2310))
-        pq.write_table(pa.Table.from_pylist(actors), path)
-        path = self.root / "events.parquet"
-        events = pq.read_table(path).to_pylist()
+        self.table("actors", actors)
+        events = self.read("events")
         events.append(dict(events[2], time1=2300))
-        pq.write_table(pa.Table.from_pylist(events), path)
+        self.table("events", events)
         self.field(900, 40, "TimeRemainingToExplode", 9, packet_id=899)
         self.field(900, 40, "TimeRemainingToExplode", 8)
         self.field(2320, 41, "TimeRemainingToExplode", 10)
@@ -524,10 +460,9 @@ class DirectTests(unittest.TestCase):
 
     def test_positive_counter_needs_a_known_baseline(self):
         self.rows = [row for row in self.rows if row["time_ms"] != 591]
-        path = self.root / "events.parquet"
-        rows = pq.read_table(path).to_pylist()
+        rows = self.read("events")
         rows[1]["word0"] = 12
-        pq.write_table(pa.Table.from_pylist(rows), path)
+        self.table("events", rows)
         self.rpc(
             608,
             12,
@@ -571,8 +506,7 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(hits, [(20, 1, True), *[(20, 1, None)] * 4, (10, None, True)])
 
     def test_equipped_ability_uses_physical_order_within_the_tick(self):
-        path = self.root / "actors.parquet"
-        rows = pq.read_table(path).to_pylist()
+        rows = self.read("actors")
         for actor, name in [(30, "Q"), (31, "C")]:
             rows.append(
                 dict(
@@ -581,35 +515,14 @@ class DirectTests(unittest.TestCase):
                     class_path=f"/Characters/Hunter/Ability_{name}/Ability_Hunter_{name}",
                 )
             )
-        pq.write_table(pa.Table.from_pylist(rows), path)
-        self.field(
-            11,
-            10,
-            "ItemSlots",
-            130,
-            handle=5,
-            group_path="/Script/ShooterGame.AresInventory",
-            compatible_checksum=2867073273,
-        )
-
-        def put(t, item):
-            self.field(
-                t,
-                10,
-                "Contents",
-                item,
-                handle=0,
-                object_net_guid=130,
-                group_path="/Script/ShooterGame.ItemSlot",
-                compatible_checksum=914122246,
-            )
-
-        put(12, 30)
+        self.table("actors", rows)
+        self.rows.append(binding(11, 10, 130, 5, 2867073273))
+        self.rows.append(contents(12, 10, 130, 30))
         self.field(13, 10, "NewCurrentEquippable", 30)
-        put(13, 0)
+        self.rows.append(contents(13, 10, 130, 0))
         self.field(14, 10, "NewCurrentEquippable", 31)
-        put(14, 31)
-        put(15, 30)
+        self.rows.append(contents(14, 10, 130, 31))
+        self.rows.append(contents(15, 10, 130, 30))
         self.field(15, 10, "NewCurrentEquippable", 30)
         self.assertEqual(
             [s.get("equippedSlot") for s in self.project()["states"] if "weapon" in s and s["t"] <= 15],
@@ -617,11 +530,10 @@ class DirectTests(unittest.TestCase):
         )
 
     def test_ammo_requires_fresh_equip_after_verified_return(self):
-        path = self.root / "net_guids.parquet"
-        registry = pq.read_table(path).to_pylist()
+        registry = self.read("net_guids")
         for n, name, owner in [(100, "MagazineAmmo", 21), (101, "InventoryComponent", 12)]:
             registry.append({"net_guid": n, "path": name, "outer_net_guid": owner})
-        pq.write_table(pa.Table.from_pylist(registry), path)
+        self.table("net_guids", registry)
         self.field(50, 21, "Owner", 12)
         self.field(51, 12, "NewCurrentEquippable", 21, object_net_guid=101)
         self.field(52, 21, "AuthResourceAmount", 10, object_net_guid=100)
@@ -670,10 +582,9 @@ class DirectTests(unittest.TestCase):
         )
 
     def test_final_plant_and_phase_use_last_tick_only_in_final_round(self):
-        path = self.root / "events.parquet"
-        rows = pq.read_table(path).to_pylist()
+        rows = self.read("events")
         rows[-1].update(group="spikePlanted", time1=9999)
-        pq.write_table(pa.Table.from_pylist(rows), path)
+        self.table("events", rows)
         self.rpc(9999, 88, "BombPlantedRPC", PlantLocation="(40,50,1)", BombPlanter=12, PlantSite=2)
         self.rpc(9999, 88, "MulticastSetPhase", NewPhase=5)
         doc = self.project()

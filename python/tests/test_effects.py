@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from fixtures import extractor
 from vrfview_bridge.effects import BARRIER, SCREEN, SECTION, Effects
 from vrfview_bridge.observations import event_groups, fragment_key, placement
 from vrfview_bridge.targeting import map_targets
@@ -139,17 +140,17 @@ class EffectsTests(unittest.TestCase):
             component(xyz, child_matches_shape=False),
             component(xyz, status="unobserved"),
         ]
-        data = "".join(json.dumps(row) + "\n" for row in rows)
         with tempfile.TemporaryDirectory() as folder:
             tools = Path(folder)
             (tools / "checkpoint_fields.parquet").touch()
-            script = tools / "extract_patch_geometry.py"
-            script.write_text(
-                "import sys\nfrom pathlib import Path\nd=Path(sys.argv[-1])\nd.mkdir()\n"
-                "(d/'receipt.json').write_text('{\"schema_version\":1}')\n"
-                f"(d/'components.ndjson').write_text({data!r})\n"
-                "(d/'ground').mkdir()\n(d/'ground/items.ndjson').touch()\n",
-                encoding="utf-8",
+            script = extractor(
+                tools,
+                "patch_geometry",
+                {
+                    "receipt.json": {"schema_version": 1},
+                    "components.ndjson": rows,
+                    "ground/items.ndjson": [],
+                },
             )
             provenance = {"extractors": {}, "notes": []}
             views = collect(tools, tools, provenance)
@@ -160,11 +161,7 @@ class EffectsTests(unittest.TestCase):
             self.assertEqual(views["ground_volumes"], [])
             self.assertEqual(provenance["extractors"]["ground_volumes"]["status"], "ok")
             script.write_text("raise SystemExit(2)\n", encoding="utf-8")
-            (tools / "extract_ground_volumes.py").write_text(
-                "import sys\nfrom pathlib import Path\nd=Path(sys.argv[-1])\nd.mkdir()\n"
-                "(d/'items.ndjson').touch()\n",
-                encoding="utf-8",
-            )
+            extractor(tools, "ground_volumes", {"items.ndjson": []})
             views = collect(tools, tools, provenance)
             self.assertNotIn("patch_geometry", views)
             self.assertEqual(views["ground_volumes"], [])

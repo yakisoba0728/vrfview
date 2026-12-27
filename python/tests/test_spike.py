@@ -10,6 +10,16 @@ from vrfview_bridge.observations import event_groups
 from vrfview_bridge.spike import SpikeLog
 
 
+def carrier(start, end, owner, pawn, kind):
+    return {
+        "from_ms": start,
+        "to_ms": end,
+        "owner_net_guid": owner,
+        "carrier_pawn_guid": pawn,
+        "holder_kind": kind,
+    }
+
+
 class SpikeTests(unittest.TestCase):
     def setUp(self):
         classes = {
@@ -55,15 +65,7 @@ class SpikeTests(unittest.TestCase):
 
     def test_proxy_motion_comes_from_the_actor_and_credit_requires_a_live_instigator(self):
         self.actors.observe(7, 130, "Instigator", 11)
-        self.views["spike_carrier"] = [
-            {
-                "owner_net_guid": 7,
-                "carrier_pawn_guid": 11,
-                "holder_kind": "proxy",
-                "from_ms": 150,
-                "to_ms": 400,
-            }
-        ]
+        self.views["spike_carrier"] = [carrier(150, 400, 7, 11, "proxy")]
         self.spike.enrich(self.events)
         self.assertEqual(
             self.events,
@@ -107,14 +109,9 @@ class SpikeTests(unittest.TestCase):
         actors = Actors(self.source, [])
         actors.observe(7, 130, "Instigator", 11)
         self.views["spike_carrier"] = [
-            {
-                "from_ms": start,
-                "to_ms": end,
-                "owner_net_guid": 7,
-                "carrier_pawn_guid": reported,
-                "holder_kind": "proxy",
-            }
-            for start, end, reported in [(150, None, 12), (250, 290, 11), (300, 390, 11)]
+            carrier(150, None, 7, 12, "proxy"),
+            carrier(250, 290, 7, 11, "proxy"),
+            carrier(300, 390, 7, 11, "proxy"),
         ]
         spike = SpikeLog(actors, self.views, self.players, {11: 1, 12: 2})
         spike.enrich(self.events)
@@ -143,20 +140,8 @@ class SpikeTests(unittest.TestCase):
 
     def test_zero_duration_extractor_entry_still_ends_the_previous_interval(self):
         self.views["spike_carrier"] = [
-            {
-                "from_ms": 120,
-                "to_ms": None,
-                "owner_net_guid": 11,
-                "carrier_pawn_guid": 11,
-                "holder_kind": "player",
-            },
-            {
-                "from_ms": 180,
-                "to_ms": 180,
-                "owner_net_guid": 7,
-                "carrier_pawn_guid": None,
-                "holder_kind": "unknown",
-            },
+            carrier(120, None, 11, 11, "player"),
+            carrier(180, 180, 7, None, "unknown"),
         ]
         self.spike.enrich(self.events)
         self.assertEqual(self.events, [{"t": 120, "end": 180, "p": 1, "kind": "carry"}])
