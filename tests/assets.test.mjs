@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { browserGlobal } from './browser-globals.mjs'
 import assert from 'node:assert/strict'
 import {
   Art, calloutName, catalog, findAbility, findAgent, findGear, findMap, findWeapon, maxAge, mediaURL, trimCatalog,
@@ -129,24 +130,19 @@ test('fixed requests accept only provider paths for the requested game assets', 
 
 test('art decodes once per URL, updates a paused board, and refreshes expired media and catalogues', async t => {
   const entries = new Map(), requests = []
-  const replace = (key, value) => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
-    t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : delete globalThis[key])
-    Object.defineProperty(globalThis, key, { configurable: true, value })
-  }
-  replace('caches', { open: async () => ({
+  browserGlobal(t, 'caches', { value: { open: async () => ({
     match: async key => entries.get(key)?.clone(),
     put: async (key, value) => entries.set(key, value),
     delete: async key => entries.delete(key),
-  }) })
+  }) } })
   let rejectNextDecode = false
-  replace('Image', class {
+  browserGlobal(t, 'Image', { value: class {
     async decode() {
       if (!rejectNextDecode) return
       rejectNextDecode = false
       throw new Error('Unreadable image')
     }
-  })
+  } })
   const records = { maps: [map], agents: [agent], gear, weapons: [rifle], gamemodes: [mode],
     'gamemodes/equippables': [{ displayName: 'Golden Gun' }], currencies: [{ displayName: 'Kingdom Credits' }] }
   t.mock.method(globalThis, 'fetch', async address => {
@@ -200,7 +196,7 @@ test('art decodes once per URL, updates a paused board, and refreshes expired me
   assert.ok(retained[0].endsWith('.png'))
 })
 
-test('manual map alignment works in memory when storage is unavailable and leaves calibrated maps alone', () => {
+test('manual map alignment works in memory when storage is unavailable and leaves calibrated maps alone', t => {
   const art = new Art('ko')
   const transform = calibration(map)
   const image = {}
@@ -208,20 +204,14 @@ test('manual map alignment works in memory when storage is unavailable and leave
   assert.equal(art.align(), false)
   assert.equal(art.map.transform, transform)
 
-  const prior = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Unavailable') } })
-  try {
-    art.map = undefined
-    art.adjustable = { image, key: 'test-key' }
-    assert.equal(art.align(transform), false)
-    assert.equal(art.map.image, image)
-    assert.equal(art.map.transform, transform)
-    assert.equal(art.align(), false)
-    assert.equal(art.map, undefined)
-  } finally {
-    if (prior) Object.defineProperty(globalThis, 'localStorage', prior)
-    else delete globalThis.localStorage
-  }
+  browserGlobal(t, 'localStorage', { get() { throw new Error('Unavailable') } })
+  art.map = undefined
+  art.adjustable = { image, key: 'test-key' }
+  assert.equal(art.align(transform), false)
+  assert.equal(art.map.image, image)
+  assert.equal(art.map.transform, transform)
+  assert.equal(art.align(), false)
+  assert.equal(art.map, undefined)
 })
 
 test('only actual Spike and Creds match the public equippable and currency catalogues', async () => {
@@ -313,10 +303,8 @@ test('ability damage sources map to verified slots across Korean and English', (
 })
 
 test('malformed reduced records are evicted before a clean fetch', async t => {
-  const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches')
-  t.after(() => previous ? Object.defineProperty(globalThis, 'caches', previous) : delete globalThis.caches)
   let removed = false
-  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => ({
+  browserGlobal(t, 'caches', { value: { open: async () => ({
     match: async () => Response.json({ data: [null, {}] }, { headers: {
       'x-vrfview-cached-at': String(Date.now()), 'x-vrfview-catalog': '2' } }),
     delete: async () => { removed = true },
@@ -328,10 +316,8 @@ test('malformed reduced records are evicted before a clean fetch', async t => {
 })
 
 test('an empty main catalogue is recoverable and cannot replace valid stale data', async t => {
-  const before = Object.getOwnPropertyDescriptor(globalThis, 'caches')
-  t.after(() => before ? Object.defineProperty(globalThis, 'caches', before) : delete globalThis.caches)
   let rows = [], deleted = 0, writes = 0, stale = false
-  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { open: async () => ({
+  browserGlobal(t, 'caches', { value: { open: async () => ({
     match: async () => Response.json({ data: rows }, {
       headers: { 'x-vrfview-cached-at': String(Date.now() - (stale ? maxAge + 10 : 0)), 'x-vrfview-catalog': '2' },
     }),
@@ -358,8 +344,6 @@ test('an empty main catalogue is recoverable and cannot replace valid stale data
 })
 
 test('a dedicated item takes precedence and a disposed art generation releases pending decodes', async t => {
-  const before = Object.getOwnPropertyDescriptor(globalThis, 'Image')
-  t.after(() => before ? Object.defineProperty(globalThis, 'Image', before) : delete globalThis.Image)
   const spike = url('gamemodeequippables/spike'), credits = url('currencies/credits')
   const records = { maps: [map], agents: [agent], gear, weapons: [rifle], gamemodes: [mode],
     'gamemodes/equippables': [{ displayName: 'Spike', displayIcon: spike }],
@@ -380,7 +364,7 @@ test('a dedicated item takes precedence and a disposed art generation releases p
   t.mock.method(URL, 'revokeObjectURL', address => released.push(address))
   let pending
   const began = Promise.withResolvers()
-  Object.defineProperty(globalThis, 'Image', { configurable: true, value: class {
+  browserGlobal(t, 'Image', { value: class {
     async decode() { if (pending) { began.resolve(); await pending.promise } }
   } })
   const data = { map: { name: 'Bind' }, players: [], states: [], events: [{ weapon: 'Spike' }] }
@@ -429,9 +413,7 @@ test('minimap portraits are prepared before secondary skills and sharp portraits
   const records = { maps: [map], agents: [person], gear, weapons: [rifle], gamemodes: [mode],
     'gamemodes/equippables': [], currencies: [] }
   const requested = []
-  const before = Object.getOwnPropertyDescriptor(globalThis, 'Image')
-  t.after(() => before ? Object.defineProperty(globalThis, 'Image', before) : delete globalThis.Image)
-  Object.defineProperty(globalThis, 'Image', { configurable: true, value: class { async decode() {} } })
+  browserGlobal(t, 'Image', { value: class { async decode() {} } })
   const began = Promise.withResolvers(), finish = Promise.withResolvers()
   let broken
   t.mock.method(globalThis, 'fetch', async address => {

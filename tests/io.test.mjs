@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { browserGlobal } from './browser-globals.mjs'
 import assert from 'node:assert/strict'
 import { gzipSync } from 'node:zlib'
 import { parseBundle, loadFiles, bundleUrl } from '../dist/importers.js'
@@ -19,9 +20,7 @@ test('native gzip magic detection rejects malformed input and accepts a v1 bundl
   const gone = { slice() { throw new DOMException('file changed', 'NotReadableError') } }
   await assert.rejects(() => parseBundle(gone), err => errorNotice(err).key === 'fileReadError')
   await assert.rejects(() => parseBundle(new Blob(['bad'])), err => errorNotice(err).key === 'jsonError')
-  const previous = Object.getOwnPropertyDescriptor(globalThis, 'DecompressionStream')
-  t.after(() => Object.defineProperty(globalThis, 'DecompressionStream', previous))
-  Object.defineProperty(globalThis, 'DecompressionStream', { configurable: true, value: undefined })
+  browserGlobal(t, 'DecompressionStream', { value: undefined })
   await assert.rejects(() => parseBundle(new Blob([gzipSync(raw)])), err => errorNotice(err).key === 'gzipError')
   assert.equal((await parseBundle(new Blob([raw]))).version, 1)
 })
@@ -231,12 +230,7 @@ test('runtime catalog fetch is mocked, omits credentials and matches developer n
 
 test('warm caches retain only the required catalog fields and still work offline', async t => {
   const entries = new Map()
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'caches')
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, 'caches', original)
-    else delete globalThis.caches
-  })
-  Object.defineProperty(globalThis, 'caches', { configurable: true, value: {
+  browserGlobal(t, 'caches', { value: {
     open: async () => ({
       match: async url => entries.get(url)?.clone(),
       put: async (url, value) => entries.set(url, value),

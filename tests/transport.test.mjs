@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { browserGlobal } from './browser-globals.mjs'
 import { EventLog } from '../dist/event-log.js'
 import { BoardInput } from '../dist/board-input.js'
 import { Inspector } from '../dist/controls.js'
@@ -30,15 +31,8 @@ function setup(t, match = replay) {
     button.dataset.panel = key
     return button
   })
-  const saved = [globalThis.window, globalThis.document]
-  t.after(() => {
-    for (const [i, key] of ['window', 'document'].entries()) {
-      if (saved[i]) globalThis[key] = saved[i]
-      else delete globalThis[key]
-    }
-  })
-  globalThis.document = { getElementById: get, querySelectorAll: selector => selector === '.panel' ? panels : toggles }
-  globalThis.window = { setTimeout: () => 0 }
+  browserGlobal(t, 'document', { value: { getElementById: get, querySelectorAll: selector => selector === '.panel' ? panels : toggles } })
+  browserGlobal(t, 'window', { value: { setTimeout: () => 0 } })
   const board = { replay: match }, summary = { stage: 0, refresh: 0, cancel: 0 }
   const inspector = new Inspector(() => { summary.refresh++ })
   const timeline = {
