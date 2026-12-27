@@ -159,6 +159,14 @@ const shortName = (raw: string) => raw.replace(/^Default__/i, '').replace(/_C(?:
 const familyKey = (agent: string, kind: AbilityKind, slot?: Slot) => labelFor('agents', agent) + '/' + kind + '/' + (slot ?? '')
 const placements = new Map(Object.entries(classes.placements).map(([actor, placement]) => [shortName(actor), placement]))
 
+function placementFor(row: AbilityRecord) {
+  const binding = placements.get(shortName(row.exactClassPath.split('.').at(-1)!))
+  if (binding && binding[0] === row.agentCode && (binding[2] === null || byInventory[binding[2]] === row.slot)) {
+    return binding[1]
+  }
+  return undefined
+}
+
 function role(hint: AbilityHint) {
   const actor = hint.className?.split(/[/.]/).at(-1)
   const placement = actor ? placements.get(shortName(actor)) : undefined
@@ -175,7 +183,10 @@ function indexAbilities(rows: AbilityRecord[]): AbilitySpecs['resolve'] {
   const groups = new Map<string, AbilityRecord[]>()
   for (const row of rows) {
     const path = row.exactClassPath.toLowerCase(), leaf = shortName(path.split('.').at(-1)!)
-    const kind = classify(row.category, leaf, row.slot)
+    // A parent ability may be a smoke or ground effect while this actor is its untriggered
+    // trap or the controller for a sequence of wall segments. Keep the observed shape.
+    const recorded = placementFor(row)
+    const kind = classify(recorded === 'wall' || recorded === 'trap' ? recorded : row.category, leaf, row.slot)
     const spec = geometry(kind, row, 'class')
     check(!full.has(path), 'duplicate class')
     full.set(path, spec)
@@ -194,8 +205,7 @@ function indexAbilities(rows: AbilityRecord[]): AbilitySpecs['resolve'] {
     const kind = key.split('/').at(-2) as AbilityKind
     // v1 events lose the class name. Resolve only dimensions shared by known placement variants.
     // Wall dimensions can be recorded on the segment rather than the parent manager.
-    const placed = group.filter(row => Object.hasOwn(classes.placements,
-      row.exactClassPath.split('.').at(-1)!.slice(0, -2)))
+    const placed = group.filter(placementFor)
     const candidates = kind === 'wall' ? group : placed
     if (!candidates.length) continue
     const values: Partial<Values> = {}

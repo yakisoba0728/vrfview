@@ -84,6 +84,19 @@ test('fallback placement roles distinguish wall managers, untriggered traps and 
   }
 })
 
+test('observed actor roles override parent categories only for the correct agent and slot', () => {
+  function role(agentCode, slot, actor, category) {
+    const dir = '/Game/Characters/' + agentCode + '/Demo/'
+    const entry = { ...row(actor, category), agentCode, slot, exactClassPath: dir + actor + '.' + actor + '_C' }
+    const pack = parseAbilitySpecs({ ...fixture(entry), slotDirectories: { [agentCode]: { [slot]: dir } } })
+    return pack.resolve(entry.exactClassPath).kind
+  }
+  assert.equal(role('Mage', 'Ultimate', 'GameObject_Mage_X_TidalWave', 'ground'), 'wall')
+  assert.equal(role('Gumshoe', 'Ability1', 'GameObject_Gumshoe_Q_CageTrap', 'smoke'), 'trap')
+  assert.equal(role('Gumshoe', 'Ability2', 'GameObject_Gumshoe_Q_CageTrap', 'smoke'), 'smoke')
+  assert.equal(role('Demo', 'Ability1', 'GameObject_Gumshoe_Q_CageTrap', 'smoke'), 'smoke')
+})
+
 test('reject unaudited values, implausible sizes, duplicate paths, bad categories and unbound slots', () => {
   for (const mutate of [
     (r, f) => { f.units.time = 's' },
