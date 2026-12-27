@@ -7,6 +7,7 @@ import { side } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
 import { color, disc, palette, project, ring, text } from './paint.js'
 import type { Frame } from './playback.js'
+import { defuseFraction } from './spike.js'
 
 export function combat(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   const { ctx, layers } = board
@@ -106,7 +107,7 @@ function kill(board: Board, event: ReplayEvent, frame: Frame, matrix: Matrix) {
 export function drawSpike(board: Board, frame: Frame, m: Matrix) {
   const { ctx } = board
   const s = frame.spike
-  if (!s || !s.at || s.status === 'carried') return
+  if (!s || !s.at || s.status === 'carried' && !s.carrierProxy) return
   const at = project(m, s.at)
   if (at[0] < 0 || at[1] < 0 || at[0] > board.camera.width || at[1] > board.camera.height) return
   const p = board.labels.reserve(at, 44, 44) ? at : board.labels.site(at, 44, 44) ?? at
@@ -131,15 +132,16 @@ export function drawSpike(board: Board, frame: Frame, m: Matrix) {
     }
     disc(ctx, p, 16, '#1e1d18', '#302e2a', 4)
     if (s.duration) ring(ctx, p, 16, frame.clock / 1000 / s.duration, tint, 2.8)
-    if (s.status === 'defusing' && s.attemptStart !== undefined && s.attemptEnd !== undefined &&
-      s.attemptEnd > s.attemptStart) {
-      ring(ctx, p, 21, (frame.t - s.attemptStart) / (s.attemptEnd - s.attemptStart), palette.defend, 3)
-    }
+    const progress = defuseFraction(s, frame.t)
+    if (progress) ring(ctx, p, 21, progress, palette.defend, 3)
   } else disc(ctx, p, 13, '#161a20', tint)
-  const emblem = board.art.spike
+  const wingman = s.carrierProxy && board.art.abilities.get('AggroBot')?.get('Ability1')
+  const emblem = wingman?.image ?? board.art.spike
   if (emblem) ctx.drawImage(emblem, p[0] - 10, p[1] - 10, 20, 20)
   else text(ctx, s.site ?? 'S', ...p, 13, tint)
   board.labels.block(...p, 44)
-  board.hotspots.push({ q: p, title: t(s.status) })
+  const proxy = s.carrierProxy || s.defuserProxy || s.planterProxy
+  const title = [t(s.status), proxy && t('wingman'), s.section === 1 && t('halfDefused')].filter(Boolean).join(' · ')
+  board.hotspots.push({ q: p, title })
   ctx.restore()
 }

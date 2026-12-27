@@ -6,7 +6,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from typing import NamedTuple
 
-from .observations import coords, item
+from .observations import item
 from .source import finite, timestamp
 
 TEAMS = ("Red", "Blue")
@@ -26,25 +26,6 @@ TIMELINE = {
     "spikeExploded": "explode",
     "switchTeams": "switch",
 }
-
-
-def site_name(n):
-    return "ABC"[n] if type(n) is int and 0 <= n < 3 else None
-
-
-def observed_site(reports, located, diag):
-    """An omitted site on a decoded plant has the UE enum default. A raw fallback does not."""
-    names = {name for name in reports if name is not None}
-    if len(names) > 1:
-        diag["conflictingPlantSite"] += 1
-        return None
-    if names:
-        return names.pop()
-    if not reports and located:
-        diag["omittedPlantSite"] += 1
-        return "A"
-    diag["unknownPlantSite"] += 1
-    return None
 
 
 class Cast(NamedTuple):
@@ -82,7 +63,6 @@ class RoundLog:
             r["round_number"]: r for r in views.get("rounds", ()) if timestamp(r["round_number"])
         }
         self.results, self.phases = defaultdict(dict), defaultdict(list)
-        self.plants, self.defusers, self.site_reports = [], [], []
         self.casts = []
 
     def phase(self, trusted, key, code, start, stop):
@@ -179,7 +159,7 @@ class RoundLog:
                 self.diag["unplacedCast"] += 1
         return rounds
 
-    def timeline(self, rounds, events):
+    def timeline(self, rounds, events, spike):
         starts = [r["start"] for r in rounds]
         for row in self.source.timeline:
             if row["group"] == "characterUltimateUsed":
@@ -202,28 +182,7 @@ class RoundLog:
                     event.update(
                         item(p=self.pawns.get(row.get("word0")), target=self.pawns.get(row.get("word1")))
                     )
-            elif kind == "plant":
-                plants = [e for e in self.plants if segment["start"] <= e["t"] < segment["end"]]
-                if len(plants) == 1:
-                    event.update({k: v for k, v in plants[0].items() if k != "t"})
-                if checked and checked["plant_ms"] == t:
-                    event.update(
-                        item(
-                            at=coords(checked, "plant", self.diag),
-                            p=self.pawns.get(checked["planter_guid"]),
-                            site=site_name(checked["plant_site"]),
-                        )
-                    )
-                else:
-                    reports = [
-                        site for ms, site in self.site_reports if segment["start"] <= ms < segment["end"]
-                    ]
-                    event.update(item(site=observed_site(reports, "at" in event, self.diag)))
-            elif kind == "defuse":
-                found = [p for time, p in self.defusers if segment["start"] <= time < segment["end"]]
-                if len(found) == 1:
-                    event.update(item(p=found[0]))
-                if checked:
-                    event.update(item(p=self.pawns.get(checked["defuser_guid"])))
+            else:
+                spike.annotate(event, segment, checked)
             events.append(event)
-        events.sort(key=lambda e: e["t"])
+        events.sort(key=lambda e: (e["t"], e["kind"] in ("fuse", "progress")))

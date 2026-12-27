@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from itertools import pairwise
 from pathlib import Path
 
 from .combat import attach_engagements, match_hits
@@ -24,8 +23,9 @@ from .observations import (
     weapon,
     xyz,
 )
-from .rounds import Cast, RoundLog, site_name
+from .rounds import Cast, RoundLog
 from .source import Export, finite, public, timestamp, version_text
+from .spike import SpikeLog
 from .views import collect
 
 SCALARS = {"Money": "credits", "NumUltimatePoints": "ult", "AggregateAssists": "assists"}
@@ -48,14 +48,14 @@ class Projection:
         self.events, self.changes = [], []
         self.rounds = RoundLog(source, views, self.pawns)
         self.inventory = Inventory()
-        self.carriers = []
+        self.spike = SpikeLog(self.effects, views, self.players, self.pawns)
         self.walls = defaultdict(list)
         self.teams = defaultdict(set)
         self.last_t = 0
 
     def read(self):
         casts = {}
-        for t, actor, name, values in event_groups(self.source, self.inventory):
+        for t, actor, component, name, values in event_groups(self.source, self.inventory):
             self.last_t = max(self.last_t, t)
             value = values.get("")
             state, body = self.states.get(actor), self.pawns.get(actor)
@@ -114,7 +114,7 @@ class Projection:
                 if point:
                     self.walls[actor].append((t, point))
             else:
-                self.objective(t, actor, name, values)
+                self.spike.observe(t, actor, component, name, values, self.events)
             if body and name.startswith("Multicast"):
                 self.changes.extend(snapshot_fields(self.source, body, t, values))
 
@@ -124,43 +124,6 @@ class Projection:
                 self.players[p - 1]["team"] = next(iter(teams))
             else:
                 self.diag["conflictingTeam"] += 1
-
-    def objective(self, t, actor, name, values):
-        value = values.get("")
-        cls = self.source.classes.get(actor, "")
-        if name == "PlantedAtSite":
-            self.rounds.site_reports.append((t, site_name(value)))
-        elif name == "BombPlantedRPC":
-            if "" in values or "PlantSite" in values:
-                self.rounds.site_reports.append((t, site_name(values.get("PlantSite"))))
-            self.rounds.plants.append(
-                item(
-                    t=t,
-                    p=self.pawns.get(values.get("BombPlanter")),
-                    at=xyz(values.get("PlantLocation"), self.diag),
-                )
-            )
-        elif name == "BombPlantStartRPC" and "spike_interactions" not in self.views:
-            self.events.append(item(t=t, kind="planting", p=self.pawns.get(values.get("Planter"))))
-        elif name == "BombDefusedRPC":
-            self.rounds.defusers.append((t, self.pawns.get(values.get("DefusingCharacter"))))
-        elif name == "Owner" and "BombEquippable" in cls and "spike_carrier" not in self.views:
-            p = self.pawns.get(value)
-            owner = self.source.classes.get(value, "")
-            if p or "GroundPickup" in owner or "PickupProjectile" in owner:
-                end = self.effects.end(actor, t)
-                pose = {} if p else self.effects.dropped(value, t, end)
-                self.carriers.append(item(t=t, kind="carry" if p else "drop", p=p, end=end, **pose))
-            elif value:
-                self.diag["unresolvedCarrier"] += 1
-                self.carriers.append(item(t=t))
-        elif "TimedBomb" in cls:
-            if name == "CurrentDefuser" and value is not None and "spike_interactions" not in self.views:
-                self.events.append(item(t=t, kind="defusing", p=self.pawns.get(value), active=bool(value)))
-            if name in ("TimeRemainingToExplode", "DefuseProgress") and finite(value):
-                self.events.append(
-                    item(t=t, kind="fuse" if name.startswith("Time") else "progress", seconds=value)
-                )
 
     def damage_source(self, values):
         source = values.get("EquippableUsed")
@@ -214,25 +177,7 @@ class Projection:
                 self.events.append(
                     item(t=row["time_ms"], kind="revive", p=p, caster=self.states.get(row["caster"]))
                 )
-        for row in self.views.get("spike_interactions", ()):
-            start, end = row["start_time_ms"], row["end_time_ms"]
-            if not timestamp(start) or (end is not None and (not timestamp(end) or end < start)):
-                self.diag["unplacedAttempts"] += 1
-                continue
-            plant = row["kind"] == "plant"
-            outcome = row["outcome"]
-            self.events.append(
-                item(
-                    t=start,
-                    end=end,
-                    kind="planting" if plant else "defusing",
-                    p=self.pawns.get(row["planter_net_guid"] if plant else row["defuser_net_guid"]),
-                    outcome=outcome
-                    if outcome
-                    in ("planted", "cancelled", "superseded", "open_at_end", "completed", "bomb_closed")
-                    else None,
-                )
-            )
+        self.spike.enrich(self.events)
         for row in self.views.get("damage_events", ()):
             self.damage(
                 row["time_ms"],
@@ -247,19 +192,6 @@ class Projection:
                 row.get("damage_taken"),
                 self.states.get(row.get("kill_credit_player_state")),
             )
-        for row in self.views.get("spike_carrier", ()):
-            p = self.pawns.get(row["carrier_pawn_guid"])
-            if p or row["holder_kind"] == "loose":
-                pose = {} if p else self.effects.dropped(row["owner_net_guid"], row["from_ms"], row["to_ms"])
-                self.carriers.append(
-                    item(t=row["from_ms"], end=row["to_ms"], kind="carry" if p else "drop", p=p, **pose)
-                )
-            else:
-                self.diag["unresolvedCarrier"] += 1
-        self.carriers.sort(key=lambda e: e["t"])
-        for a, b in pairwise(self.carriers):
-            a["end"] = min(a.get("end", b["t"]), b["t"])
-        self.events.extend(e for e in self.carriers if e.get("kind"))
         for row in self.views.get("firing", ()):
             f = row["firing"]
             p = self.pawns.get(f["character_net_guid"])
@@ -377,7 +309,7 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     tracks = source.tracks(projection.pawns, hz)
     projection.enrich()
     rounds = projection.rounds.segments(tracks, projection.last_t, projection.events)
-    projection.rounds.timeline(rounds, projection.events)
+    projection.rounds.timeline(rounds, projection.events, projection.spike)
     attach_engagements(views.get("engagements"), rounds, projection.events, projection.states, source.diag)
     match_hits(rounds, projection.events, source.diag)
     shields = projection.inventory.attach(rounds, projection.pawns, source.classes)

@@ -218,6 +218,7 @@ html[lang="ko"] #language [lang="ko"], html[lang="en"] #language [lang="en"] { c
 }
 #objective strong { display: flex; align-items: center; gap: 9px; font-weight: 700; color: var(--gold); font-size: 14px; }
 #objective strong img { width: 19px; height: 19px; }
+#objective strong small { font-size: 11px; color: var(--aqua); }
 #objective .operator { font-size: 12px; color: var(--muted); }
 .fuse { width: 100%; flex: none; height: 5px; background: #3e3a32; border-radius: 4px; }
 .fuse i { background: var(--gold); }

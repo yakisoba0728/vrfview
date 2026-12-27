@@ -140,17 +140,44 @@ def team_code(row, value):
     return {0: "Red", 1: "Blue"}.get(value) if type(value) is int else None
 
 
+CHECKSUMS = {
+    "Money": 2437143533,
+    "NumUltimatePoints": 3828482062,
+    "AggregateAssists": 4072814933,
+    "bUltimateActive": 451234599,
+    "CurrentEquippable": 1729235497,
+    "NewCurrentEquippable": 3387035138,
+    "Owner": 1022089157,
+    "Instigator": 220456479,
+    "WallActivated": 1405358241,
+    "CurrentDefuser": 199454979,
+    "CurrentDefuseSection": 899085191,
+    "DefuseProgress": 195753536,
+    "TimeRemainingToExplode": 513457490,
+    "PlantedAtSite": 1767712565,
+}
+ACTOR_ONLY = {
+    "Owner",
+    "Instigator",
+    "WallActivated",
+    "CurrentDefuser",
+    "CurrentDefuseSection",
+    "DefuseProgress",
+    "TimeRemainingToExplode",
+    "PlantedAtSite",
+}
+
+
 def event_groups(export, inventory):
     """Group adjacent selected RPC parameters. A repeated parameter starts a new call."""
     key = None
     payload = {}
     for row, value in export.fields():
         field = row["field_name"]
-        if field in ("Owner", "Instigator") and row.get("object_net_guid"):
+        if field in ACTOR_ONLY and row.get("object_net_guid"):
             continue
-        if field == "WallActivated" and (
-            row.get("object_net_guid") or row.get("compatible_checksum") not in (None, 1405358241)
-        ):
+        if field in CHECKSUMS and row.get("compatible_checksum") not in (None, CHECKSUMS[field]):
+            export.diag["unverifiedFieldLayout"] += 1
             continue
         if field in ("ItemSlots", "Contents"):
             inventory.observe(row, value)
@@ -161,14 +188,14 @@ def event_groups(export, inventory):
         if name.startswith("AbilityCastsThisRound"):
             member = member.split("_", 1)[0]
         if payload and (key != current or member in payload):
-            yield key[0], key[2], key[-1], payload
+            yield key[0], key[2], key[3], key[-1], payload
             payload = {}
         if field == "241":
             value = team_code(row, value)
         key = current
         payload[member] = value
     if payload:
-        yield key[0], key[2], key[-1], payload
+        yield key[0], key[2], key[3], key[-1], payload
 
 
 def snapshot_fields(export, player, t, payload):

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Replay } from '../dist/playback.js'
+import { defuseFraction } from '../dist/spike.js'
 import { validate } from '../dist/model.js'
 
 const kill = (t, p, target, extra = {}) => ({ t, kind: 'kill', p, target, ...extra })
@@ -282,6 +283,59 @@ test('defuse arcs follow only the recorded attempt and ignore interrupted or ope
   assert.equal(match.frame(2200).spike.attemptStart, 2100)
   assert.equal(match.frame(2500).spike.attemptStart, undefined)
   assert.equal(match.frame(1400).spike.attemptEnd, 1800)
+})
+
+test('defuse checkpoints survive an interrupted attempt and seeking, but not a detonation or round reset', () => {
+  const match = replay([{ t: 800, kind: 'plant', p: 1 }, { t: 808, kind: 'fuse', seconds: 45 },
+    { t: 1000, kind: 'defusing', p: 7, end: 5000 }, { t: 1200, kind: 'progress', seconds: 0.2 },
+    { t: 4500, kind: 'progress', section: 1 }, { t: 4510, kind: 'progress', seconds: 3.51 },
+    { t: 5050, kind: 'fuse', seconds: 40.75 }, { t: 5300, kind: 'defusing', p: 8, end: 9000, section: 1 },
+    { t: 5600, kind: 'progress', seconds: 3.8 }, { t: 6000, kind: 'defusing', active: false },
+    { t: 9000, kind: 'explode' }, { t: 9009, kind: 'progress', section: 2 }])
+  const s = t => match.frame(t).spike
+  assert.equal(s(807).duration, undefined)
+  assert.equal(s(808).duration, 45)
+  assert.equal(s(5350).duration, 45)
+  assert.equal(defuseFraction(s(5600), 5600), 3.8 / 7)
+  assert.equal(defuseFraction(s(4500), 4500), 0.5)
+  assert.equal(defuseFraction(s(1400), 1400), 0.2 / 7)
+  assert.equal(s(5000).defuser, undefined)
+  assert.equal(defuseFraction(s(5200), 5200), 0.5)
+  assert.equal(defuseFraction(s(6100), 6100), 0.5)
+  assert.equal(s(9010).section, undefined)
+  assert.equal(s(15000), undefined)
+  assert.equal(s(4800).section, 1)
+  assert.throws(() => replay([{ t: 1050, kind: 'progress', section: 3 }]))
+})
+
+test('a proxy carries, cancels, drops, plants and defuses separately from its controller', () => {
+  const viaProxy = 'Wingman'
+  const match = replay([
+    { t: 100, kind: 'carry', p: 1, end: 250 },
+    { t: 250, kind: 'carry', p: 1, viaProxy, end: 900, at: [0, 1, 2], motion: [510, 4, 5, 6, 720, 7, 8, 9] },
+    { t: 400, kind: 'planting', p: 1, viaProxy, end: 600 },
+    { t: 900, kind: 'drop', end: 1500 },
+    { t: 1500, kind: 'carry', viaProxy, end: 2200 },
+    { t: 1550, kind: 'planting', viaProxy, end: 2200 },
+    { t: 2190, kind: 'plant', viaProxy, p: 1, seconds: 45 },
+    { t: 2200, kind: 'drop' },
+    { t: 2500, kind: 'defusing', p: 6, viaProxy, end: 9500 },
+    { t: 9491, kind: 'defuse', p: 6, viaProxy },
+  ])
+  const s = t => match.frame(t).spike
+  assert.equal(match.frame(249).players[0].carrier, true)
+  assert.equal(match.frame(250).players[0].carrier, false)
+  assert.deepEqual(s(590).at, [4, 5, 6])
+  assert.equal(s(600).status, 'carried')
+  assert.deepEqual(s(780).at, [7, 8, 9])
+  assert.deepEqual(s(900).at, [7, 8, 9])
+  assert.equal(s(2250).at, undefined)
+  assert.equal(s(2250).planterProxy, viaProxy)
+  assert.equal(s(2800).defuserProxy, viaProxy)
+  assert.equal(s(9700).status, 'defused')
+  assert.equal(s(9700).defuser, 6)
+  assert.equal(s(540).status, 'planting')
+  assert.throws(() => replay([{ t: 240, kind: 'kill', viaProxy }]))
 })
 
 test('auto-advance skips only known buys and carries elapsed time across several recorded segments', () => {

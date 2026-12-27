@@ -60,23 +60,26 @@ export class Hud {
     const { layers } = this.board.replay.data.provenance
     const unknown = layers.plant === 'unavailable' && layers.carry === 'unavailable'
     const heading = s ? t(s.status) : t(unknown ? 'spikeUnknown' : 'noSpike')
-    const detail = s?.carrier ? this.board.info.name(s.carrier) : s?.site ? t('site', s.site) : ''
+    const detail = s?.carrier || s?.carrierProxy ? this.board.info.operator(s.carrier, s.carrierProxy) : s?.site ? t('site', s.site) : ''
     const counting = !!remaining && (s?.status === 'planted' || s?.status === 'defusing')
     const note = counting ? join(detail, t(s?.status === 'defusing' ? 'untilExplosion' : 'remaining', remaining)) : detail
     const attempt = s?.attemptStart !== undefined && s.status === 'defusing' ? t('attemptTime', ((frame.t - s.attemptStart) / 1000).toFixed(1)) : ''
-    const actor = s?.defuser ? t(s.status === 'defusing' ? 'defuserActive' : 'defuser', this.board.info.name(s.defuser)) :
-      s?.planter ? t('planter', this.board.info.name(s.planter)) : ''
+    const actor = s?.defuser || s?.defuserProxy ? t(s.status === 'defusing' ? 'defuserActive' : 'defuser',
+      this.board.info.operator(s.defuser, s.defuserProxy)) :
+      s?.planter || s?.planterProxy ? t('planter', this.board.info.operator(s.planter, s.planterProxy)) : ''
     const duration = counting ? s?.duration : undefined
-    const key = [heading, Boolean(note), actor, !!attempt, duration].join()
+    const checkpoint = s?.section === 1 && frame.phase === 'POST-PLANT' ? t('halfDefused') : ''
+    const key = [heading, Boolean(note), actor, !!attempt, duration, checkpoint].join()
     if (key !== this.objectiveKey) {
       this.objectiveKey = key
-      el('objective').innerHTML = `<strong>${this.board.info.spike()}${esc(heading)}</strong>${note ? '<span id="objective-note"></span>' : ''}
+      el('objective').innerHTML = `<strong>${this.board.info.spike()}${esc(heading)}${checkpoint ? '<small>' + esc(checkpoint) + '</small>' : ''}</strong>${note ? '<span id="objective-note"></span>' : ''}
         ${duration ? '<div class="fuse"><i id="fuse-meter"></i></div>' : ''}${actor || attempt ? '<span class="operator" id="operator"></span>' : ''}`
     }
     if (actor || attempt) setText('operator', join(actor, attempt))
     if (note) setText('objective-note', note)
     if (duration) el('fuse-meter').style.width = clamp(frame.clock / (duration * 10), 0, 100) + '%'
-    setText('compact-spike', join(heading, s?.site))
+    setText('compact-spike', join(heading, s?.site, checkpoint && '½'))
+    el('compact-spike').title = join(heading, note, actor, checkpoint, attempt)
   }
 
   private scoreboard(frame: Frame) {

@@ -156,6 +156,7 @@ export class Art {
   armor(name: string) { return this.gearNames.get(name) ?? labelFor('gear', name, this.lang) }
 
   skill(event: ReplayEvent, caster?: string | null) {
+    if (event.viaProxy) return this.abilities.get('AggroBot')?.get('Ability1')
     if (event.weapon) return this.weaponSkills.get(event.weapon)
     // In older bundles a lone p on a blind is the victim, never the caster.
     const agent = event.effectAgent ?? (event.kind === 'blind' && !event.target ? null : caster)
@@ -228,6 +229,7 @@ export class Art {
     for (const e of bundle.events) {
       if (e.weapon) equipment.add(e.weapon)
       if (e.effectAgent) agents.add(e.effectAgent)
+      if (e.viaProxy) agents.add('AggroBot')
     }
     for (const s of bundle.states) if (s.weapon) equipment.add(s.weapon)
     const characters = async () => {

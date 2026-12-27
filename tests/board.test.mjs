@@ -79,7 +79,19 @@ test('the Spike and defuser stay distinct and the attempt arc uses the recorded 
   }
   const arc = draw(armed)
   assert.equal(arc[5] - arc[4], Math.PI)
+  const measured = draw({ ...armed, progress: 1.75 })
+  assert.equal(measured[5] - measured[4], Math.PI / 2)
+  const half = draw({ ...armed, status: 'planted', section: 1 })
+  assert.equal(half[5] - half[4], Math.PI)
   assert.equal(draw({ ...armed, attemptEnd: undefined }), undefined)
+})
+
+test('Wingman carries the Spike on its own track using the official skill when available', () => {
+  const b = scene(), image = {}
+  b.art.abilities = new Map([['AggroBot', new Map([['Ability1', { image }]])]])
+  const spike = { status: 'carried', at: [150, 240, 20], carrierProxy: 'Wingman' }
+  drawSpike(b, { phase: 'LIVE', spike, t: 5000 }, m)
+  assert.ok(b.paint.some(([k, img, x, y]) => k === 'drawImage' && img === image && x === 140 && y === 230))
 })
 
 test('ability kills use the resolved skill on the map, with distance only while spotlighted', () => {

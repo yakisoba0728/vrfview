@@ -79,6 +79,8 @@ export type ReplayEvent = {
   amount?: number
   taken?: number
   seconds?: number
+  section?: 1 | 2
+  viaProxy?: 'Wingman'
   ammo?: number
   burst?: number
   slot?: number
@@ -239,6 +241,10 @@ export function validate(value: unknown): Bundle {
         check(e.at === undefined || point(e.at, 3), 'event position')
         check(e.vector === undefined || point(e.vector, 3), 'event direction')
         check(e.site === undefined || label(e.site), 'site')
+        check(e.section === undefined || e.kind === 'progress' && (e.section === 1 || e.section === 2) ||
+          e.kind === 'defusing' && e.section === 1, 'defuse section')
+        check(e.viaProxy === undefined || e.viaProxy === 'Wingman' &&
+          ['carry', 'planting', 'plant', 'defusing', 'defuse'].includes(e.kind), 'spike proxy')
         check(e.outcome === undefined || (typeof e.outcome === 'string' &&
           ['planted', 'cancelled', 'superseded', 'open_at_end', 'completed', 'bomb_closed'].includes(e.outcome)),
           'interaction result')

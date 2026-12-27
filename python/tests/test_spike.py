@@ -1,0 +1,148 @@
+"""Objective observations, with and without optional extractors."""
+
+import sys
+import unittest
+from collections import Counter
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from vrfview_bridge.actors import Actors
+from vrfview_bridge.observations import event_groups
+from vrfview_bridge.spike import SpikeLog
+
+
+class SpikeTests(unittest.TestCase):
+    def setUp(self):
+        classes = {
+            4: "/Game/Bomb/BombEquippable_C",
+            5: "/Game/Bomb/TimedBomb_C",
+            6: "/Game/Items/EquippableGroundPickup_C",
+            7: "/Game/Characters/AggroBot/Pawn_Aggrobot_SeekerNade_C",
+            8: "/Game/Characters/AggroBot/Pawn_Aggrobot_SeekerNade_Preview_C",
+        }
+        opened = [
+            {
+                "time_ms": 100,
+                "actor_net_guid": g,
+                "class_path": path,
+                "event": "open",
+                "spawn_x": 1,
+                "spawn_y": 2,
+                "spawn_z": 3,
+            }
+            for g, path in classes.items()
+        ]
+        self.source = SimpleNamespace(actors=opened, classes=classes, diag=Counter())
+        self.actors = Actors(
+            self.source,
+            [{"actor_net_guid": 7, "source": "ReplicatedMovement", "time_ms": 175, "x": 3, "y": 4, "z": 5}],
+        )
+        self.players = [{"agent": "AggroBot"}, {"agent": "Clay"}]
+        self.views = {}
+        self.spike = SpikeLog(self.actors, self.views, self.players, {11: 1, 12: 2})
+        self.events = []
+
+    def test_owner_transitions_and_component_scoped_plant_cancel(self):
+        for t, owner in [(100, 11), (200, 0), (300, 6), (400, 12)]:
+            self.spike.observe(t, 4, None, "Owner", {"": owner}, self.events)
+        for t, comp, name in [(410, 91, "Start"), (420, 92, "Cancel"), (430, 91, "Cancel")]:
+            self.spike.observe(t, 40, comp, "BombPlant" + name + "RPC", {"Planter": 12}, self.events)
+        self.spike.enrich(self.events)
+        attempt, first, loose, last = self.events
+        self.assertEqual(attempt, {"t": 410, "end": 430, "kind": "planting", "p": 2, "outcome": "cancelled"})
+        self.assertEqual(first["end"], 200)
+        self.assertEqual(loose["at"], [1, 2, 3])
+        self.assertEqual(last["p"], 2)
+
+    def test_proxy_motion_comes_from_the_actor_and_credit_requires_a_live_instigator(self):
+        self.actors.observe(7, 130, "Instigator", 11)
+        self.views["spike_carrier"] = [
+            {
+                "owner_net_guid": 7,
+                "carrier_pawn_guid": 11,
+                "holder_kind": "proxy",
+                "from_ms": 150,
+                "to_ms": 400,
+            }
+        ]
+        self.spike.enrich(self.events)
+        self.assertEqual(
+            self.events,
+            [
+                {
+                    "t": 150,
+                    "end": 400,
+                    "kind": "carry",
+                    "viaProxy": "Wingman",
+                    "p": 1,
+                    "at": [1, 2, 3],
+                    "motion": [175, 3, 4, 5],
+                }
+            ],
+        )
+        for t, guid, expected in [
+            (90, 7, {}),
+            (115, 7, {"viaProxy": "Wingman"}),
+            (270, 8, {}),
+            (410, 7, {"viaProxy": "Wingman", "p": 1}),
+        ]:
+            self.spike.observe(t, 4, 90, "BombDefusedRPC", {"DefusingCharacter": guid}, self.events)
+            result = {"kind": "defuse", "t": t}
+            self.spike.annotate(result, {"start": t, "end": t + 1}, None)
+            self.assertEqual(result, {"kind": "defuse", "t": t, **expected})
+        self.actors.observe(7, 430, "Instigator", 12)
+        self.assertNotIn("p", self.spike._operator(7, 440))
+
+    def test_typed_bomb_progress_and_restart(self):
+        for name, value in [
+            ("CurrentDefuseSection", True),
+            ("CurrentDefuseSection", 1),
+            ("DefuseProgress", 3.5),
+            ("TimeRemainingToExplode", -1),
+        ]:
+            self.spike.observe(500, 5, None, name, {"": value}, self.events)
+        self.views["spike_interactions"] = [
+            {
+                "start_time_ms": 620,
+                "end_time_ms": 1100,
+                "defuser_net_guid": 12,
+                "kind": "defuse",
+                "outcome": "cancelled",
+                "section_at_start": 1,
+            }
+        ]
+        self.spike.enrich(self.events)
+        self.assertEqual(
+            self.events,
+            [
+                {"t": 500, "kind": "progress", "section": 1},
+                {"t": 500, "kind": "progress", "seconds": 3.5},
+                {"t": 620, "end": 1100, "p": 2, "kind": "defusing", "section": 1, "outcome": "cancelled"},
+            ],
+        )
+
+    def test_foreign_field_layouts_are_not_credit_or_progress(self):
+        def fields():
+            for name, checksum, component in [
+                ("Money", 1, 99),
+                ("Money", 2437143533, 99),
+                ("CurrentDefuseSection", 899085191, 35),
+                ("CurrentDefuseSection", 899085191, None),
+            ]:
+                yield (
+                    {
+                        "time_ms": 200,
+                        "actor_net_guid": 4,
+                        "object_net_guid": component,
+                        "field_name": name,
+                        "compatible_checksum": checksum,
+                    },
+                    1,
+                )
+
+        self.source.fields = fields
+        self.assertEqual(
+            [event[3] for event in event_groups(self.source, None)], ["Money", "CurrentDefuseSection"]
+        )
+        self.assertEqual(self.source.diag["unverifiedFieldLayout"], 1)

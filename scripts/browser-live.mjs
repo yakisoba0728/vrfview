@@ -361,7 +361,12 @@ async function verify({ name, replay }, lang, base, client) {
   await seek(synthetic ? feature : roster)
   await click('.player')
   assert.ok(await js('document.querySelector(".player.selected") && !document.getElementById("following").hidden'))
-  await check('document.querySelector(".player.selected .portrait-image")?.naturalWidth >= 512')
+  try {
+    await check('document.querySelector(".player.selected .portrait-image")?.naturalWidth >= 512', 20000)
+  } catch (error) {
+    const width = await js('document.querySelector(".player.selected .portrait-image")?.naturalWidth')
+    assert.fail(JSON.stringify({ issue: error.message, portraitWidth: width, downloads: pngs.agents ?? 0, errors }))
+  }
   assert.equal(pngs.agents, 1, 'One selected portrait should upgrade')
   await check('paintQA.images.some(img => img.naturalWidth === 64 && paintQA.lookup(img)?.miniature)')
   assert.ok(await js(invoke(badgeDetails)), 'Player inspector lacks the selected agent or statistics')

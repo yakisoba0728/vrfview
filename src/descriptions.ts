@@ -42,6 +42,10 @@ export class Descriptions {
     return player ? playerLabel(player.label, this.view.replay.data.provenance.redacted) : t('unknown')
   }
 
+  operator(id?: number, proxy?: ReplayEvent['viaProxy']) {
+    return proxy ? t('wingman') + (id ? ' (' + this.name(id) + ')' : '') : this.name(id)
+  }
+
   weaponHint(weapon: string) {
     const { art } = this.view
     const skill = art.weaponSkills.get(weapon)
@@ -115,6 +119,10 @@ export class Descriptions {
     }
     if (e.kind === 'shot') return join(t('shot'), who, weapon, e.burst !== undefined && t('burst', e.burst), e.ammo !== undefined && t('ammo', e.ammo))
     if (e.kind === 'defusing' && e.active === false) return t('defuseStop')
+    if (objective.has(e.kind)) {
+      return join(t(e.kind), e.site && t('site', e.site), (e.p || e.viaProxy) && this.operator(e.p, e.viaProxy),
+        e.section === 1 && t('halfDefused'), e.outcome && outcomeName(e.outcome))
+    }
     if (e.kind === 'revive' && e.caster) {
       return join(t('revive'), skill?.name, e.caster === e.p ? who : this.name(e.caster) + ' → ' + who)
     }

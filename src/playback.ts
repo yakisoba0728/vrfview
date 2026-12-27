@@ -1,4 +1,4 @@
-import { interpolate, sampleAfter } from './motion.js'
+import { interpolate, positionAt, sampleAfter } from './motion.js'
 import type { Pose } from './motion.js'
 import { labelFor } from './names.js'
 import { roundInfo } from './rounds.js'
@@ -111,10 +111,15 @@ export class Replay {
       }
       if (e.kind === 'revive' && e.p) add(e.p, e, 'revive')
       if (!objective.has(e.kind) && e.kind !== 'progress' && e.kind !== 'fuse') continue
-      const entries = this.spikes[i], previous = spikeAt(entries.at(-1), e.t)
-      const owner = e.kind === 'plant' ? e.p : previous?.carrier
-      const pos = (e.kind === 'drop' || e.kind === 'plant') && owner ? this.pose(owner, e.t) : undefined
-      const spike = nextSpike(previous, e, pos && [pos.x, pos.y, pos.z])
+      const entries = this.spikes[i], last = entries.at(-1), previous = spikeAt(last, e.t)
+      const prior = previous ?? (last?.expires === e.t ? last : undefined)
+      const owner = e.kind === 'plant' ? e.p : prior?.carrier
+      let point
+      if (!e.at && (e.kind === 'drop' || e.kind === 'plant')) {
+        if (prior?.carrierProxy) point = positionAt(prior, e.t)
+        else if (owner && !e.viaProxy) point = location(this.pose(owner, e.t, true))
+      }
+      const spike = nextSpike(previous, e, point)
       if (spike) entries.push({ ...spike, t: e.t })
     }
     this.analysis = rounds.map((round, i) =>
@@ -180,7 +185,7 @@ export class Replay {
         kills: stats?.kills ?? 0, deaths: stats?.deaths ?? 0,
         blind: effects.some(e => e.kind === 'blind' && (e.target ?? e.p) === p.id),
         ultimateActive: effects.some(e => e.kind === 'ultimate' && e.p === p.id && e.end !== undefined),
-        carrier: spike?.carrier === p.id,
+        carrier: !spike?.carrierProxy && spike?.carrier === p.id,
       }
     })
     let clock = t - (round.live ?? round.start)

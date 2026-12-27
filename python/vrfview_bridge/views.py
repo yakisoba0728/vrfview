@@ -251,7 +251,14 @@ def _read(name, report, destination, tracks, status):
 
 def _attempts(data):
     attempts = []
-    keys = ("start_time_ms", "end_time_ms", "outcome", "planter_net_guid", "defuser_net_guid")
+    keys = (
+        "start_time_ms",
+        "end_time_ms",
+        "outcome",
+        "planter_net_guid",
+        "defuser_net_guid",
+        "section_at_start",
+    )
     for kind in ("plant", "defuse"):
         for row in data[kind + "_attempts"]:
             attempts.append({"kind": kind, **{key: row.get(key) for key in keys}})
