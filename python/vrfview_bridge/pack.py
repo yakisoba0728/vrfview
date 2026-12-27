@@ -43,7 +43,6 @@ class Projection:
         self.diag = source.diag
         self.players, self.states, self.pawns, self.subjects = identity(source, redact)
         self.effects = Effects(source, views)
-        self.ends = self.effects.ends
         self.active_ult = {}
         self.tags = tag_table(source.manifest)
         self.events, self.changes = [], []
@@ -149,7 +148,7 @@ class Projection:
             p = self.pawns.get(value)
             owner = self.source.classes.get(value, "")
             if p or "GroundPickup" in owner or "PickupProjectile" in owner:
-                end = self.ends.get(actor)
+                end = self.effects.end(actor, t)
                 pose = {} if p else self.effects.dropped(value, t, end)
                 self.carriers.append(item(t=t, kind="carry" if p else "drop", p=p, end=end, **pose))
             elif value:
@@ -282,8 +281,12 @@ class Projection:
             )
         for row in self.views.get("blinds", ()):
             p = self.pawns.get(row["actor_net_guid"])
-            if p and row["status"] == "decoded" and not row["invalidated_at"]:
+            if p and row["status"] == "decoded" and row["invalidated_at"] is None:
+                if row.get("target", row["actor_net_guid"]) != row["actor_net_guid"]:
+                    continue
                 caster = self.pawns.get(row.get("instigator"))
+                if row.get("caster", row["instigator"]) != row["instigator"]:
+                    caster = None
                 self.events.append(
                     item(
                         t=row["time_ms"],
@@ -291,6 +294,8 @@ class Projection:
                         p=caster or p,
                         target=p if caster else None,
                         slot=row.get("slot") if caster else None,
+                        at=xyz(row.get("position"), self.diag),
+                        seconds=quantity(row.get("duration")),
                         end=(row["end"] or {}).get("time_ms"),
                     )
                 )
@@ -309,22 +314,29 @@ class Projection:
             t = row["time_ms"]
             previous = cells.get(key)
             if previous:
-                previous["end"] = t
+                previous["end"] = min(previous.get("end", t), t)
             hull = (row["hull"] or {}).get("points_xy")
             if hull and len(hull) >= 3 and _valid_point(hull):
                 event = item(
                     t=t,
                     kind="patch",
                     points=hull,
-                    end=self.ends.get(row["actor_net_guid"]),
+                    end=self.effects.end(row["actor_net_guid"], t),
                     active=row["fields"].get("bIsActive"),
                     **self.effects.inherit(row["actor_net_guid"], t),
                 )
                 cells[key] = event
                 self.events.append(event)
+        grids = {}
         for row in self.views.get("cellular_patches", ()):
             grid = row["event"]
-            if row["status"] != "decoded" or not grid or not grid["patch_is_valid"]:
+            if row.get("population") not in (None, "fields") or row["status"] != "decoded" or not grid:
+                continue
+            key = row["actor_net_guid"], row.get("object_net_guid")
+            previous = grids.pop(key, None)
+            if previous:
+                previous["end"] = min(previous.get("end", row["time_ms"]), row["time_ms"])
+            if not grid["patch_is_valid"]:
                 continue
             pts = [node["world_xy"] for node in grid["nodes"] if node.get("world_xy") and node["status"] == 3]
             if pts and _valid_point(pts):
@@ -335,9 +347,10 @@ class Projection:
                         points=pts,
                         estimate=True,
                         **self.effects.inherit(row["actor_net_guid"], row["time_ms"]),
-                        end=self.ends.get(row["actor_net_guid"]),
+                        end=self.effects.end(row["actor_net_guid"], row["time_ms"]),
                     )
                 )
+                grids[key] = self.events[-1]
 
 
 def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:

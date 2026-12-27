@@ -322,12 +322,21 @@ def _project(name, row):
         "firing": ("firing", "position"),
         "blinds": ("status", "end", "invalidated_at"),
         "ground_volumes": ("population", "hull", "fields", "item_id", "object_net_guid"),
-        "cellular_patches": ("status", "population", "event"),
+        "cellular_patches": ("status", "population", "event", "object_net_guid"),
     }
     result = {k: row.get(k) for k in ("time_ms", "actor_net_guid", *keys[name])}
     if name == "blinds":
         source = row.get("source") or {}
         result["instigator"] = source.get("instigator_net_guid")
+        result["duration"] = (row.get("values") or {}).get("InitialDuration")
+        result["position"] = (row.get("effects") or {}).get("location")
+        participants = row.get("participants") or {}
+        for role in ("caster", "target"):
+            participant = participants.get(role) or {}
+            if participant.get("controlled_pawn") is not None:
+                result[role] = None
+            elif role in participants:
+                result[role] = (participant.get("body") or {}).get("character_net_guid")
         slot = (source.get("inventory") or {}).get("slot")
         result["slot"] = slot if slot in (3, 4, 5, 9) else None
     return result

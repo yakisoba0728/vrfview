@@ -130,6 +130,34 @@ test('an unknown smoke, trap or area radius gets a hollow locator', () => {
   }
 })
 
+test('reference sizes follow the camera scale and carry an inspectable dashed outline', () => {
+  for (const zoom of [1, 2]) {
+    const b = scene()
+    b.camera.zoom = zoom
+    b.layers.ability = false
+    const area = { t: 100, end: 1000, kind: 'ground', at: [120, 80, 0], referenceRadius: 125 }
+    effect(b, area, { t: 350, players: [] }, m)
+    assert.ok(b.paint.some(([k, dash]) => k === 'setLineDash' && dash.length))
+    assert.ok(b.paint.some(([k, , , radius]) => k === 'arc' && radius === b.camera.scale * 125))
+    assert.equal(b.hotspots[0].event, area)
+  }
+})
+
+test('a broken barrier leaves a gap and a trap line joins measured endpoints only', () => {
+  const b = scene()
+  b.layers.ability = false
+  const wall = { kind: 'wall', t: 100, end: 1000, segments: [
+    { t: 100, end: 300, points: [[35, 25], [80, 25]] },
+    { t: 110, end: 900, points: [[80, 25], [125, 25]] },
+  ] }
+  effect(b, wall, { t: 300, players: [] }, m)
+  assert.ok(!b.paint.some(([k, x]) => k === 'moveTo' && x === 35))
+  assert.ok(b.paint.some(([k, x]) => k === 'lineTo' && x === 125))
+  const wire = { kind: 'trap', t: 100, at: [10, 80, 0], points: [[10, 80], [75, 170]] }
+  effect(b, wire, { t: 300, players: [] }, m)
+  assert.ok(b.paint.some(([k, x, y]) => k === 'lineTo' && x === 75 && y === 170))
+})
+
 test('a plant observed after elimination remains visible without a live pulse or attempt arc', () => {
   const b = scene()
   const spike = { status: 'planted', at: [200, 180, 0], duration: 45 }

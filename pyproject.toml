@@ -19,6 +19,9 @@ vrfview-pack = "vrfview_bridge.cli:main"
 package-dir = {"" = "python"}
 packages = ["vrfview_bridge"]
 
+[tool.setuptools.package-data]
+vrfview_bridge = ["classes.json"]
+
 [tool.ruff]
 line-length = 110
 

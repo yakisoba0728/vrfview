@@ -1,0 +1,134 @@
+"""Synthetic actor lifetimes and typed placements."""
+
+import sys
+import unittest
+from collections import Counter
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from vrfview_bridge.effects import BARRIER, SCREEN, SECTION, Effects
+from vrfview_bridge.observations import placement
+
+
+def actor(guid, name, agent, start=100, end=600, x=0, yaw=0):
+    path = f"/Game/Characters/{agent}/S0/Ability_Test/{name}.{name}_C"
+    return [
+        {
+            "actor_net_guid": guid,
+            "time_ms": start,
+            "event": "open",
+            "class_path": path,
+            "spawn_x": x,
+            "spawn_y": 100,
+            "spawn_z": 50,
+            "spawn_yaw": yaw,
+        },
+        {"actor_net_guid": guid, "time_ms": end, "event": "close"},
+    ]
+
+
+def scene(*actors, views=None):
+    rows = sorted([row for pair in actors for row in pair], key=lambda r: r["time_ms"])
+    classes = {r["actor_net_guid"]: r["class_path"] for r in rows if "class_path" in r}
+    return Effects(SimpleNamespace(actors=rows, classes=classes, diag=Counter()), views or {})
+
+
+class EffectsTests(unittest.TestCase):
+    def test_exact_placed_classes_override_broad_extractor_families(self):
+        bad = [
+            ("GameObject_Sarge_4_SmokeManager_Production", "Sarge"),
+            ("GameObject_Smonk_Q_DecayExplosion", "Smonk"),
+            ("GameObject_FishingHook_CageSphere", "Cable"),
+            ("GameObject_Nox_WallTrap", "Wushu"),
+            ("Projectile_Wraith_4_Smoke", "Wraith"),
+        ]
+        for name, agent in bad:
+            self.assertIsNone(placement(actor(1, name, agent)[0]["class_path"]))
+        cage = actor(11, "Zone_Gumshoe_Q_Cage", "Gumshoe")
+        row = {**cage[0], "actor_kind": "zone", "effect_type": "trap", "open_ms": 100, "close_ms": 600}
+        effects = scene(
+            cage,
+            actor(12, "GameObject_Nox_WallTrap", "Nox"),
+            actor(13, "GameObject_Killjoy_4_BeeSwarm_Damage", "Killjoy"),
+            views={"active_effects": [row, row]},
+        )
+        self.assertEqual(
+            [(e["kind"], e["slot"]) for e in effects.zones], [("smoke", 4), ("trap", 4), ("ground", 3)]
+        )
+        self.assertEqual(effects.zones[0]["referenceRadius"], 372)
+        self.assertNotIn("radius", effects.zones[0])
+
+    def test_viper_screen_needs_observed_activations_and_can_restart(self):
+        points = [(150, [10, 0, 0]), (160, [20, 0, 0])]
+        off = scene(actor(11, SCREEN, "Pandemic"))
+        off.wall(11, points)
+        self.assertFalse(off.zones)
+        effects = scene(actor(11, SCREEN, "Pandemic"))
+        effects.observe(11, 100, "Instigator", 30)
+        for t, enabled in [(200, True), (220, True), (300, False), (350, True)]:
+            effects.observe(11, t, "WallActivated", enabled)
+        effects.wall(11, points)
+        effects.attribute({30: 1}, [{"agent": "Pandemic"}])
+        self.assertEqual(
+            [(e["t"], e["end"], e["p"], e["slot"]) for e in effects.zones],
+            [(200, 300, 1, 5), (350, 600, 1, 5)],
+        )
+        self.assertEqual(effects.zones[1]["points"], [[10, 0], [20, 0]])
+
+    def test_post_death_smoke_requires_a_consistent_proxy(self):
+        for owner, expected in ((10, 1), (20, None)):
+            effects = scene(
+                actor(11, "Smonk_PostDeath_PC", "Smonk", start=50),
+                actor(12, "GameObject_Smonk_NewSmoke_PDS", "Smonk"),
+            )
+            effects.observe(11, 60, "Instigator", 10)
+            effects.observe(11, 60, "Owner", owner)
+            effects.observe(12, 100, "Instigator", 11)
+            effects.attribute({10: 1, 20: 2}, [{"agent": "Smonk"}, {"agent": "Smonk"}])
+            self.assertEqual(effects.zones[0].get("p"), expected)
+
+    def test_tripwire_requires_two_unique_endpoints_with_same_ownership(self):
+        name = "GameObject_Gumshoe_E_TripWire"
+        for owner, connected in ((31, True), (32, False)):
+            effects = scene(
+                actor(11, name, "Gumshoe"), actor(12, name + "_SecondWire", "Gumshoe", end=450, x=350)
+            )
+            for guid, ref in [(11, 31), (12, owner)]:
+                effects.observe(guid, 100, "Owner", ref)
+                effects.observe(guid, 100, "Instigator", 10)
+            effects.attribute({10: 1}, [{"agent": "Gumshoe"}])
+            self.assertEqual(len(effects.zones), 1)
+            event = effects.zones[0]
+            self.assertEqual(event.get("points"), [[0, 100], [350, 100]] if connected else None)
+            self.assertEqual(event["end"], 450 if connected else 600)
+
+    def test_barrier_sections_keep_their_own_close_times(self):
+        effects = scene(
+            actor(11, BARRIER, "Thorne"),
+            actor(12, SECTION, "Thorne", end=450),
+            actor(13, SECTION, "Thorne", x=260, yaw=90),
+        )
+        for guid in (12, 13):
+            effects.observe(guid, 100, "Owner", 11)
+        effects.attribute({}, [])
+        self.assertEqual(len(effects.zones), 1)
+        first, second = effects.zones[0]["segments"]
+        self.assertEqual(first, {"t": 100, "end": 450, "points": [[0, 230], [0, -30]]})
+        self.assertEqual(second["end"], 600)
+        self.assertAlmostEqual(second["points"][0][0], 130)
+
+    def test_motion_uses_latest_observation_without_crossing_actor_reopens(self):
+        samples = [
+            {"actor_net_guid": 11, "source": "ReplicatedMovement", "time_ms": t, "x": t, "y": 0, "z": 0}
+            for t in (110, 160, 750)
+        ]
+        effects = scene(
+            actor(11, "GroundPickup", "Hunter"),
+            actor(11, "GroundPickup", "Hunter", 700, 900, 35),
+            views={"actor_tracks": samples},
+        )
+        self.assertEqual(effects.dropped(11, 130, None), {"at": [110, 0, 0], "motion": [160, 160, 0, 0]})
+        self.assertEqual(effects.dropped(11, 710, None), {"at": [35, 100, 50], "motion": [750, 750, 0, 0]})
+        self.assertEqual(effects.end(11, 110), 600)
+        self.assertEqual(effects.end(11, 710), 900)

@@ -1,3 +1,4 @@
+import classes from './classes.js'
 import { finite, record, spatial, STRIDE } from './model.js'
 import type { Kind, Team, Vec } from './model.js'
 import { skillWeapon } from './names.js'
@@ -15,28 +16,39 @@ export function vector(v: unknown): Vec | undefined {
   return undefined
 }
 
-const weaponNames: Record<string, string> = {
-  ak: 'Vandal', carbine: 'Phantom', burst: 'Bulldog', battlerifle: 'Warden', dmr: 'Guardian',
-  mp5: 'Spectre', vector: 'Stinger', leversniper: 'Marshal', boltsniper: 'Operator', doublesniper: 'Outlaw',
-  pumpshotgun: 'Bucky', autoshotgun: 'Judge', lmg: 'Ares', hmg: 'Odin', revolver: 'Sheriff',
-  luger: 'Ghost', slim: 'Shorty', autopistol: 'Frenzy', compact: 'Compact Pistol', basepistol: 'Classic',
-  melee: 'Melee', bomb: 'Spike',
-}
+const { weapons, abilities, damageTypes, placements } = classes
+const lookup = <T>(table: Record<string, T>, key: string) => Object.hasOwn(table, key) ? table[key] : undefined
+export const actorName = (path?: string) => path?.split('/').at(-1)?.split('.')[0].replace(/_C$/, '') ?? ''
+export const agentCode = (path?: string) => path?.match(/\/Characters\/([a-z]{2,24})\//i)?.[1]
 
 export function weapon(path?: string) {
-  const folder = path?.split('/').at(-2)?.toLowerCase()
-  if (folder === 'bomb' && !path?.split('/').at(-1)?.startsWith('BombEquippable')) return
-  return folder && Object.hasOwn(weaponNames, folder) ? weaponNames[folder] : undefined
+  if (!path) return
+  const parts = path.split('/'), folder = parts.at(-2)?.toLowerCase()
+  if (folder && parts.includes('Equippables')) {
+    if (folder === 'bomb' && !parts.at(-1)?.startsWith('BombEquippable')) return
+    return lookup(weapons, folder)
+  }
+  if (agentCode(path) && path.includes('/Ability_')) {
+    return lookup(abilities, parts.at(-1)!.split('.').at(-1)!.replace(/_C$/, ''))
+  }
+  return
 }
 
-export function placed(path: string): Kind | undefined {
-  const leaf = path.split('/').at(-1) ?? ''
-  if (!/^(zone|gameobject|patch|pawn)_/i.test(leaf)) return undefined
-  if (/wall|screen|barrier/i.test(leaf)) return 'wall'
-  if (/smoke|dome|nebula|darkcover/i.test(leaf)) return 'smoke'
-  if (/cage|trap|tripwire|alarmbot/i.test(leaf)) return 'trap'
-  if (/^patch_|molotov|nanoswarm|slowfield/i.test(leaf)) return 'ground'
-  return undefined
+export function damageLabel(path?: string, type?: string) {
+  return lookup(damageTypes, actorName(type)) ?? weapon(path)
+}
+
+export function placed(path: string) {
+  const leaf = actorName(path), name = agentCode(path)
+  const row = lookup(placements, leaf)
+  if (row && row[0].toLowerCase() === name?.toLowerCase()) {
+    return { kind: row[1], effectAgent: name, slot: row[2] ?? undefined, referenceRadius: row[3] }
+  }
+  if (name === 'Gumshoe' && ['Zone_CyberCage', 'GameObject_Tripwire'].includes(leaf)) {
+    return { kind: 'trap' as const, effectAgent: name, slot: leaf === 'Zone_CyberCage' ? 4 : undefined }
+  }
+  if (/^Zone_([a-z]+_)?Smoke$/i.test(leaf)) return { kind: 'smoke' as const, effectAgent: name }
+  return
 }
 
 export const groups: Record<string, Kind> = {
@@ -75,7 +87,7 @@ export function publicBuild(v: unknown) {
   return typeof v === 'string' && /^(?:\+\+Ares-Core\+release-(?:china-)?)?\d{1,3}\.\d{1,3}$/.test(v) ? v : null
 }
 
-const equipment = new Set([...Object.values(weaponNames), 'Unarmed', 'Bandit'])
+const equipment = new Set([...Object.values(weapons), 'Unarmed', 'Bandit'])
 export function publicWeapon(v: unknown) {
   if (typeof v === 'string' && (equipment.has(v) || skillWeapon(v))) return v
   return undefined

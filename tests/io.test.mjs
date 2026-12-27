@@ -156,6 +156,22 @@ test('browser projections suppress contradictory site evidence and duplicate ult
   assert.equal(b.provenance.diagnostics.ultimateMarkers, 2)
 })
 
+test('class mappings suppress lookalikes and distinguish deployed cage traps from smoke zones', async () => {
+  const { placed, damageLabel } = await import('../dist/interchange.js')
+  const path = (agent, leaf) => '/Game/Characters/' + agent + '/S0/Ability_Q/' + leaf + '.' + leaf + '_C'
+  assert.equal(placed(path('Sarge', 'GameObject_Sarge_4_SmokeManager_Production')), undefined)
+  assert.equal(placed(path('Cable', 'GameObject_FishingHook_CageSphere')), undefined)
+  assert.equal(placed(path('Gumshoe', 'GameObject_Gumshoe_4_TripWire_SecondWire')), undefined)
+  assert.equal(placed(path('Nox', 'GameObject_Nox_WallTrap')).kind, 'trap')
+  assert.equal(placed(path('Gumshoe', 'GameObject_Gumshoe_Q_CageTrap')).kind, 'trap')
+  assert.deepEqual(placed(path('Gumshoe', 'Zone_Gumshoe_4_Cage')), {
+    effectAgent: 'Gumshoe', kind: 'smoke', slot: 4, referenceRadius: 372,
+  })
+  assert.equal(placed(path('Wushu', 'Zone_Gumshoe_4_Cage')), undefined)
+  assert.equal(damageLabel(path('Breach', 'Ability_Breach_4_FusionBlast')), 'Aftershock')
+  assert.equal(damageLabel(undefined, 'DmgType_ObjectiveBombPlantExplosion_C'), 'Spike')
+})
+
 test('projected effects keep only a public agent name and observed ability differences', async () => {
   const effect = (guid, leaf) => ({
     type: 'actor_spawned', time_ms: 5, actor_net_guid: guid,

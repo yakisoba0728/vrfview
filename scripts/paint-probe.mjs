@@ -118,7 +118,8 @@ export async function inspectPaint() {
     if (entry.kind !== 'spike' && !entry.names?.has(img.alt)) metrics.untranslated++
     count(metrics.icons, entry.kind)
     if (img.closest('.player')) {
-      count(metrics.roster, entry.kind)
+      const equipped = img.closest('.player-line') && (entry.kind === 'ultimate' || entry.kind === 'skill')
+      count(metrics.roster, equipped ? 'heldSkill' : entry.kind)
       qa.seenOnCards.add(entry)
     }
     if (img.closest('.feed-item')) count(metrics.feed, entry.kind)

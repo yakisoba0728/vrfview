@@ -215,6 +215,8 @@ async function verify({ name, replay }, lang, base, client) {
   assert.equal(team.roster.portrait, 10)
   assert.equal(team.roster.role, 10)
   assert.equal(team.roster.ultimate, 10)
+  assert.equal(team.roster.heldSkill ?? 0,
+    roster.players.filter(p => p.equippedSlot || p.weapon && skillWeapon(p.weapon)).length)
   assert.equal(team.canvas.portrait, 10)
   assert.equal(team.miniatures, 10)
   assert.equal(!!team.roster.credits, cold.creds)

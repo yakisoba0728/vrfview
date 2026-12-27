@@ -71,6 +71,9 @@ export type ReplayEvent = {
   motion?: number[]
   outcome?: 'planted' | 'cancelled' | 'superseded' | 'open_at_end' | 'completed' | 'bomb_closed'
   radius?: number
+  referenceRadius?: number
+  fadeAt?: number
+  segments?: { t: number, end?: number, points: [Point, Point] }[]
   site?: string
   weapon?: string
   amount?: number
@@ -254,6 +257,18 @@ export function validate(value: unknown): Bundle {
           check(e[k] === undefined || typeof e[k] === 'boolean', k)
         }
         check(e.radius === undefined || (spatial(e.radius) && e.radius > 0), 'radius')
+        check(e.referenceRadius === undefined || spatial(e.referenceRadius) && e.referenceRadius > 0, 'reference radius')
+        check(e.fadeAt === undefined || timestamp(e.fadeAt) && e.fadeAt >= e.t &&
+          (e.end === undefined || e.fadeAt <= e.end), 'effect fade')
+        if (e.segments !== undefined) {
+          check(e.kind === 'wall' && Array.isArray(e.segments), 'wall segments')
+          for (const segment of e.segments) {
+            check(record(segment) && timestamp(segment.t) && segment.t >= e.t &&
+              (segment.end === undefined || timestamp(segment.end) && segment.end >= segment.t) &&
+              Array.isArray(segment.points) && segment.points.length === 2 &&
+              segment.points.every(p => point(p, 2)), 'wall segment')
+          }
+        }
       }
       if (key === 'states') {
         check(e.assists === undefined || finite(e.assists), 'assists')

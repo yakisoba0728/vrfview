@@ -98,11 +98,9 @@ export class Projection {
   private actor(t: number, guid: number, opening: boolean, path?: string, at?: Vec) {
     if (opening && path) {
       this.classes.set(guid, path)
-      const kind = placed(path)
-      if (kind && at && !this.effects.has(guid)) {
-        const effectAgent = path.match(/\/Characters\/([a-z]{2,24})\//i)?.[1]
-        const event: ReplayEvent = { t, kind, at, effectAgent }
-        if (effectAgent === 'Gumshoe' && kind === 'trap' && /cage/i.test(path.split('/').at(-1)!)) event.slot = 4
+      const placement = placed(path)
+      if (placement && at && !this.effects.has(guid)) {
+        const event: ReplayEvent = { t, at, ...placement }
         this.effects.set(guid, event)
         this.references.push({ event })
       }

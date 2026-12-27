@@ -5,7 +5,7 @@ import { assistNames, localized, number, outcomeName, playerLabel, roundResult, 
 import { side } from './model.js'
 import type { Player, ReplayEvent, Round, State } from './model.js'
 import { byInventory, slotKeys } from './names.js'
-import { objective, preciseTime, roundIndex } from './playback.js'
+import { objective, preciseTime, roundIndex, utility } from './playback.js'
 import type { Replay } from './playback.js'
 import type { KillTags } from './tactics.js'
 import { escapeHTML as esc, image } from './ui.js'
@@ -120,7 +120,8 @@ export class Descriptions {
     }
     const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) : e.p ? who : e.effectAgent && art.agent(e.effectAgent)
     const action = t(e.kind)
-    const ability = skill && skill.name + ' (' + slotKeys[skill.slot] + ')'
+    const key = e.slot !== undefined && byInventory[e.slot]
+    const ability = skill ? skill.name + ' (' + slotKeys[skill.slot] + ')' : key && slotKeys[key]
     return join(skill?.name === action ? '' : action, ability, e.site && t('site', e.site), actor, e.outcome && outcomeName(e.outcome))
   }
 
@@ -129,8 +130,17 @@ export class Descriptions {
     const r = replay.data.rounds[roundIndex(replay.data.rounds, e.t)]
     const skill = this.skill(e)
     const kill = e.kind === 'kill' && replay.engagement(e)
+    const caster = e.kind === 'blind' && !e.target ? undefined : e.p
+    const team = side(this.players.get(caster ?? 0)?.team, r)
+    const effect = utility.has(e.kind) && join(
+      team !== 'unknown' && t(team), e.end !== undefined ? t('duration', number((e.end - e.t) / 1000)) : t('missingEnd'),
+      e.kind === 'blind' && e.seconds !== undefined && t('initialBlind', number(e.seconds)),
+      e.fadeAt !== undefined && t('fading', preciseTime(e.fadeAt - r.start)),
+      e.radius ? t('measuredRadius', number(e.radius / 100)) : e.referenceRadius && t('referenceRadius', number(e.referenceRadius / 100)),
+      e.segments && t('segmentCount', e.segments.length), e.kind === 'trap' && e.points?.length === 2 && t('endpointLine'),
+    )
     return join(preciseTime(e.t - r.start), this.describe(e), ...badgeText(kill && kill.tags || undefined),
       kill && kill.meters !== undefined && t('distance', kill.meters.toFixed(1)),
-      kill && kill.damage !== undefined && t('hitDamage', Math.round(kill.damage)), skill?.description)
+      kill && kill.damage !== undefined && t('hitDamage', Math.round(kill.damage)), effect, skill?.description)
   }
 }

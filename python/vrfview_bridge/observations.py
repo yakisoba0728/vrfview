@@ -5,83 +5,15 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from pathlib import Path
 
 from .source import finite, timestamp
 
-WEAPONS = {
-    "ak": "Vandal",
-    "carbine": "Phantom",
-    "burst": "Bulldog",
-    "battlerifle": "Warden",
-    "dmr": "Guardian",
-    "mp5": "Spectre",
-    "vector": "Stinger",
-    "leversniper": "Marshal",
-    "boltsniper": "Operator",
-    "doublesniper": "Outlaw",
-    "pumpshotgun": "Bucky",
-    "autoshotgun": "Judge",
-    "lmg": "Ares",
-    "hmg": "Odin",
-    "revolver": "Sheriff",
-    "luger": "Ghost",
-    "slim": "Shorty",
-    "autopistol": "Frenzy",
-    "compact": "Compact Pistol",
-    "basepistol": "Classic",
-    "melee": "Melee",
-    "bomb": "Spike",
-}
-
-
-# Observed equippable or damage-causer packages. Class letters alone can
-# differ from the public hotkeys (notably FRAG/ment and Shock Bolt).
-ABILITY_PACKAGES = {
-    "Gun_Deadeye_Q_Pistol": "Headhunter",
-    "Gun_Deadeye_X_Giantslayer_Prototype_FireRatePrototype": "Tour de Force",
-    "Ability_Cashew_E_Airstrike": "Guided Salvo",
-    "GameObject_Cashew_E_Explosion": "Guided Salvo",
-    "GameObject_Cashew_Q_ShellShockGrenade": "Special Delivery",
-    "Ability_Cashew_X_Airstrike": "Armageddon",
-    "Gun_Sprinter_X_HeavyLightningGun_Production": "Overdrive",
-    "Ability_Grenadier_Q_BasicSemtex": "FRAG/ment",
-    "Ability_Wushu_X_Dagger_Production": "Blade Storm",
-    "Ability_Clay_4_ClusterGrenade": "Paint Shells",
-    "Projectile_Clay_4_Projectile_Secondary": "Paint Shells",
-    "Ability_Clay_X_RocketLauncher": "Showstopper",
-    "Ability_Hunter_X_LaserMulti": "Hunter's Fury",
-    "GameObject_Hunter_4_ExplosiveBolt_Explosion": "Shock Bolt",
-    "Ability_Phoenix_4_Molotov_Production": "Hot Hands",
-    "Ability_Aggrobot_C_ExplodeyPatch": "Mosh Pit",
-    "GameObject_Phoenix_Q_FlameWallManager_Production": "Blaze",
-    "Ability_Sarge_Q_Molotov_Production": "Incendiary",
-    "Ability_Sarge_X_OrbitalStrike": "Orbital Strike",
-    "Ability_Killjoy_4_RemoteBees_MultiDetonate": "Nanoswarm",
-    "GameObject_Killjoy_4_BeeSwarm_Damage": "Nanoswarm",
-    "Ability_Killjoy_E_TurretAttack": "Turret",
-    "Ability_Pandemic_Q_AcidGrenade": "Snake Bite",
-    "Ability_Pandemic_4_SmokeGrenade": "Poison Cloud",
-    "Ability_Pandemic_X_SmokeSite_New": "Viper's Pit",
-    "Projectile_Clay_4_ProjectileSecondary": "Paint Shells",
-    "Pawn_Clay_E_Boomba": "Boom Bot",
-    "Ability_Clay_Q_Satchel": "Blast Pack",
-    "GameObject_Hunter_4_ExplosiveBolt_Explosion_PrototypeBalance": "Shock Bolt",
-    "Ability_Nox_BarbedWire": "Razorvine",
-    "Ability_Gumshoe_4_TripWire": "Trapwire",
-    "Ability_Gumshoe_E_TripWire": "Trapwire",
-    "Ability_Breach_4_FusionBlast": "Aftershock",
-    "GameObject_Smonk_Q_DecayExplosion": "Meddle",
-    "GameObject_Q_BountyHunter_Tether_SphereExpansion": "Seize",
-    "Ability_BountyHunter_X_WaveForm": "Nightfall",
-    "Pawn_Guide_Q_PossessableScout": "Trailblazer",
-    "Ability_Cable_X_FishingHook": "Annihilation",
-}
+_CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes())
+WEAPONS = _CLASSES["weapons"]
+ABILITY_PACKAGES = _CLASSES["abilities"]
+DAMAGE_TYPES = _CLASSES["damageTypes"]
 PUBLIC_WEAPONS = set(WEAPONS.values()) | set(ABILITY_PACKAGES.values()) | {"Unarmed", "Bandit"}
-DAMAGE_TYPES = {
-    "DmgType_ObjectiveBombPlantExplosion": "Spike",
-    "DmgType_Smonk_X_SelfDamage": "Not Dead Yet",
-    "DmgType_FallDamage": "Fall damage",
-}
 
 
 def weapon(path):
@@ -140,19 +72,15 @@ def coords(row, prefix, diag):
     return xyz([row.get(prefix + "_" + axis) for axis in "xyz"], diag)
 
 
-def utility(path):
-    """Only placed actors. Projectiles and persistent ability items are not zones."""
-    leaf = path.rsplit("/", 1)[-1].lower()
-    if not leaf.startswith(("zone_", "gameobject_", "patch_", "pawn_")):
-        return None
-    if any(k in leaf for k in ("smoke", "darkcover", "nebula", "dome")) and "screen" not in leaf:
-        return "smoke"
-    if any(k in leaf for k in ("wall", "barrier", "toxicscreen", "smokescreen")):
-        return "wall"
-    if any(k in leaf for k in ("tripwire", "trap", "alarmbot", "cage")):
-        return "trap"
-    if leaf.startswith("patch_") or any(k in leaf for k in ("molly", "molotov", "nanoswarm", "slowfield")):
-        return "ground"
+def class_name(path):
+    return (path or "").rsplit("/", 1)[-1].split(".")[0].removesuffix("_C")
+
+
+def placement(path):
+    # Exact actor classes exclude projectile, attachment and manager lookalikes.
+    row = _CLASSES["placements"].get(class_name(path))
+    if row and (agent(path) or "").casefold() == row[0].casefold():
+        return item(kind=row[1], slot=row[2], referenceRadius=row[3] if len(row) > 3 else None)
     return None
 
 
@@ -219,6 +147,10 @@ def event_groups(export, inventory):
     for row, value in export.fields():
         field = row["field_name"]
         if field in ("Owner", "Instigator") and row.get("object_net_guid"):
+            continue
+        if field == "WallActivated" and (
+            row.get("object_net_guid") or row.get("compatible_checksum") not in (None, 1405358241)
+        ):
             continue
         if field in ("ItemSlots", "Contents"):
             inventory.observe(row, value)
@@ -449,6 +381,6 @@ def coverage(bundle, export, views):
     )
     if any(events[key] for key in ("smoke", "ground", "trap")):
         bundle["provenance"]["notes"].append(
-            "Effect lifetimes follow actor opens and closes. Dashed symbols have no recorded radius."
+            "Intervals follow observed activations or actor lifetimes. Reference radii are approximate."
         )
     bundle["provenance"].update(counts=totals, layers=layers)

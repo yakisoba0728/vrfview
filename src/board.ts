@@ -61,7 +61,7 @@ export class Board {
   private hitTargets: Target[] = []
   private travel?: { start: number, zoom: number, from: Point }
   readonly overlays: HTMLElement[]
-  hotspots: { q: Point, title: string }[] = []
+  hotspots: { q: Point, title?: string, event?: ReplayEvent }[] = []
   labels!: Labels
   private fitted?: ImageLayer
 
@@ -105,7 +105,8 @@ export class Board {
     const hits = this.pick(screen)
     if (hits.length > 1) return join(t('selectPlayer'), ...hits.map(h => this.info.name(h.p)))
     if (hits.length) return this.title(hits[0])
-    return this.hotspots.find(({ q }) => distance(q, screen) < 16)?.title ?? ''
+    const spot = this.hotspots.find(({ q }) => distance(q, screen) < 16)
+    return spot?.event ? this.info.detail(spot.event) : spot?.title ?? ''
   }
 
   get animating() { return !!this.travel }

@@ -42,7 +42,8 @@ FIELDS = (
     r"DamageTaken|DamageType|KillCreditPlayerState|DamageImpactLocation|DamageOrigin|bDamageKilledTarget|bIsWallPenetration|DamagedBone)|"
     r"Multicast(NotifyDamage_(Point|Base)|SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
-    r"MulticastAddSmokeScreenPoint\.Translation|"
+    r"MulticastAddSmokeScreenPoint\.Translation|WallActivated|Multicast Destroy Smoke|"
+    r"MulticastBeginDissipate|MulticastStartEndTelegraphAndDestroySmoke|"
     r"AbilityCastsThisRound\[\d+\]\.(Player|Round|RoundPhase|Slot|CastTime|CastLocation)(_.+)?|"
     r"ReplayPlayContinuousEffectAtLocation\.(248|ObjectValues|VectorValues|FloatValues))$"
 )
@@ -175,7 +176,16 @@ class Export:
             self._clocked(
                 rows(
                     root / "actors.parquet",
-                    ("time_ms", "actor_net_guid", "event", "class_path", "spawn_x", "spawn_y", "spawn_z"),
+                    (
+                        "time_ms",
+                        "actor_net_guid",
+                        "event",
+                        "class_path",
+                        "spawn_x",
+                        "spawn_y",
+                        "spawn_z",
+                        "spawn_yaw",
+                    ),
                 ),
                 "time_ms",
             )
