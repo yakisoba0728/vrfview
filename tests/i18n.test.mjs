@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  chooseLanguage, displayOptions, errorNotice, eventNames, format, messages, number, outcomeName, outcomes,
+  assistNames, chooseLanguage, displayOptions, errorNotice, eventNames, format, messages, number, outcomeName, outcomes,
   phaseName, phases, playerLabel, results, roundResult, setLanguage, t, ViewerError,
 } from '../dist/i18n.js'
 import { defaultLayers } from '../dist/board.js'
@@ -21,7 +21,7 @@ test('every control, tooltip, event, status and layer has matching English and K
     assert.doesNotMatch(en, /[가-힣]/, key)
     assert.deepEqual(placeholders(ko), placeholders(en), key)
   }
-  for (const group of [messages, phases, results, outcomes, eventNames]) {
+  for (const group of [messages, phases, results, outcomes, eventNames, assistNames]) {
     for (const [key, translations] of Object.entries(group)) pair(key, translations)
   }
   for (const [key, [label, hint]] of Object.entries(displayOptions)) {

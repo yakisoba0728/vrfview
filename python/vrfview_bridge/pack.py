@@ -6,13 +6,14 @@ from collections import defaultdict
 from itertools import pairwise
 from pathlib import Path
 
+from .combat import attach_engagements, match_hits
 from .effects import Effects
 from .inventory import Inventory
 from .observations import (
-    PUBLIC_WEAPONS,
     armor_changes,
     coords,
     coverage,
+    damage_label,
     event_groups,
     identity,
     item,
@@ -89,6 +90,8 @@ class Projection:
                     values.get("bDamageKilledTarget"),
                     values.get("DamagedBone"),
                     values.get("bIsWallPenetration"),
+                    values.get("DamageTaken"),
+                    self.states.get(values.get("KillCreditPlayerState")),
                 )
             elif name == "ReplayPlayContinuousEffectAtLocation" and "firing" not in self.views:
                 event = shot(self.source, t, values, self.tags, self.states)
@@ -165,12 +168,14 @@ class Projection:
         if source:
             path = self.source.classes.get(source) or self.source.registry.get(source, (None,))[0]
         else:
-            path = self.source.classes.get(values.get("DamageCauser"), "")
-            if "/Ability_" not in path:
-                return None
-        return weapon(path)
+            causer = values.get("DamageCauser")
+            path = self.source.classes.get(causer) or self.source.registry.get(causer, (None,))[0]
+            if "/Ability_" not in (path or ""):
+                path = None
+        damage_type = self.source.registry.get(values.get("DamageType"), (None,))[0]
+        return damage_label(None, path, damage_type)
 
-    def damage(self, t, victim, damager, name, amount, at, killed, bone, pen):
+    def damage(self, t, victim, damager, name, amount, at, killed, bone, pen, taken, credit):
         if not victim or not finite(amount):
             return
         self.events.append(
@@ -180,8 +185,10 @@ class Projection:
                 p=damager,
                 target=victim,
                 at=at,
-                weapon=name if name in PUBLIC_WEAPONS else None,
+                weapon=name,
                 amount=amount,
+                taken=quantity(taken),
+                credit=credit if killed is True and credit != damager else None,
                 lethal=killed if type(killed) is bool else None,
                 wallbang=pen if type(pen) is bool else None,
                 head=bone.lower() == "head" if isinstance(bone, str) else None,
@@ -232,12 +239,14 @@ class Projection:
                 row["time_ms"],
                 self.pawns.get(row["victim_actor_net_guid"]),
                 self.states.get(row["damager_player_state"]),
-                row["weapon_name"],
+                damage_label(row["weapon_name"], row.get("weapon_class_path"), row.get("damage_type_name")),
                 row["damage_dealt"],
                 coords(row, "impact", self.diag),
                 row["killed"],
                 row["bone"],
                 row["wallbang"],
+                row.get("damage_taken"),
+                self.states.get(row.get("kill_credit_player_state")),
             )
         for row in self.views.get("spike_carrier", ()):
             p = self.pawns.get(row["carrier_pawn_guid"])
@@ -356,6 +365,8 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     projection.enrich()
     rounds = projection.rounds.segments(tracks, projection.last_t, projection.events)
     projection.rounds.timeline(rounds, projection.events)
+    attach_engagements(views.get("engagements"), rounds, projection.events, projection.states, source.diag)
+    match_hits(rounds, projection.events, source.diag)
     shields = projection.inventory.attach(rounds, projection.pawns, source.classes)
     projection.changes.extend(projection.inventory.equipment)
     projection.changes.extend(armor_changes(views.get("armor", ()), projection.pawns, source.diag, shields))

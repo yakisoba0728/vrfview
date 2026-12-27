@@ -12,11 +12,13 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from .combat import read_engagements
 from .source import counters, timestamp
 
 # Each report is produced in isolation and removed before the next one starts.
 REPORTS = {
     "rounds": None,
+    "engagements": "rounds",
     "ability_resources": "casts",
     "lives": "calls",
     "spike_carrier": None,
@@ -175,7 +177,7 @@ def _parquet(name, path):
 
 def _check_view(name, row):
     clock = {"active_effects": "open_ms", "spike_carrier": "from_ms"}.get(name, "time_ms")
-    if name in ("rounds", "spike_interactions"):
+    if name in ("rounds", "engagements", "spike_interactions"):
         return
     if not timestamp(row[clock]):
         raise ValueError("Invalid view time")
@@ -226,6 +228,12 @@ def _read(name, report, destination, tracks, status):
         result[name] = _attempts(data)
     elif name == "armor":
         result[name] = _armor(destination)
+    elif name == "engagements":
+        counts = status.get("counts", {})
+        if counts.get("analysis_withheld") or counts.get("rejected"):
+            status["status"] = "rejected"
+            return {}
+        result[name] = list(read_engagements(destination))
     elif report:
         with (destination / f"{report}.ndjson").open(encoding="utf-8") as handle:
             result[name] = [_project(name, json.loads(line)) for line in handle]

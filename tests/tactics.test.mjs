@@ -183,6 +183,38 @@ test('a confirmed ability selection replaces the previous gun and expires on a c
   assert.throws(() => replay([], { states: [{ p: 1, t: 0, equippedSlot: 7 }] }), /equipped ability/)
 })
 
+test('contacts distinguish loss from raw damage and a verified gap suppresses inferred tags', () => {
+  const first = { ...damage(400, 1, 6, 50, false), taken: 0 }
+  const contact = { ...damage(600, 1, 6, 160), taken: 35 }
+  const loss = kill(590, 1, 6), trade = kill(1300, 7, 1)
+  const verified = {
+    firstHit: { t: 600, p: 1, target: 6 }, firstKill: { t: 590, p: 1, target: 6 },
+    clutches: [{ t: 2000, p: 9, against: 3, end: 2500, won: false }],
+  }
+  const match = replay([first, loss, contact, trade], { rounds: [{ ...rounds[0], tactics: verified }] })
+  assert.equal(match.firstHits[0], contact)
+  assert.equal(at(match, 600).roundDamage, 35)
+  assert.equal(match.engagement(loss).damage, 160)
+  assert.equal(tags(match, loss).first, true)
+  assert.equal(tags(match, trade).trade, undefined)
+  assert.equal(at(match, 2200, 9).clutch, 3)
+  assert.equal(at(match, 2500, 9).clutch, undefined)
+  const reply = { ...trade, tradeMs: 710, assists: [{ p: 8, kind: 'Blind' }] }
+  const tied = replay([loss, contact, reply], { rounds: [{ ...rounds[0], tactics: {} }] })
+  assert.equal(tags(tied, reply).trade, 710)
+  assert.equal(tags(tied, loss).first, undefined)
+  assert.equal(tied.firstHits[0], undefined)
+  assert.throws(() => replay([{ ...reply, tradeMs: 5001 }]), /trade timing/)
+  assert.throws(() => replay([{ ...reply, assists: [{ p: 8, kind: 'arbitrary' }] }]), /assist/)
+  assert.throws(() => replay([{ ...reply, assists: [{ p: 99 }] }]), /assist/)
+})
+
+test('an ambiguous same-time pair cannot earn a later trade in a legacy bundle', () => {
+  const reply = kill(900, 7, 1)
+  const match = replay([kill(500, 1, 6), kill(500, 1, 8), reply])
+  assert.equal(tags(match, reply).trade, undefined)
+})
+
 test('post-round damage remains in the round inspector but cannot create a live trade or clutch', () => {
   const first = kill(10950, 1, 6), post = kill(11050, 7, 1)
   const match = replay([first, damage(11010, 1, 6, 23), post])

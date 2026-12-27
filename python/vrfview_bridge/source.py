@@ -39,7 +39,7 @@ FIELDS = (
     r"PlantStopRPC.*|DefuseStartRPC\.Defuser|DefusedRPC\.DefusingCharacter)|"
     r"MulticastReceivePlayerResurrectEvent\.(ResurrectedPlayer|ResurrectorPlayer)|"
     r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageCauser|DamageDealt|"
-    r"DamageImpactLocation|DamageOrigin|bDamageKilledTarget|bIsWallPenetration|DamagedBone)|"
+    r"DamageTaken|DamageType|KillCreditPlayerState|DamageImpactLocation|DamageOrigin|bDamageKilledTarget|bIsWallPenetration|DamagedBone)|"
     r"Multicast(NotifyDamage_(Point|Base)|SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
     r"MulticastAddSmokeScreenPoint\.Translation|"

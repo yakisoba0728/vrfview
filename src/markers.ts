@@ -32,7 +32,8 @@ export function combat(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     (board.follow === e.p || board.follow === e.target))) {
     const hit = e.at ? project(m, e.at) : player(e.target)
     if (hit) {
-      const value = e.amount === undefined ? '?' : '−' + Math.round(e.amount)
+      const loss = e.taken ?? e.amount
+      const value = loss === undefined ? '?' : loss === 0 ? '0' : '−' + (loss < 1 ? Number(loss.toFixed(2)) : Math.round(loss))
       const at: Point = [hit[0] + 22, hit[1] - 25 - (board.reduceMotion ? 0 : elapsed * 0.06)]
       const q = board.labels.reserve(at, 42, 18) ? at : board.labels.site(at, 42, 18)
       ctx.globalAlpha = 1 - elapsed / 540

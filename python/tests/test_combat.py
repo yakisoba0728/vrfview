@@ -1,0 +1,88 @@
+"""Synthetic contact, trade and last-survivor evidence."""
+
+import json
+import sys
+import tempfile
+import unittest
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from vrfview_bridge.combat import attach_engagements, read_engagements
+from vrfview_bridge.observations import damage_label
+
+
+class CombatTests(unittest.TestCase):
+    def test_ability_aliases_and_non_weapon_damage(self):
+        path = "/Game/Characters/Killjoy/S0/Ability_4/GameObject_Killjoy_4_BeeSwarm_Damage_C"
+        self.assertEqual(damage_label(None, path, None), "Nanoswarm")
+        self.assertEqual(damage_label(None, None, "DmgType_ObjectiveBombPlantExplosion_C"), "Spike")
+        self.assertEqual(damage_label("private-label", None, "DmgType_FallDamage_C"), "Fall damage")
+        self.assertIsNone(damage_label("private-label", "unknown", "unknown"))
+
+    def test_verified_contacts_replace_speculation_and_emit_only_local_players(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            tables = {
+                "trades": {"reply_damage_row_ordinal": 77, "delay_ms": 250},
+                "contacts": {
+                    "round_number": 0,
+                    "fatal": True,
+                    "death_ms": 850,
+                    "damage_row_ordinal": 77,
+                    "killer": 42,
+                    "victim": 44,
+                    "post_plant": True,
+                    "assists": [
+                        {"confirmed": True, "player_state_net_guid": 46, "tag": "Assist.Smoke"},
+                        {"confirmed": True, "player_state_net_guid": 48, "tag": "private-tag"},
+                        {"confirmed": False, "player_state_net_guid": 50, "tag": "Assist.Reveal"},
+                    ],
+                },
+                "rounds": {
+                    "round_number": 0,
+                    "start_ms": 120,
+                    "first_contact_ms": 200,
+                    "first_contact_damager": 42,
+                    "first_contact_victim": 44,
+                    "opening_death_ms": None,
+                    "opening_killer": None,
+                    "opening_victim": None,
+                    "last_player_windows": [
+                        {
+                            "player_state_net_guid": 42,
+                            "opponents_at_start": [44, 50],
+                            "team_won": True,
+                            "start_ms": 800,
+                            "end_ms": 980,
+                        }
+                    ],
+                },
+            }
+            for name, row in tables.items():
+                (folder / f"{name}.ndjson").write_text(json.dumps(row))
+            reports = list(read_engagements(folder))
+        rounds = [{"sourceNumber": 0, "start": 100, "end": 1000}]
+        events = [{"kind": "kill", "p": 3, "target": 2, "t": 850}]
+        diag = Counter()
+        attach_engagements(reports, rounds, events, {42: 1, 44: 2, 46: 3, 48: 4, 50: 5}, diag)
+        self.assertEqual(
+            rounds[0]["tactics"],
+            {
+                "firstHit": {"t": 200, "p": 1, "target": 2},
+                "clutches": [{"p": 1, "against": 2, "t": 800, "end": 980, "won": True}],
+            },
+        )
+        self.assertEqual(
+            events[0],
+            {
+                "kind": "kill",
+                "p": 1,
+                "target": 2,
+                "t": 850,
+                "tradeMs": 250,
+                "postPlant": True,
+                "assists": [{"p": 3, "kind": "Smoke"}, {"p": 4}],
+            },
+        )
+        self.assertEqual(diag["verifiedKillCredit"], 1)

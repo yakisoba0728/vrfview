@@ -92,9 +92,11 @@ export class Replay {
       if (!inRound(rounds, i, e.t)) continue
       this.events[i].push(e)
       if (e.kind === 'plant') this.plants[i] ??= e
+      const first = rounds[i].tactics?.firstHit
       if (!this.firstHits[i] && e.kind === 'damage' && !e.estimate && e.p && e.target && teams.get(e.p) && teams.get(e.target) &&
+          (!rounds[i].tactics || first && e.t === first.t && e.p === first.p && e.target === first.target) &&
           (!e.weapon || labelFor('weapons', e.weapon) !== 'Spike') &&
-          teams.get(e.p) !== teams.get(e.target) && (e.amount ?? 0) > 0 &&
+          teams.get(e.p) !== teams.get(e.target) && (e.taken ?? e.amount ?? 0) > 0 &&
           e.t >= (rounds[i].live ?? rounds[i].start) && e.t <= (rounds[i].post ?? rounds[i].end)) this.firstHits[i] ??= e
       if (utility.has(e.kind) || e.kind === 'ultimate' || e.kind === 'ability') this.effects[i].push(e)
       if (e.kind === 'kill') {

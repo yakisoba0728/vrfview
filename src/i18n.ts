@@ -1,4 +1,4 @@
-import type { Kind, ReplayEvent, Round } from './model.js'
+import type { AssistKind, Kind, ReplayEvent, Round } from './model.js'
 import type { Frame } from './playback.js'
 
 /** Shared UI language. Replay contents and API URLs are independent of browser locale. */
@@ -44,6 +44,13 @@ export const phases = {
   'POST-PLANT': ['Spike planted', '스파이크 설치됨'], 'POST-ROUND': ['Round over', '라운드 종료'],
   REPLAY: ['Replay', '리플레이'],
 } as const satisfies Record<Frame['phase'], Pair>
+
+export const assistNames = {
+  Smoke: ['Smoke', '연막'], Blind: ['Blind', '실명'], Reveal: ['Reveal', '위치 드러냄'],
+  Heal: ['Heal', '회복'], Suppression: ['Suppression', '제압'], CombatBuff: ['Combat buff', '전투 강화'],
+  Slow: ['Slow', '둔화'], Concussion: ['Concussion', '뇌진탕'], Resurrection: ['Resurrection', '부활'],
+  Detain: ['Detain', '구속'], Decay: ['Decay', '부패'], Vulnerable: ['Vulnerable', '취약'],
+} as const satisfies Record<AssistKind, Pair>
 
 export const results = {
   elimination: ['Elimination', '전멸'], defuse: ['Defuse', '해체'], detonation: ['Detonation', '폭발'],
@@ -123,6 +130,10 @@ export const messages = {
   seekKill: ['Click to jump to this kill', '클릭하면 해당 킬 시점으로 이동'], noKills: ['No kills yet', '아직 킬이 없습니다'],
   headshot: ['Headshot', '헤드샷'], wallbang: ['Wall penetration', '벽 관통'], lethal: ['Lethal', '처치로 이어진 피해'],
   damageAmount: ['{0} damage', '피해 {0}'], ammo: ['{0} rounds left', '남은 탄약 {0}발'], burst: ['Burst index {0}', '연사 인덱스 {0}'],
+  damageTaken: ['{0} taken', '받은 피해 {0}'], killCredit: ['Kill credited to {0}', '{0}의 킬로 기록'],
+  postPlantKill: ['Post-plant kill', '설치 후 킬'], assistedBy: ['Assisted by {0}', '어시스트 {0}'],
+  unverifiedClutches: ['Rounds with no reliable last-survivor data', '마지막 생존자를 판단할 수 없는 라운드'],
+  verifiedKillCredit: ['Kill credits resolved from contacts', '피해 기록으로 확인한 킬 귀속'],
   defuseStop: ['Defuse stopped', '해체 중단'], seconds: ['{0}s', '{0}초'], radius: ['Radius {0}', '반경 {0}'],
   tactical: ['Tactical map', '전술 지도'], board: ['Click a player to follow. Drag to pan, scroll to zoom and double-click to reset.', '플레이어를 클릭하면 추적합니다. 드래그로 이동하고 휠로 확대하거나 축소하세요. 더블 클릭하면 전체 지도로 돌아갑니다.'],
   camera: ['Map view', '지도 보기'], zoomIn: ['Zoom in', '확대'], zoomOut: ['Zoom out', '축소'], reset: ['Fit map (R)', '지도 전체 보기 (R)'],

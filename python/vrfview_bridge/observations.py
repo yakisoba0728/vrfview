@@ -53,27 +53,35 @@ ABILITY_PACKAGES = {
     "GameObject_Hunter_4_ExplosiveBolt_Explosion": "Shock Bolt",
     "Ability_Phoenix_4_Molotov_Production": "Hot Hands",
     "Ability_Aggrobot_C_ExplodeyPatch": "Mosh Pit",
+    "GameObject_Phoenix_Q_FlameWallManager_Production": "Blaze",
+    "Ability_Sarge_Q_Molotov_Production": "Incendiary",
+    "Ability_Sarge_X_OrbitalStrike": "Orbital Strike",
+    "Ability_Killjoy_4_RemoteBees_MultiDetonate": "Nanoswarm",
+    "GameObject_Killjoy_4_BeeSwarm_Damage": "Nanoswarm",
+    "Ability_Killjoy_E_TurretAttack": "Turret",
+    "Ability_Pandemic_Q_AcidGrenade": "Snake Bite",
+    "Ability_Pandemic_4_SmokeGrenade": "Poison Cloud",
+    "Ability_Pandemic_X_SmokeSite_New": "Viper's Pit",
+    "Projectile_Clay_4_ProjectileSecondary": "Paint Shells",
+    "Pawn_Clay_E_Boomba": "Boom Bot",
+    "Ability_Clay_Q_Satchel": "Blast Pack",
+    "GameObject_Hunter_4_ExplosiveBolt_Explosion_PrototypeBalance": "Shock Bolt",
+    "Ability_Nox_BarbedWire": "Razorvine",
+    "Ability_Gumshoe_4_TripWire": "Trapwire",
+    "Ability_Gumshoe_E_TripWire": "Trapwire",
+    "Ability_Breach_4_FusionBlast": "Aftershock",
+    "GameObject_Smonk_Q_DecayExplosion": "Meddle",
+    "GameObject_Q_BountyHunter_Tether_SphereExpansion": "Seize",
+    "Ability_BountyHunter_X_WaveForm": "Nightfall",
+    "Pawn_Guide_Q_PossessableScout": "Trailblazer",
+    "Ability_Cable_X_FishingHook": "Annihilation",
 }
-PUBLIC_WEAPONS = (
-    set(WEAPONS.values())
-    | set(ABILITY_PACKAGES.values())
-    | {
-        "Unarmed",
-        "Bandit",
-        "Boom Bot",
-        "Blast Pack",
-        "Nanoswarm",
-        "Turret",
-        "Orbital Strike",
-        "Incendiary",
-        "Snake Bite",
-        "Aftershock",
-        "Annihilation",
-        "Blaze",
-        "Trapwire",
-        "Razorvine",
-    }
-)
+PUBLIC_WEAPONS = set(WEAPONS.values()) | set(ABILITY_PACKAGES.values()) | {"Unarmed", "Bandit"}
+DAMAGE_TYPES = {
+    "DmgType_ObjectiveBombPlantExplosion": "Spike",
+    "DmgType_Smonk_X_SelfDamage": "Not Dead Yet",
+    "DmgType_FallDamage": "Fall damage",
+}
 
 
 def weapon(path):
@@ -94,6 +102,13 @@ def weapon(path):
 def armor_type(path):
     name = (path or "").rsplit("/", 1)[-1]
     return next((k for k in ("Heavy", "Light", "Plasma") if name.startswith(k + "ArmorItem")), None)
+
+
+def damage_label(name, path, damage_type):
+    key = (damage_type or "").split(".")[-1].rsplit("/", 1)[-1].removesuffix("_C")
+    if key in DAMAGE_TYPES:
+        return DAMAGE_TYPES[key]
+    return name if name in PUBLIC_WEAPONS else weapon(path)
 
 
 def agent(path):
@@ -203,6 +218,8 @@ def event_groups(export, inventory):
     payload = {}
     for row, value in export.fields():
         field = row["field_name"]
+        if field in ("Owner", "Instigator") and row.get("object_net_guid"):
+            continue
         if field in ("ItemSlots", "Contents"):
             inventory.observe(row, value)
             continue

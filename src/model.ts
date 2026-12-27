@@ -13,6 +13,11 @@ export type Player = {
 export type ArmorType = 'Heavy' | 'Light' | 'Plasma'
 /** A complete inventory observation at buy-end. Null denotes an explicitly empty slot. */
 export type Loadout = { p: number, primary: string | null, sidearm: string | null, armorType: ArmorType | null }
+export type Clutch = { p: number, against: number, t: number, end?: number, won?: boolean }
+type Contact = { t: number, p: number, target: number }
+export const assistKinds = ['Smoke', 'Blind', 'Reveal', 'Heal', 'Suppression', 'CombatBuff', 'Slow',
+  'Concussion', 'Resurrection', 'Detain', 'Decay', 'Vulnerable'] as const
+export type AssistKind = typeof assistKinds[number]
 export type Round = {
   number: number
   sourceNumber?: number
@@ -24,6 +29,7 @@ export type Round = {
   winner?: Team
   result?: string
   loadouts?: Loadout[]
+  tactics?: { firstHit?: Contact, firstKill?: Contact, clutches?: Clutch[] }
 }
 export type State = {
   t: number
@@ -52,6 +58,10 @@ export type ReplayEvent = {
   p?: number
   target?: number
   caster?: number
+  credit?: number
+  assists?: { p: number, kind?: AssistKind }[]
+  tradeMs?: number
+  postPlant?: boolean
   end?: number
   at?: Vec
   vector?: Vec
@@ -64,6 +74,7 @@ export type ReplayEvent = {
   site?: string
   weapon?: string
   amount?: number
+  taken?: number
   seconds?: number
   ammo?: number
   burst?: number
@@ -156,6 +167,23 @@ export function validate(value: unknown): Bundle {
     check((r.winner === undefined || team(r.winner)) && (r.attack === undefined || team(r.attack)), 'round team')
     check(r.result === undefined || label(r.result), 'round result')
     check(r.sourceNumber === undefined || timestamp(r.sourceNumber), 'source number')
+    if (r.tactics !== undefined) {
+      check(record(r.tactics), 'round tactics')
+      for (const e of [r.tactics.firstHit, r.tactics.firstKill]) {
+        check(e === undefined || record(e) && timestamp(e.t) && e.t >= r.start && e.t <= r.end &&
+          id(e.p) && id(e.target) && e.p !== e.target, 'first contact')
+      }
+      const windows = r.tactics.clutches
+      if (windows !== undefined) {
+        check(Array.isArray(windows), 'clutch windows')
+        for (const w of windows) {
+          check(record(w) && timestamp(w.t) && w.t >= r.start && w.t < r.end && id(w.p) &&
+            timestamp(w.against) && w.against > 0 && w.against < ids.size &&
+            (w.end === undefined || timestamp(w.end) && w.end > w.t && w.end <= r.end) &&
+            (w.won === undefined || typeof w.won === 'boolean'), 'clutch window')
+        }
+      }
+    }
     if (r.loadouts !== undefined) {
       check(r.live !== undefined && Array.isArray(r.loadouts), 'loadout snapshots')
       const seen = new Set<number>()
@@ -195,6 +223,15 @@ export function validate(value: unknown): Bundle {
         check(e.effectAgent === undefined || (label(e.effectAgent) && /^[a-z]{2,24}$/i.test(e.effectAgent)), 'effect agent')
         check(e.target === undefined || id(e.target), 'target player')
         check(e.caster === undefined || e.kind === 'revive' && id(e.caster), 'revive caster')
+        check(e.credit === undefined || e.kind === 'damage' && id(e.credit), 'kill credit')
+        check(e.postPlant === undefined || e.kind === 'kill' && typeof e.postPlant === 'boolean', 'post-plant kill')
+        check(e.tradeMs === undefined || e.kind === 'kill' && timestamp(e.tradeMs) && e.tradeMs > 0 && e.tradeMs <= 5000, 'trade timing')
+        if (e.assists !== undefined) {
+          check(e.kind === 'kill' && Array.isArray(e.assists), 'kill assists')
+          for (const a of e.assists) {
+            check(record(a) && id(a.p) && (a.kind === undefined || assistKinds.includes(a.kind as AssistKind)), 'assist')
+          }
+        }
         check(e.end === undefined || (timestamp(e.end) && e.end >= e.t), 'effect duration')
         check(e.at === undefined || point(e.at, 3), 'event position')
         check(e.vector === undefined || point(e.vector, 3), 'event direction')
@@ -219,10 +256,11 @@ export function validate(value: unknown): Bundle {
         check(e.radius === undefined || (spatial(e.radius) && e.radius > 0), 'radius')
       }
       if (key === 'states') {
+        check(e.assists === undefined || finite(e.assists), 'assists')
         check(e.ultReady === undefined || typeof e.ultReady === 'boolean', 'ultimate readiness')
         check(e.equippedSlot === undefined || finite(e.equippedSlot) && [3, 4, 5, 9].includes(e.equippedSlot), 'equipped ability')
       }
-      for (const k of ['hp', 'overheal', 'armor', 'regenPool', 'credits', 'ult', 'assists', 'amount', 'ammo', 'seconds', 'burst', 'slot']) {
+      for (const k of ['hp', 'overheal', 'armor', 'regenPool', 'credits', 'ult', 'amount', 'taken', 'ammo', 'seconds', 'burst', 'slot']) {
         check(e[k] === undefined || (k === 'armor' || k === 'regenPool') && e[k] === null || finite(e[k]), 'non-finite ' + k)
       }
     }

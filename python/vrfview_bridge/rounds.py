@@ -181,10 +181,6 @@ class RoundLog:
 
     def timeline(self, rounds, events):
         starts = [r["start"] for r in rounds]
-        lethal = defaultdict(list)
-        for event in events:
-            if event.get("lethal"):
-                lethal[event["target"]].append(event)
         for row in self.source.timeline:
             if row["group"] == "characterUltimateUsed":
                 # Repeated event markers alone cannot establish activation count.
@@ -203,26 +199,9 @@ class RoundLog:
                 if "payload_name" in row and not row["payload_name"]:
                     self.diag["unverifiedEventLayout"] += 1
                 else:
-                    event.update(item(p=self.pawns.get(row.get("word0"))))
-                    victim = self.pawns.get(row.get("word1"))
-                    event.update(item(target=victim))
-                    matches = [
-                        e
-                        for e in lethal[victim]
-                        if abs(e["t"] - t) <= 100 and bisect_right(starts, e["t"]) - 1 == index
-                    ]
-                    if len(matches) == 1 and (
-                        not event.get("p") or not matches[0].get("p") or event["p"] == matches[0]["p"]
-                    ):
-                        event.update(
-                            {
-                                k: matches[0][k]
-                                for k in ("head", "weapon", "wallbang", "at")
-                                if k in matches[0]
-                            }
-                        )
-                    else:
-                        self.diag["unmatchedKillDamage"] += 1
+                    event.update(
+                        item(p=self.pawns.get(row.get("word0")), target=self.pawns.get(row.get("word1")))
+                    )
             elif kind == "plant":
                 plants = [e for e in self.plants if segment["start"] <= e["t"] < segment["end"]]
                 if len(plants) == 1:

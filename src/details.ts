@@ -56,4 +56,5 @@ const diagnostics: Record<string, MessageKey> = {
   invalidEffectInterval: 'invalidInterval', invalidVector: 'invalidVector', malformedEffects: 'malformedEffects',
   noEffectPosition: 'noEffectPosition', preRoundEvent: 'preRoundEvent', unplacedAttempts: 'unplacedAttempts',
   unplacedMotion: 'unplacedMotion', unverifiedEventLayout: 'unverifiedLayout',
+  unverifiedClutches: 'unverifiedClutches', verifiedKillCredit: 'verifiedKillCredit',
 }

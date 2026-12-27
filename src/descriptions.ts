@@ -1,7 +1,7 @@
 /** Localized descriptions shared by the canvas, roster, timeline and event list. */
 import { findGear, findWeapon } from './catalog.js'
 import type { Art, Skill } from './assets.js'
-import { number, outcomeName, playerLabel, roundResult, t } from './i18n.js'
+import { assistNames, localized, number, outcomeName, playerLabel, roundResult, t } from './i18n.js'
 import { side } from './model.js'
 import type { Player, ReplayEvent, Round, State } from './model.js'
 import { byInventory, slotKeys } from './names.js'
@@ -105,9 +105,13 @@ export class Descriptions {
     const skill = this.skill(e)
     const weapon = e.weapon ? art.weapon(e.weapon) : skill?.name
     if (e.kind === 'kill' || e.kind === 'damage') {
-      const hit = e.kind === 'damage' && e.amount !== undefined ? t('damageAmount', Math.round(e.amount)) : t(e.kind)
+      const hit = e.kind === 'damage' && e.amount !== undefined ? t('damageAmount', number(e.amount)) : t(e.kind)
+      const assists = e.assists?.map(a => this.name(a.p) + (a.kind ? ' (' + localized(assistNames[a.kind]) + ')' : ''))
       return join(hit, who + ' → ' + this.name(e.target), weapon, e.head && t('headshot'),
-        e.wallbang && t('wallbang'), e.lethal && t('lethal'))
+        e.wallbang && t('wallbang'), e.lethal && t('lethal'),
+        e.taken !== undefined && e.taken !== e.amount && t('damageTaken', number(e.taken)),
+        e.credit && t('killCredit', this.name(e.credit)), e.postPlant && t('postPlantKill'),
+        assists?.length && t('assistedBy', assists.join(', ')))
     }
     if (e.kind === 'shot') return join(t('shot'), who, weapon, e.burst !== undefined && t('burst', e.burst), e.ammo !== undefined && t('ammo', e.ammo))
     if (e.kind === 'defusing' && e.active === false) return t('defuseStop')

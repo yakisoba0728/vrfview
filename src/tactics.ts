@@ -1,15 +1,15 @@
-import type { Bundle, ReplayEvent, Round, Team } from './model.js'
+import type { Bundle, Clutch, ReplayEvent, Round, Team } from './model.js'
 import { lastAt, upperBound } from './time.js'
 
 export type KillTags = { first?: boolean, trade?: number, multi?: number | 'ace' }
-export type Clutch = { p: number, against: number, t: number, end?: number, won?: boolean }
+export type { Clutch } from './model.js'
 type Tally = { t: number, kills: number, damage?: number }
 type Attributed = ReplayEvent & { p: number, target: number }
 type Present = (id: number, t: number) => boolean
 
-/** Same tolerance as the bridge. Two candidate lethal hits or conflicting
- * participants cannot establish which hit ended the engagement. */
-function lethalHits(events: ReplayEvent[]) {
+/** Verified reports use the asymmetric vrfkit clock window. */
+function lethalHits(events: ReplayEvent[], round: Round) {
+  const [low, high] = round.tactics ? [0, 50] : [-100, 100]
   const hits = new Map<number, ReplayEvent[]>(), matched = new Map<ReplayEvent, number>()
   for (const e of events) {
     if (e.kind !== 'damage' || !e.lethal || !e.target || e.estimate) continue
@@ -22,10 +22,10 @@ function lethalHits(events: ReplayEvent[]) {
     if (e.kind !== 'kill' || !e.p || !e.target || e.estimate) continue
     const list = hits.get(e.target)
     if (!list) continue
-    const i = upperBound(list, e.t - 101)
+    const i = upperBound(list, e.t + low - 1)
     const hit = list[i]
-    if (!hit || hit.t > e.t + 100 || list[i + 1]?.t <= e.t + 100) continue
-    if (hit.p !== e.p || hit.amount === undefined || hit.amount < 0 || hit.weapon && e.weapon && hit.weapon !== e.weapon) continue
+    if (!hit || hit.t > e.t + high || list[i + 1]?.t <= e.t + high) continue
+    if ((hit.credit ?? hit.p) !== e.p || hit.amount === undefined || hit.amount < 0 || hit.weapon && e.weapon && hit.weapon !== e.weapon) continue
     const previous = claimed.get(hit)
     if (previous) matched.delete(previous)
     else { claimed.set(hit, e); matched.set(e, hit.amount) }
@@ -43,7 +43,9 @@ export class RoundAnalysis {
   private readonly empty: Tally
 
   constructor(data: Bundle, round: Round, events: ReplayEvent[], present: Present) {
-    this.damage = lethalHits(events)
+    this.damage = lethalHits(events, round)
+    const verified = round.tactics
+    if (verified?.clutches) this.clutches.push(...verified.clutches)
     const { players, provenance } = data
     const teams = new Map(players.map(p => [p.id, p.team]))
     const known = (e: ReplayEvent): e is Attributed => Boolean(e.p && e.target && teams.get(e.p) && teams.get(e.target))
@@ -54,7 +56,10 @@ export class RoundAnalysis {
       const list = this.tally.get(e.p) ?? []
       const row = { ...(list.at(-1) ?? this.empty), t: e.t }
       if (e.kind === 'kill') row.kills++
-      else if (row.damage !== undefined && e.amount !== undefined && e.amount >= 0) row.damage += e.amount
+      else {
+        const loss = e.taken ?? e.amount
+        if (row.damage !== undefined && loss !== undefined && loss >= 0) row.damage += loss
+      }
       list.push(row)
       this.tally.set(e.p, list)
       return row.kills
@@ -81,7 +86,7 @@ export class RoundAnalysis {
       const candidates = losses.filter(e => enemy(e) && !e.estimate && !dead.has(e.target))
       const first = opening && !ambiguous && candidates.length === 1 ? candidates[0] : undefined
       if (ambiguous || candidates.length) opening = false
-      const lifeChanged = live && (losses.length || group.some(e => e.kind === 'revive'))
+      const lifeChanged = !verified && live && (losses.length || group.some(e => e.kind === 'revive'))
       const before = lifeChanged ? roster.map(ids => ids.filter(id => !dead.has(id)).length) : []
       for (const e of group) {
         if (e.kind === 'damage') {
@@ -100,9 +105,11 @@ export class RoundAnalysis {
         const count = enemy(e) ? update(e) : undefined
         if (live && count && enemy(e)) {
           const tags: KillTags = {}
-          if (e === first) tags.first = true
+          const openingKill = verified?.firstKill
+          if (verified ? openingKill && e.t === openingKill.t && e.p === openingKill.p && e.target === openingKill.target : e === first) tags.first = true
           const prior = recent.get(id)
-          if (prior && prior.target !== e.p && teams.get(prior.target) === teams.get(e.p) && t > prior.t && t - prior.t <= 5000) {
+          if (verified && e.tradeMs) tags.trade = e.tradeMs
+          if (!verified && prior && prior.target !== e.p && teams.get(prior.target) === teams.get(e.p) && t > prior.t && t - prior.t <= 5000) {
             tags.trade = t - prior.t
           }
           const set = victims.get(e.p) ?? new Set<number>()
@@ -112,7 +119,8 @@ export class RoundAnalysis {
           if (count >= 2) tags.multi = distinct === 4 && set.size === 5 && roster.some(ids =>
             ids.length === 5 && ids.every(p => set.has(p))) ? 'ace' : count
           this.kills.set(e, tags)
-          if (!dead.has(e.p)) recent.set(e.p, e)
+          if (losses.filter(loss => loss.p === e.p).length > 1) recent.delete(e.p)
+          else if (!dead.has(e.p)) recent.set(e.p, e)
         }
         dead.add(id)
         recent.delete(id)
