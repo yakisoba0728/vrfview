@@ -140,13 +140,15 @@ def public(data: dict) -> tuple[dict, dict]:
     return safe, {"name": "Unknown map"}
 
 
-def rows(path: Path, columns: tuple, *, pattern: str | None = None):
+def rows(path: Path, columns: tuple, *, pattern: str | None = None, ordinals=False):
     """Select known columns from a completed table. Never read raw event payloads."""
     if not path.is_file():
         return
     with pq.ParquetFile(path, pre_buffer=False) as source:
         names = [c for c in columns if c in source.schema_arrow.names]
+        offset = 0
         for batch in source.iter_batches(columns=names, use_threads=False, batch_size=32768):
+            length = len(batch)
             if pattern:
                 col = batch.column("field_name")
                 if pa.types.is_dictionary(col.type):
@@ -154,7 +156,14 @@ def rows(path: Path, columns: tuple, *, pattern: str | None = None):
                 else:
                     mask = pc.match_substring_regex(col, pattern)
                 batch = batch.filter(mask)
-            yield from batch.to_pylist()
+            if ordinals:
+                indices = pc.indices_nonzero(mask).to_pylist() if pattern else range(length)
+                for i, row in zip(indices, batch.to_pylist(), strict=True):
+                    row["physical_row_ordinal"] = offset + i
+                    yield row
+            else:
+                yield from batch.to_pylist()
+            offset += length
 
 
 class Export:
@@ -220,7 +229,8 @@ class Export:
             yield row["actor_net_guid"], row.get("value_i64")
 
     def fields(self):
-        for row in self._clocked(rows(self.root / "fields.parquet", COLUMNS, pattern=FIELDS), "time_ms"):
+        source = rows(self.root / "fields.parquet", COLUMNS, pattern=FIELDS, ordinals=True)
+        for row in self._clocked(source, "time_ms"):
             value = next(
                 (
                     row.get(k)

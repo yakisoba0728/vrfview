@@ -27,10 +27,16 @@ class Inventory:
     def __init__(self):
         self.writes = []
         self.equipment = []
+        self.modern = set()
 
-    def equip(self, t, body, value):
+    def equip(self, t, body, value, legacy=False):
+        # The legacy field keeps reporting stale items after the newer property takes over.
+        if legacy and body in self.modern:
+            return
         if timestamp(value):
-            self.writes.append((t, body, "held", value))
+            if not legacy:
+                self.modern.add(body)
+            self.writes.append((t, body, "held", value, None))
 
     def observe(self, row, value):
         group, handle = row.get("group_path"), row.get("handle")
@@ -49,7 +55,9 @@ class Inventory:
         # An invalid write suppresses old evidence. Zero explicitly clears an item.
         if row.get("compatible_checksum") != checksum or not timestamp(value):
             value = None
-        self.writes.append((row["time_ms"], row["actor_net_guid"], key, value))
+        self.writes.append(
+            (row["time_ms"], row["actor_net_guid"], key, value, row.get("physical_row_ordinal"))
+        )
 
     def attach(self, rounds, pawns, classes):
         shields = []
@@ -64,7 +72,7 @@ class Inventory:
         def consume(limit):
             nonlocal i
             while i < len(self.writes) and (limit is None or self.writes[i][0] <= limit):
-                t, body, key, value = self.writes[i]
+                t, body, key, value, ordinal = self.writes[i]
                 i += 1
                 if body not in pawns:
                     continue
@@ -88,6 +96,7 @@ class Inventory:
                 shields.append(
                     {
                         "time_ms": t,
+                        "physical_row_ordinal": ordinal,
                         "character_net_guid": body,
                         "slot": value,
                         "item_class": classes.get(value),

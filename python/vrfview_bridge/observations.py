@@ -176,6 +176,7 @@ ACTOR_ONLY = {
 def event_groups(export, inventory):
     """Group adjacent selected RPC parameters. A repeated parameter starts a new call."""
     key = None
+    ordinal = None
     payload = {}
     for row, value in export.fields():
         field = row["field_name"]
@@ -193,17 +194,18 @@ def event_groups(export, inventory):
         if name.startswith("AbilityCastsThisRound"):
             member = member.split("_", 1)[0]
         if payload and (key != current or member in payload):
-            yield key[0], key[2], key[3], key[-1], payload
+            yield key[0], key[2], key[3], key[-1], payload, ordinal
             payload = {}
         if field == "241":
             value = team_code(row, value)
         key = current
+        ordinal = row.get("physical_row_ordinal")
         payload[member] = value
     if payload:
-        yield key[0], key[2], key[3], key[-1], payload
+        yield key[0], key[2], key[3], key[-1], payload, ordinal
 
 
-def snapshot_fields(export, player, t, payload):
+def snapshot_fields(export, player, t, payload, ordinal, shields):
     for key, section in payload.items():
         if not key.endswith(".ChangedComponent") or not section:
             continue
@@ -216,20 +218,47 @@ def snapshot_fields(export, player, t, payload):
         elif name in ("OverhealDamageSection", "DamageSection_Vampire_Q_BloodArmor"):
             yield {"t": t, "p": player, "overheal": result}
         elif name == "AttachedDamageSection" and "ArmorItem" in export.classes.get(owner, ""):
-            yield {"t": t, "p": player, "armor": result}
+            shields.append(
+                {
+                    "time_ms": t,
+                    "physical_row_ordinal": ordinal,
+                    "balance": result,
+                    "player": player,
+                    "item_net_guid": owner,
+                    "section_net_guid": section,
+                }
+            )
 
 
-def armor_changes(entries, pawns, diag, shields=()):
+def armor_changes(entries, pawns, diag, shields=(), balances=()):
     """A typed inventory slot takes precedence over the item's last known owner."""
     owners, inventory, pools, sections = {}, {}, {}, {}
+    pending, depleted = {}, {}
     bound = set()
-    for row in entries:
+    for row in (*entries, *balances):
         if actor := row.get("item_net_guid"):
             section = row["section_net_guid"]
             if sections.setdefault(actor, section) != section:
                 sections[actor] = None
-    for row in sorted([*shields, *entries], key=lambda row: row["time_ms"]):
+
+    # A set_life may precede damage, or follow a section report in the same millisecond.
+    def order(row):
+        return row["time_ms"], row.get("physical_row_ordinal") or 0
+
+    for row in sorted([*shields, *entries, *balances], key=order):
         t = row["time_ms"]
+        if "balance" in row:
+            p = row["player"]
+            if p not in bound or inventory.get(p) in (
+                row["section_net_guid"],
+                ("slot", row["item_net_guid"]),
+            ):
+                section = row["section_net_guid"]
+                depleted[section] = (t, p) if row["balance"] == 0 else None
+                yield {"p": p, "t": t, "armor": row["balance"]}
+            else:
+                diag["unplacedArmorLife"] += 1
+            continue
         player = pawns.get(row.get("character_net_guid"))
         if "slot" in row:
             bound.add(player)
@@ -256,8 +285,16 @@ def armor_changes(entries, pawns, diag, shields=()):
             continue
         if "life" in row:
             life = row["life"]
-            if previous and finite(life) and inventory.get(previous) == section:
-                yield {"p": previous, "t": t, "armor": life}
+            if previous and inventory.get(previous) == section:
+                # An omitted value cannot supersede a measured zero for this section in the same tick.
+                if life is None and depleted.get(section) == (t, previous):
+                    continue
+                depleted.pop(section, None)
+                yield {"p": previous, "t": t, "armor": life if finite(life) else None}
+                if not finite(life):
+                    diag["unplacedArmorLife"] += 1
+            elif finite(life):
+                pending[t, section] = life
             else:
                 diag["unplacedArmorLife"] += 1
             continue
@@ -270,10 +307,12 @@ def armor_changes(entries, pawns, diag, shields=()):
         if player:
             inventory[player] = section
             kind = armor_type(row["item_class"])
-            change = {"p": player, "t": t, "armorType": kind, "armor": None}
+            # Some purchases write life just before the slot in the same tick.
+            change = {"p": player, "t": t, "armorType": kind, "armor": pending.pop((t, section), None)}
             if kind == "Plasma" and section in pools:
                 change["regenPool"] = pools[section]
             yield change
+    diag["unplacedArmorLife"] += len(pending)
 
 
 def tag_table(manifest):
@@ -393,6 +432,9 @@ def coverage(bundle, export, views):
         "credits",
         "weapon",
         "equippedSlot",
+        "magazineAmmo",
+        "reserveAmmo",
+        "reloading",
         "ult",
         "assists",
     ):

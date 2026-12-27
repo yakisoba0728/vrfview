@@ -46,6 +46,7 @@ class Projection:
         self.active_ult = {}
         self.tags = tag_table(source.manifest)
         self.events, self.changes = [], []
+        self.balances = []
         self.rounds = RoundLog(source, views, self.pawns)
         self.inventory = Inventory()
         self.spike = SpikeLog(self.effects, views, self.players, self.pawns)
@@ -55,7 +56,7 @@ class Projection:
 
     def read(self):
         casts = {}
-        for t, actor, component, name, values in event_groups(self.source, self.inventory):
+        for t, actor, component, name, values, ordinal in event_groups(self.source, self.inventory):
             self.last_t = max(self.last_t, t)
             value = values.get("")
             state, body = self.states.get(actor), self.pawns.get(actor)
@@ -73,7 +74,7 @@ class Projection:
                     if t >= event["t"]:
                         event["end"] = t
             elif name in ("CurrentEquippable", "NewCurrentEquippable") and body and value is not None:
-                self.inventory.equip(t, actor, value)
+                self.inventory.equip(t, actor, value, legacy=name == "CurrentEquippable")
             elif name == "MulticastSetPhase":
                 self.rounds.phases[values.get("NewPhase")].append(t)
             elif name.startswith("RoundResults["):
@@ -116,7 +117,7 @@ class Projection:
             else:
                 self.spike.observe(t, actor, component, name, values, self.events)
             if body and name.startswith("Multicast"):
-                self.changes.extend(snapshot_fields(self.source, body, t, values))
+                self.changes.extend(snapshot_fields(self.source, body, t, values, ordinal, self.balances))
 
         self.rounds.casts.extend(casts.values())
         for p, teams in self.teams.items():
@@ -339,7 +340,13 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     match_hits(rounds, projection.events, source.diag)
     shields = projection.inventory.attach(rounds, projection.pawns, source.classes)
     projection.changes.extend(projection.inventory.equipment)
-    projection.changes.extend(armor_changes(views.get("armor", ()), projection.pawns, source.diag, shields))
+    for row in views.get("firearms", ()):
+        if p := projection.pawns.get(row["body"]):
+            fields = {k: row[k] for k in ("magazineAmmo", "reserveAmmo", "reloading") if k in row}
+            projection.changes.append({"t": row["time_ms"], "p": p, **fields})
+    projection.changes.extend(
+        armor_changes(views.get("armor", ()), projection.pawns, source.diag, shields, projection.balances)
+    )
     projection.changes.sort(key=lambda e: e["t"])
     bundle = {
         "format": "vrfview",

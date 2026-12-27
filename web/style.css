@@ -170,6 +170,8 @@ html[lang="ko"] #language [lang="ko"], html[lang="en"] #language [lang="en"] { c
 .player-line { grid-area: 2 / 2 / 3 / -1; gap: 7px; font-size: 12px; }
 .weapon-image { width: 39px; height: 16px; filter: brightness(0) invert(94%); }
 .gun-name { overflow: hidden; text-overflow: ellipsis; }
+.gun-name.loading { color: var(--gold); }
+.ammo { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .credit-image { width: 14px; height: 14px; }
 .credits { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: #c1ceda; font-size: 12px; }
 .spike-image { width: 17px; height: 17px; }

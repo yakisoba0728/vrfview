@@ -13,6 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .combat import read_engagements
+from .firearms import firearm_states
 from .source import counters, timestamp
 
 # Each report is produced in isolation and removed before the next one starts.
@@ -237,6 +238,9 @@ def _read(name, report, destination, tracks, status):
     elif report:
         with (destination / f"{report}.ndjson").open(encoding="utf-8") as handle:
             result[name] = [_project(name, json.loads(line)) for line in handle]
+        if name == "firing" and (destination / "history.ndjson").is_file():
+            result["firearms"] = list(firearm_states(destination / "history.ndjson"))
+            status["equipmentRows"] = len(result["firearms"])
     else:
         result[name] = _parquet(name, destination)
         if name == "active_effects" and tracks.is_file():

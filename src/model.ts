@@ -42,6 +42,9 @@ export type State = {
   credits?: number
   weapon?: string | null
   equippedSlot?: 3 | 4 | 5 | 9
+  magazineAmmo?: number | null
+  reserveAmmo?: number | null
+  reloading?: boolean | null
   ult?: number
   ultReady?: boolean
   assists?: number
@@ -294,6 +297,9 @@ export function validate(value: unknown): Bundle {
         check(e.assists === undefined || finite(e.assists), 'assists')
         check(e.ultReady === undefined || typeof e.ultReady === 'boolean', 'ultimate readiness')
         check(e.equippedSlot === undefined || finite(e.equippedSlot) && [3, 4, 5, 9].includes(e.equippedSlot), 'equipped ability')
+        check(e.magazineAmmo == null || timestamp(e.magazineAmmo), 'magazine balance')
+        check(e.reserveAmmo == null || timestamp(e.reserveAmmo), 'reserve balance')
+        check(e.reloading == null || typeof e.reloading === 'boolean', 'reload state')
       }
       for (const k of ['hp', 'overheal', 'armor', 'regenPool', 'credits', 'ult', 'amount', 'taken', 'ammo', 'seconds', 'burst', 'slot']) {
         check(e[k] === undefined || (k === 'armor' || k === 'regenPool') && e[k] === null || finite(e[k]), 'non-finite ' + k)

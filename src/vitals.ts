@@ -3,6 +3,8 @@ import { inRound, lastAt, roundIndex, upperBound } from './time.js'
 import type { Moment } from './time.js'
 
 type Reset = Moment & { respawn: boolean }
+const emptyHands = { weapon: undefined, equippedSlot: undefined, magazineAmmo: undefined,
+  reserveAmmo: undefined, reloading: undefined }
 
 class VitalHistory {
   private changes: State[] = []
@@ -17,14 +19,13 @@ class VitalHistory {
         const { t, respawn } = resets[index++]
         if (!prior) continue
         prior = { ...prior, t, hp: undefined, overheal: undefined }
-        if (respawn) prior = { ...prior, armor: undefined, armorType: undefined, regenPool: undefined,
-          weapon: undefined, equippedSlot: undefined }
+        if (respawn) prior = { ...prior, ...emptyHands, armor: undefined, armorType: undefined, regenPool: undefined }
         this.changes.push(prior)
         continue
       }
       if (prior && row.armorType !== undefined) prior = { ...prior, armor: undefined, regenPool: undefined }
       if (prior && (row.weapon !== undefined || row.equippedSlot !== undefined)) {
-        prior = { ...prior, weapon: undefined, equippedSlot: undefined }
+        prior = { ...prior, ...emptyHands }
       }
       if (prior && row.ult !== undefined && prior.ult !== row.ult) prior = { ...prior, ultReady: undefined }
       this.changes.push({ ...prior, ...row })

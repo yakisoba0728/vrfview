@@ -5,7 +5,8 @@ import type { Provenance, Status } from './model.js'
 import { escapeHTML as esc } from './ui.js'
 
 const layerKeys = new Set<MessageKey>([...KINDS, 'movement', 'teams', 'players', 'rounds', 'credits', 'weapon',
-  'armor', 'armorType', 'regenPool', 'hp', 'overheal', 'ult', 'assists', 'actorMotion', 'loadouts', 'equippedSlot', 'summon', 'respawnPoses'])
+  'armor', 'armorType', 'regenPool', 'hp', 'overheal', 'ult', 'assists', 'actorMotion', 'loadouts', 'equippedSlot', 'summon',
+  'respawnPoses', 'magazineAmmo', 'reserveAmmo', 'reloading'])
 const availability: Record<Status, MessageKey> = {
   present: 'present', unavailable: 'unavailable', partial: 'limited', empty: 'empty',
 }
@@ -55,6 +56,6 @@ const diagnostics: Record<string, MessageKey> = {
   unsegmented: 'noRounds', unresolvedShooter: 'shooterUnknown', unresolvedCarrier: 'carrierUnknown',
   invalidEffectInterval: 'invalidInterval', invalidVector: 'invalidVector', malformedEffects: 'malformedEffects',
   noEffectPosition: 'noEffectPosition', preRoundEvent: 'preRoundEvent', unplacedAttempts: 'unplacedAttempts',
-  unplacedMotion: 'unplacedMotion', unverifiedEventLayout: 'unverifiedLayout',
+  unplacedMotion: 'unplacedMotion', unverifiedEventLayout: 'unverifiedLayout', unverifiedFieldLayout: 'unverifiedField',
   unverifiedClutches: 'unverifiedClutches', verifiedKillCredit: 'verifiedKillCredit',
 }

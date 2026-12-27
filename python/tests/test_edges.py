@@ -11,6 +11,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from test_pack import fixture
 from vrfview_bridge import pack
+from vrfview_bridge.firearms import firearm_states
 from vrfview_bridge.inventory import Inventory
 from vrfview_bridge.observations import armor_changes, weapon
 from vrfview_bridge.source import Export, public
@@ -386,6 +387,85 @@ class ProjectionTests(unittest.TestCase):
                 {"t": 40, "p": 1, "weapon": "Vandal"},
             ],
         )
+
+    def test_legacy_equipment_cannot_override_the_current_inventory(self):
+        inventory = Inventory()
+        inventory.equip(10, 10, 21, legacy=True)
+        inventory.equip(20, 10, 22)
+        inventory.equip(25, 10, 0, legacy=True)
+        inventory.equip(40, 10, 0)
+        inventory.attach(
+            [], {10: 1}, {21: "/Game/Equippables/Guns/AK/Base", 22: "/Game/Equippables/Guns/Carbine/Base"}
+        )
+        self.assertEqual([row["weapon"] for row in inventory.equipment], ["Vandal", "Phantom", None])
+
+    def test_ammunition_needs_reciprocal_ownership_and_follows_the_weapon(self):
+        path = self.root / "history.ndjson"
+
+        def entry(t, actor, field, value, component=None, state=None):
+            return json.dumps(
+                {
+                    "time_ms": t,
+                    "actor_net_guid": actor,
+                    "field_name": field,
+                    "value": value,
+                    "component_path": component,
+                    "state_path": state,
+                    "status": "decoded",
+                }
+            )
+
+        history = [
+            entry(100, 10, "NewCurrentEquippable", 20, "InventoryComponent"),
+            entry(101, 20, "AuthResourceAmount", 0, "MagazineAmmo"),
+            entry(102, 20, "AuthResourceAmount", 30, "ReserveAmmo"),
+            entry(103, 20, "Owner", 10),
+            entry(104, 20, "CurrentState", 22, "EquippableStateMachine", "ReloadStateEmpty"),
+            entry(105, 20, "AuthResourceAmount", 12, "MagazineAmmo"),
+            entry(106, 20, "CurrentState", 24, "EquippableStateMachine", "IdleState"),
+            entry(107, 20, "Owner", 12),
+            entry(110, 12, "NewCurrentEquippable", 20, "InventoryComponent"),
+            entry(111, 12, "NewCurrentEquippable", 0, "InventoryComponent"),
+            entry(112, 20, "AuthResourceAmount", 6, "MagazineAmmo"),
+        ]
+        path.write_text("\n".join(history), encoding="utf-8")
+        result = list(firearm_states(path))
+        self.assertEqual([r["time_ms"] for r in result], [103, 104, 105, 106, 107, 110, 111])
+        self.assertEqual(result[0], {"time_ms": 103, "body": 10, "magazineAmmo": 0, "reserveAmmo": 30})
+        self.assertTrue(result[1]["reloading"])
+        self.assertFalse(result[3]["reloading"])
+        self.assertIsNone(result[4]["magazineAmmo"])
+        self.assertEqual(result[5]["body"], 12)
+        self.assertEqual(result[5]["magazineAmmo"], 12)
+
+    def test_shield_packet_order_preserves_damage_and_same_tick_ownership(self):
+        slots = [
+            {
+                "time_ms": 100,
+                "character_net_guid": 10,
+                "slot": 2,
+                "physical_row_ordinal": 7,
+                "item_class": "PlasmaArmorItem",
+            }
+        ]
+        direct = [
+            {
+                "time_ms": 200,
+                "player": 1,
+                "item_net_guid": 2,
+                "section_net_guid": 3,
+                "physical_row_ordinal": 11,
+                "balance": 0,
+            }
+        ]
+        entries = [
+            {"time_ms": t, "physical_row_ordinal": ordinal, "life": amount, "section_net_guid": 3}
+            for t, ordinal, amount in [(100, 5, 25), (200, 10, 19), (200, 12, None), (200, 13, 1), (300, 14, None)]
+        ]
+        diag = Counter()
+        changes = list(armor_changes(entries, {10: 1}, diag, slots, direct))
+        self.assertEqual([r["armor"] for r in changes], [25, 19, 0, 1, None])
+        self.assertEqual(diag["unplacedArmorLife"], 1)
 
     def test_inventory_snapshots_require_unambiguous_live_slot_contents(self):
         actors = self.read("actors")

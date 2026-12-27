@@ -270,6 +270,26 @@ test('death markers fall back to recorded event coordinates, and only for that l
   assert.equal(at(match, 10000, 6).deathPosition, undefined)
 })
 
+test('magazine and reload observations stop at replacement, even for the same model', () => {
+  const states = [
+    { t: 100, p: 1, weapon: 'Ghost', magazineAmmo: 0, reserveAmmo: 25 },
+    { t: 250, p: 1, reloading: true },
+    { t: 600, p: 1, reserveAmmo: 10, magazineAmmo: 15, reloading: false },
+    { t: 800, p: 1, weapon: 'Ghost' },
+    { t: 900, p: 1, magazineAmmo: 8 },
+    { t: 950, p: 1, equippedSlot: 5 },
+  ]
+  const match = replay([], { states })
+  assert.equal(at(match, 845).magazineAmmo, undefined)
+  assert.equal(at(match, 610).reserveAmmo, 10)
+  assert.equal(at(match, 255).magazineAmmo, 0)
+  assert.equal(at(match, 300).reloading, true)
+  assert.equal(at(match, 955).magazineAmmo, undefined)
+  for (const patch of [{ magazineAmmo: -1 }, { reserveAmmo: 0.5 }, { reloading: 1 }]) {
+    assert.throws(() => replay([], { states: [{ t: 100, p: 1, ...patch }] }))
+  }
+})
+
 test('a pawn change cuts interpolation and the visible trail even without a recorded death', () => {
   const samples = [300, 10, 20, 30, 80, 5, 360, 120, 20, 0, 20, 5, 420, 240, 20, 0, 15, 10]
   const track = { p: 1, samples, cuts: [360] }

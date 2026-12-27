@@ -18,6 +18,7 @@ export class Projection {
   private teams = new Map<number, Team>()
   private teamConflicts = new Set<number>()
   private classes = new Map<number, string>()
+  private modernEquipment = new Set<number>()
   private effects = new Map<number, ReplayEvent>()
   private updates: { state?: number, pawn?: number, equipment?: number, changes: Omit<State, 'p'> }[] = []
   private references: Ref[] = []
@@ -141,6 +142,8 @@ export class Projection {
     }
     if (k === 'AggregateAssists' && finite(v)) this.updates.push({ state: guid, changes: { t, assists: v } })
     if ((k === 'CurrentEquippable' || k === 'NewCurrentEquippable') && time(v)) {
+      if (k === 'NewCurrentEquippable') this.modernEquipment.add(guid)
+      else if (this.modernEquipment.has(guid)) return
       this.updates.push({ pawn: guid, equipment: v, changes: { t } })
     }
     const resultField = /^RoundResults\[(\d+)\]\.(RoundNumber|WinningTeam|WinningTeamRole|RoundResult)$/.exec(k)

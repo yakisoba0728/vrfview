@@ -290,6 +290,43 @@ async function verifyClock({ seek, attempt, replay, round, js, lang, synthetic, 
   }
 }
 
+async function verifyObservations({ replay, js, lang, seek, inspect }) {
+  const { states, events } = replay.data
+  const reload = states.find(s => s.reloading && replay.frame(s.t).players.some(p =>
+    p.id === s.p && p.deadAt === undefined && p.reloading && p.magazineAmmo != null))
+  const half = events.find(e => e.section === 1 && replay.frame(e.t).phase === 'POST-PLANT' &&
+    replay.frame(e.t).spike?.section === 1)
+  const proxy = events.find(e => e.kind === 'carry' && e.viaProxy && replay.frame(e.t).spike?.carrierProxy)
+  if (half) {
+    await seek(half.t)
+    assert.equal(await js('document.querySelector("#objective strong small")?.textContent'), format(lang, 'halfDefused'))
+    await inspect()
+    await seek(replay.frame(half.t).round.start)
+    assert.equal(await js('!!document.querySelector("#objective strong small")'), false)
+  }
+  if (proxy) {
+    await seek(proxy.t)
+    assert.ok((await js('document.querySelector("#objective-note")?.textContent'))?.includes(format(lang, 'wingman')))
+    assert.equal(await js('!!document.querySelector(".player .spike-image, .player .carrying")'), false)
+    await inspect()
+  }
+  if (reload) {
+    const card = '.player[data-player="' + reload.p + '"]'
+    for (const t of [reload.t, Math.max(reload.t - 1, replay.frame(reload.t).round.start)]) {
+      await seek(t)
+      const player = replay.frame(t).players.find(p => p.id === reload.p)
+      const { magazineAmmo, reserveAmmo, reloading, deadAt } = player
+      const ammo = deadAt !== undefined || magazineAmmo == null && reserveAmmo == null ? '' :
+        (magazineAmmo ?? '–') + (reserveAmmo == null ? '' : '/' + reserveAmmo)
+      const label = selector => js('document.querySelector(' + JSON.stringify(card + ' ' + selector) + ')?.textContent ?? ""')
+      assert.equal(await label('.ammo'), ammo)
+      assert.equal(await label('.gun-name.loading'), deadAt === undefined && reloading ? format(lang, 'reloading') : '')
+      await inspect()
+    }
+  }
+  return { reload: !!reload, half: !!half, proxy: !!proxy }
+}
+
 async function verifySpotlight(ctx) {
   const { js, seek, click, first, abilities, capture, replay, lang, inspect } = ctx
   for (const e of new Set([first, ...abilities])) {
@@ -442,8 +479,9 @@ export async function reviewChecks({ client, replay, lang, synthetic, inspect = 
   await verifyKeyboard(ctx)
   await verifyLog(ctx)
   await verifyClock(ctx)
+  const observations = await verifyObservations(ctx)
   await verifyRounds(ctx)
   await verifySpotlight(ctx)
   const logHeights = await verifyLayouts(ctx)
-  return { exactSeeks: true, logHeights, defuse: !!ctx.attempt, abilityKills: ctx.abilities.length }
+  return { exactSeeks: true, logHeights, defuse: !!ctx.attempt, abilityKills: ctx.abilities.length, observations }
 }

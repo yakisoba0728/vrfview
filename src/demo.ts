@@ -151,7 +151,12 @@ export function demo(map: DemoMap = 'Foundry') {
       const vector = hit.map((v, i) => (v - from[i]) / length) as Vec
       const blades = r === DEMO_ROUND && t === 77700
       const weapon = blades ? 'Blade Storm' : gun(shooter)
-      if (!blades) for (let n = 0; n < 4; n++) add(t - 290 + n * 92, 'shot', { p: shooter, at: from, vector, weapon, burst: n })
+      if (!blades) for (let n = 0; n < 4; n++) {
+        const ms = t - 290 + n * 92
+        const ammo = !r && shooter === d + 2 ? 14 - n : undefined
+        add(ms, 'shot', { p: shooter, at: from, vector, weapon, burst: n, ammo })
+        if (ammo !== undefined) states.push({ p: seat(shooter), t: start + ms, magazineAmmo: ammo })
+      }
       const amount = blades ? 150 : fatal ? 156 : 36
       add(t, 'damage', { p: shooter, target: victim, amount, at: hit, weapon, lethal: fatal })
       if (fatal) {
@@ -166,6 +171,10 @@ export function demo(map: DemoMap = 'Foundry') {
     burst(26000, d + 2, a + 1, false)
     burst(34200, d + 3, a + 4, true)
     if (r === 0) {
+      const p = seat(d + 2)
+      states.push({ p, t: start + 20000, magazineAmmo: 15, reserveAmmo: 45 },
+        { p, t: start + 26500, reloading: true },
+        { p, t: start + 28000, reloading: false, magazineAmmo: 15, reserveAmmo: 41 })
       add(39900, 'revive', { p: a + 4 })
       states.push({ t: start + 39900, p: seat(a + 4), hp: 100, armor: 0 })
       losses.delete(a + 4)
@@ -217,7 +226,9 @@ export function demo(map: DemoMap = 'Foundry') {
     if (result === 'detonation') add(95000, 'explode', { at: target })
     if (result === 'defuse') {
       add(83100, 'defusing', { p: d + 3, active: true, end: start + 90100, outcome: 'completed', seconds: 0 })
-      for (let t = 83600; t < 90100; t += 500) add(t, 'progress', { seconds: (t - 83100) / 1000 })
+      for (let t = 83600; t < 90100; t += 500) add(t, 'progress', {
+        seconds: (t - 83100) / 1000, section: t === 86600 ? 1 : undefined,
+      })
       add(90100, 'defuse', { p: d + 3, at: target })
     }
     for (const p of players) {
