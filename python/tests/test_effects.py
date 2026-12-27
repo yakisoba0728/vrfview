@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge.effects import BARRIER, SCREEN, SECTION, Effects
-from vrfview_bridge.observations import placement
+from vrfview_bridge.observations import event_groups, placement
 from vrfview_bridge.targeting import map_targets
 from vrfview_bridge.views import collect
 
@@ -167,8 +167,42 @@ class EffectsTests(unittest.TestCase):
         self.assertEqual(
             [(e["kind"], e["slot"]) for e in effects.zones], [("smoke", 4), ("trap", 4), ("ground", 3)]
         )
-        self.assertEqual(effects.zones[0]["referenceRadius"], 372)
+        self.assertEqual(effects.zones[0]["referenceRadius"], 345)
         self.assertNotIn("radius", effects.zones[0])
+
+    def test_runtime_radius_requires_matching_component_checksum_class_and_start(self):
+        cage = actor(2, "Zone_Gumshoe_Q_Cage", "Gumshoe")
+        tether = actor(3, "GameObject_Deadeye_E_Teleporter_Tether", "Deadeye")
+        registry = {12: ("AbilityRadius", 2), 13: ("AbilityRadius", 3)}
+        base = {
+            "time_ms": 100,
+            "actor_net_guid": 2,
+            "object_net_guid": 12,
+            "compatible_checksum": 3152283665,
+            "field_name": "RuntimeRadius",
+            "group_path": "/Script/ShooterGame.AbilityRadiusComponent",
+        }
+        rows = [
+            (base, 343),
+            (dict(base, actor_net_guid=3, object_net_guid=13), 1800),
+            (dict(base, group_path="other"), 520),
+            (dict(base, compatible_checksum=1), 520),
+            (dict(base, compatible_checksum=None), 520),
+            (dict(base, object_net_guid=13), 520),
+            (dict(base, time_ms=150), 400),
+        ]
+        source = SimpleNamespace(fields=lambda _: rows, registry=registry, diag=Counter())
+        effects = scene(cage, tether)
+        effects.observe(3, 100, "Instigator", 32)
+        for t, guid, _, name, values, _ in event_groups(source, None):
+            effects.observe(guid, t, name, values[""])
+        effects.attribute({32: 1}, [{"agent": "Deadeye"}])
+        smoke, anchor = effects.zones
+        self.assertEqual(smoke["radius"], 343)
+        self.assertNotIn("referenceRadius", smoke)
+        self.assertEqual((anchor["radius"], anchor["end"], anchor["p"]), (1800, 600, 1))
+        self.assertTrue(anchor["summon"])
+        self.assertEqual(anchor["slot"], 5)
 
     def test_viper_screen_needs_observed_activations_and_can_restart(self):
         points = [(150, [10, 0, 0]), (160, [20, 0, 0])]

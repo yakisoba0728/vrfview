@@ -177,6 +177,20 @@ test('measured ground radii take precedence over class estimates without a dashe
   assert.ok(b.paint.some(([k, , , radius]) => k === 'arc' && radius === b.camera.scale * 415))
 })
 
+test('an anchor range follows the measured size and the deployables toggle', () => {
+  const b = scene()
+  const frame = { t: 200, round: { attack: 'Red' }, players: [{ id: 1, team: 'Blue' }] }
+  const anchor = { t: 100, end: 1400, kind: 'ability', slot: 5, p: 1, at: [40, 80, 5], radius: 1800, summon: true }
+  b.layers.ability = false
+  b.layers.summon = false
+  effect(b, anchor, frame, m)
+  assert.equal(b.paint.length, 0)
+  b.layers.summon = true
+  effect(b, anchor, frame, m)
+  assert.ok(b.paint.some(([k, , , radius]) => k === 'arc' && radius === b.camera.scale * 1800))
+  assert.equal(b.hotspots[0].event, anchor)
+})
+
 test('a broken barrier leaves a gap and a trap line joins measured endpoints only', () => {
   const b = scene()
   b.layers.ability = false

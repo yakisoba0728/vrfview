@@ -10,6 +10,7 @@
     "Owner": 1022089157,
     "Instigator": 220456479,
     "WallActivated": 1405358241,
+    "RuntimeRadius": 3152283665,
     "CurrentDefuser": 199454979,
     "CurrentDefuseSection": 899085191,
     "DefuseProgress": 195753536,
@@ -143,8 +144,10 @@
     "Pawn_Stealth_E_TeleporterMoving_FakeTP": ["Stealth", 5],
     "Pawn_Stealth_E_TeleporterStationary_FakeTP": ["Stealth", 5]
   },
+  "runtimeRadii": ["GameObject_Deadeye_E_Teleporter_Tether", "Zone_Gumshoe_Q_Cage"],
   "placements": {
     "GameObject_CableJam_CableDeployer_Precomputed": ["Cable", "wall", 3],
+    "GameObject_Deadeye_E_Teleporter_Tether": ["Deadeye", "ability", 5],
     "GameObject_Deadeye_E_Trap": ["Deadeye", "trap", 3, 1000],
     "GameObject_Gumshoe_4_TripWire": ["Gumshoe", "trap", 3],
     "GameObject_Gumshoe_E_TripWire": ["Gumshoe", "trap", 3],
@@ -186,7 +189,7 @@
     "Patch_Thorne_4_SlowField_Production": ["Thorne", "ground", 4],
     "Pawn_Killjoy_Q_StealthAlarmbot": ["Killjoy", "trap", 4, 550],
     "Zone_Gumshoe_4_Cage": ["Gumshoe", "smoke", 4, 372],
-    "Zone_Gumshoe_Q_Cage": ["Gumshoe", "smoke", 4, 372],
+    "Zone_Gumshoe_Q_Cage": ["Gumshoe", "smoke", 4, 345],
     "Zone_Wraith_4_Smoke": ["Wraith", "smoke", 5, 410]
   }
 }

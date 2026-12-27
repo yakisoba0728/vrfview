@@ -9,7 +9,7 @@ import { lastAt } from './time.js'
 type Binding = { t: number, value: number }
 type Life = {
   t: number, end?: number, path: string, at?: Vec, yaw?: number
-  Owner: Binding[], Instigator: Binding[], fadeAt?: number
+  Owner: Binding[], Instigator: Binding[], fadeAt?: number, radius?: number | null
   vertices: { t: number, at: Vec }[], switches: { t: number, active: boolean }[]
 }
 
@@ -68,6 +68,13 @@ export class ActorHistory {
     if (!id) return
     const lives = this.lives.get(id)
     return lives?.length === 1 ? lives[0].path : this.path(id, t)
+  }
+
+  radius(t: number, id: number, component: number, value: number) {
+    const life = this.life(id, t), entry = this.registry.get(component)
+    if (!life || life.t !== t || value <= 0 || entry?.outer !== id || entry.path !== 'AbilityRadius' ||
+      !classes.runtimeRadii.includes(actorName(life.path))) return
+    life.radius = life.radius === undefined || life.radius === value ? value : null
   }
 
   observe(t: number, id: number, k: string, v: unknown) {
@@ -141,6 +148,10 @@ export class ActorHistory {
         continue
       }
       const add = (e: ReplayEvent) => {
+        if (life.radius !== undefined) {
+          delete e.referenceRadius
+          if (life.radius) e.radius = life.radius
+        }
         const p = this.caster(life, e.t, e.end, resolve), name = agentCode(path)
         if (p && name && players[p - 1].agent === name) e.p = p
         if (name === 'Deadeye' && e.kind === 'ground') {
@@ -177,11 +188,11 @@ export class ActorHistory {
         }
       } else {
         const shape = placed(path) ?? (vertices.length ? { kind: 'wall' as const, effectAgent: agentCode(path) } : undefined)
-        if (!shape) continue
+        if (!shape || shape.kind === 'ability' && end === undefined) continue
         const start = life.at ? t : vertices[0]?.t ?? t
         const position = this.position(id, start, end)
         position.at ??= vertices[0]?.at
-        if (position.at) add({ ...shape, t: start, end, ...position })
+        if (position.at) add({ ...shape, t: start, end, ...position, ...(shape.kind === 'ability' && { summon: true as const }) })
       }
     }
     for (const [key, list] of wires) {

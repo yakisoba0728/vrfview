@@ -68,6 +68,10 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   if (e.summon) {
     if (!q || !layers.summon) return
     if (layers.spike && frame.spike?.carrierProxy && frame.spike.carrier === e.p && e.slot === 4) return
+    if (e.radius) {
+      const player = frame.players.find(p => p.id === e.p)
+      ring(ctx, q, e.radius * camera.scale, 1, color(side(player?.team, frame.round)) + '90', 1.4)
+    }
     if (!skillIcon(board, e, frame, q, 16, '#cbdcff')) disc(ctx, q, 4, '#cbdcff', '#161e2c')
     return
   }

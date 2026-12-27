@@ -347,7 +347,7 @@ export const displayOptions = {
   blind: [['Flashes', '섬광'], ['Highlight players while blinded.', '실명 상태인 플레이어를 강조합니다.']],
   ability: [['Ability icons', '스킬 아이콘'], ['Identify casts, active abilities and ultimates.', '사용한 스킬과 활성화된 궁극기를 표시합니다.']],
   targeting: [['Map targeting', '전술 지도 조준'], ['Follow the cursor and see selected points for smokes and ultimates.', '연막과 궁극기를 조준할 때 커서와 선택한 지점을 표시합니다.']],
-  summon: [['Deployables and drones', '설치물과 드론'], ['Track observed bots, scouts, cameras and decoys.', '봇, 정찰 드론, 카메라와 분신의 위치를 표시합니다.']],
+  summon: [['Deployables and drones', '설치물과 드론'], ['Track teleport anchors, bots, scouts, cameras and decoys.', '순간이동 앵커, 봇, 정찰 드론, 카메라와 분신의 위치를 표시합니다.']],
   shots: [['Shots', '사격'], ['Show the direction of each shot.', '총을 발사한 방향을 표시합니다.']],
   damage: [['Damage', '피해량'], ['Show damage numbers on hit.', '적중 시 피해량을 표시합니다.']],
   kills: [['Kill lines', '킬 연결선'], ['Connect the killer and victim briefly.', '처치한 플레이어와 사망 위치를 잠시 잇습니다.']],

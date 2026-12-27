@@ -7,7 +7,7 @@ from collections import defaultdict
 from math import cos, radians, sin
 
 from .actors import Actors
-from .observations import agent, class_name, coords, item, placement, summon_slot
+from .observations import RUNTIME_RADII, agent, class_name, coords, item, placement, summon_slot
 from .source import finite
 
 FAMILY = {"smoke": "smoke", "trap": "trap", "slow": "ground", "damage_zone": "ground", "wall": "wall"}
@@ -99,6 +99,8 @@ class Effects(Actors):
         self.pawn_tracks.clear()
 
     def _zone(self, guid, row, info, start, end):
+        if info.get("summon") and end is None:
+            return
         if end is not None and end < start:
             self.diag["invalidEffectInterval"] += 1
             return
@@ -111,7 +113,13 @@ class Effects(Actors):
         self.placed[guid].append((event, row.get("class_path")))
 
     def observe(self, guid, time, name, value):
-        if name == "WallActivated" and type(value) is bool and class_name(self.classes.get(guid)) == SCREEN:
+        if name == "RuntimeRadius":
+            life = self.current(guid, time)
+            if life and life.start == time and finite(value) and value > 0:
+                path = life.row.get("class_path")
+                if class_name(path) in RUNTIME_RADII:
+                    self.radii[guid, time, path].add(value)
+        elif name == "WallActivated" and type(value) is bool and class_name(self.classes.get(guid)) == SCREEN:
             self.toggles[guid].append((time, value))
         elif name in (
             "Multicast Destroy Smoke",
@@ -149,9 +157,12 @@ class Effects(Actors):
             for event, path in entries:
                 self.hint(guid, event, pawns, players, path)
                 sizes = self.radii.get((guid, event["t"], path))
-                if sizes and event.get("referenceRadius") and class_name(path).startswith("Patch_"):
+                if sizes and (
+                    class_name(path) in RUNTIME_RADII
+                    or (event.get("referenceRadius") and class_name(path).startswith("Patch_"))
+                ):
                     # A zero scale is an observed empty patch. Never fill it from an estimate.
-                    del event["referenceRadius"]
+                    event.pop("referenceRadius", None)
                     if len(sizes) == 1 and (size := next(iter(sizes))) > 0:
                         event["radius"] = size
                 if class_name(path) in TRIPWIRES and event.get("at"):

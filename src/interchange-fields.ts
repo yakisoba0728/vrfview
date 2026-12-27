@@ -15,7 +15,7 @@ type Packet = { t: number, actor: number, component: number, name: string, packe
 export class Fields {
   private pending?: Packet
   constructor(private gear: Gear, private diag: Record<string, number>, private call: Call,
-    private property: (t: number, actor: number, name: string, value: unknown, group?: string) => void) {}
+    private property: (t: number, actor: number, name: string, value: unknown, group?: string, component?: number) => void) {}
 
   flush() {
     if (!this.pending) return
@@ -41,7 +41,7 @@ export class Fields {
     }
     const check = k.startsWith('MulticastReceivePlayerTemporaryDeathEvent') ? k.replace(/_(Point|Base)\./, '.') : k
     const checksum = k === '241' ? 965928656 : Object.hasOwn(classes.checksums, check) ? classes.checksums[check] : undefined
-    if (checksum && row.compatible_checksum != null && row.compatible_checksum !== checksum) {
+    if (checksum && (k === 'RuntimeRadius' || row.compatible_checksum != null) && row.compatible_checksum !== checksum) {
       this.flush()
       this.diag.unverifiedFieldLayout++
       return
@@ -50,7 +50,7 @@ export class Fields {
       if (component && classes.actorOnly.includes(k)) return
       this.flush()
       const raw = k === '241' && row.bit_count === 8 && (row.raw_bits === '00' || row.raw_bits === '01')
-      this.property(t, actor, k, value ?? (raw ? Number(row.raw_bits) : undefined), str(row.group_path))
+      this.property(t, actor, k, value ?? (raw ? Number(row.raw_bits) : undefined), str(row.group_path), component)
       return
     }
     const dot = k.indexOf('.'), name = dot === -1 ? k : k.slice(0, dot)
@@ -76,9 +76,10 @@ function fieldsOf(manifest: Row, path: string): Row[] {
   return rows.length === 1 && Array.isArray(rows[0].fields) ? rows[0].fields.filter(record) : []
 }
 
-export function ammoLayouts(manifest: Row) {
+export function componentLayouts(manifest: Row) {
   const result = new Map<string, Row>()
-  for (const [group, field_name] of [['AmmoComponent', 'AuthResourceAmount'], ['EquippableStateMachineComponent', 'CurrentState']]) {
+  for (const [group, field_name] of [['AmmoComponent', 'AuthResourceAmount'], ['EquippableStateMachineComponent', 'CurrentState'],
+    ['AbilityRadiusComponent', 'RuntimeRadius']]) {
     const path = '/Script/ShooterGame.' + group
     const entries = fieldsOf(manifest, path).filter(f => f.name === field_name)
     if (entries.length === 1) result.set(path, { field_name, compatible_checksum: entries[0].compatible_checksum })

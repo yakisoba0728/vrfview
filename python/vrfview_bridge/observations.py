@@ -13,6 +13,7 @@ from .source import finite, timestamp
 _CLASSES = json.loads(Path(__file__).with_name("classes.json").read_bytes())
 CHECKSUMS = _CLASSES["checksums"]
 ACTOR_ONLY = set(_CLASSES["actorOnly"])
+RUNTIME_RADII = set(_CLASSES["runtimeRadii"])
 SLOTS = {int(handle): row for handle, row in _CLASSES["slots"].items()}
 WEAPONS = _CLASSES["weapons"]
 ABILITY_PACKAGES = {k.lower(): v for k, v in _CLASSES["abilities"].items()}
@@ -84,7 +85,10 @@ def placement(path):
     # Exact actor classes exclude projectile, attachment and manager lookalikes.
     row = _CLASSES["placements"].get(class_name(path))
     if row and (agent(path) or "").casefold() == row[0].casefold():
-        return item(kind=row[1], slot=row[2], referenceRadius=row[3] if len(row) > 3 else None)
+        result = item(kind=row[1], slot=row[2], referenceRadius=row[3] if len(row) > 3 else None)
+        if row[1] == "ability":
+            result["summon"] = True
+        return result
     return None
 
 
@@ -157,6 +161,12 @@ def event_groups(export, inventory, views=()):
     for row, value in export.fields(views):
         field = row["field_name"]
         if field in ACTOR_ONLY and row.get("object_net_guid"):
+            continue
+        if field == "RuntimeRadius" and (
+            row.get("group_path") != "/Script/ShooterGame.AbilityRadiusComponent"
+            or row.get("compatible_checksum") is None
+            or export.registry.get(row.get("object_net_guid")) != ("AbilityRadius", row["actor_net_guid"])
+        ):
             continue
         if field in ("CurrentState", "AuthResourceAmount"):
             name, outer = export.registry.get(row.get("object_net_guid"), (None, None))

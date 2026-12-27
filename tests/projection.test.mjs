@@ -224,6 +224,44 @@ test('valplay accepts a matching registry and verifies ammo layouts and explicit
   await assert.rejects(loadFiles([events(), movement, table('movement', [move(10)])]), e => e.notice.key === 'filesError')
 })
 
+test('radius components belong to a single deployed anchor or cage at its opening', async () => {
+  const path = '/Script/ShooterGame.AbilityRadiusComponent'
+  const group = { group_path: path, compatible_checksum: 3152283665, object_net_guid: 60 }
+  const cage = '/Characters/Gumshoe/Zone_Gumshoe_Q_Cage'
+  const anchor = '/Characters/Deadeye/GameObject_Deadeye_E_Teleporter_Tether'
+  const registry = table('net_guids', [
+    { net_guid: 60, path: 'AbilityRadius', outer_net_guid: 30 },
+    { net_guid: 61, path: 'AbilityRadius', outer_net_guid: 40 },
+  ])
+  const actors = table('actors', [actor(10, '/Characters/Deadeye/Deadeye_PC'), actor(30, cage, 10),
+    actor(40, anchor, 10), close(40, 600), close(30, 800), actor(30, cage, 900)])
+  const fields = table('fields', [
+    field(10, 30, 'RuntimeRadius', 343, group), field(10, 40, 'Instigator', 10),
+    field(10, 40, 'RuntimeRadius', 1800, { ...group, object_net_guid: 61 }),
+    ...[{ compatible_checksum: 1 }, { compatible_checksum: undefined }, { group_path: 'other' },
+      { object_net_guid: 61 }].map(extra => field(10, 30, 'RuntimeRadius', 900, { ...group, ...extra })),
+    field(20, 30, 'RuntimeRadius', 400, group),
+  ])
+  const movement = table('movement', [move(10)])
+  const doc = await loadFiles([fields, actors, movement, registry, manifest()])
+  const [smoke, later] = doc.events.filter(e => e.kind === 'smoke')
+  const tether = doc.events.find(e => e.summon)
+  assert.deepEqual([smoke.radius, smoke.referenceRadius, later.radius, later.referenceRadius], [343, undefined, undefined, 345])
+  assert.deepEqual([tether.radius, tether.slot, tether.p, tether.end], [1800, 5, 1, 600])
+
+  const events = ndjson('events', [
+    { type: 'actor_spawned', time_ms: 10, actor_net_guid: 30, replication_class_path: cage, location: [20, 40, 2] },
+    { type: 'export_group_received', time_ms: 10, actor_net_guid: 30, object_net_guid: 60,
+      export_group_path: path, payload: { RuntimeRadius: 344 } },
+  ])
+  const source = checksum => manifest({ adapter: { net_guid_rows_read: 2 },
+    net_field_export_groups: [{ path, fields: [{ name: 'RuntimeRadius', compatible_checksum: checksum }] }] })
+  for (const [checksum, radius] of [[3152283665, 344], [1, undefined]]) {
+    const data = await loadFiles([ndjson('movement', [move(10)]), registry, events, source(checksum)])
+    assert.equal(data.events.find(e => e.kind === 'smoke').radius, radius)
+  }
+})
+
 test('screen activation windows, independently broken sections and paired tripwires respect observed lifetimes', async () => {
   const actors = table('actors', [actor(10, '/Characters/Pandemic/Pandemic_PC'), actor(20, '/Characters/Gumshoe/Gumshoe_PC'),
     actor(30, '/Characters/Pandemic/GameObject_Pandemic_E_SmokeScreenManager'),

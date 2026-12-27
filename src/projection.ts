@@ -1,7 +1,7 @@
 import classes from './classes.js'
 import { ViewerError } from './i18n.js'
 import { ActorHistory } from './interchange-actors.js'
-import { ammoLayouts, Fields, firingTags, firingWeapon, shot } from './interchange-fields.js'
+import { componentLayouts, Fields, firingTags, firingWeapon, shot } from './interchange-fields.js'
 import { Gear } from './interchange-gear.js'
 import { MotionReader, resetPose } from './interchange-motion.js'
 import type { Reset } from './interchange-motion.js'
@@ -52,7 +52,7 @@ export class Projection {
   private spike = new SpikeObservations(this.actors)
   private fields = new Fields(this.gear, this.diagnostics, this.rpc.bind(this), this.prop.bind(this))
   private tags: Map<number, string>
-  private ammoLayouts: Map<string, Row>
+  private layouts: Map<string, Row>
   private motion?: MotionReader
   private end = 0
   readonly tables: Record<string, number> = {}
@@ -60,7 +60,7 @@ export class Projection {
 
   constructor(private manifest: Row, private mode: 'valplay' | 'jsonl', private fieldCompanion = false) {
     this.tags = firingTags(manifest)
-    this.ammoLayouts = ammoLayouts(manifest)
+    this.layouts = componentLayouts(manifest)
     if (Array.isArray(manifest.players)) for (const player of manifest.players) {
       if (!record(player) || !time(player.actor_net_guid) || !player.actor_net_guid) continue
       this.roster.add(player.actor_net_guid)
@@ -108,7 +108,9 @@ export class Projection {
   private prop(t: number, id: number, k: string, v: unknown, group?: string, component = 0) {
     if (component && component !== id && classes.actorOnly.includes(k)) return
     if (k === 'SpawnedCharacter' && time(v) && v) this.claim(v, id)
-    else if (k === 'Subject') this.rounds.subject(id, v)
+    else if (k === 'RuntimeRadius' && group === '/Script/ShooterGame.AbilityRadiusComponent' && finite(v)) {
+      this.actors.radius(t, id, component, v)
+    } else if (k === 'Subject') this.rounds.subject(id, v)
     else if (k === '241' && group === '/Script/ShooterGame.BombTeamComponent' && !this.teamConflicts.has(id)) {
       const code = record(v) && v.BitCount === 8 ? v.Data : v
       const value = code === 0 || code === 'AA==' ? 'Red' : code === 1 || code === 'AQ==' ? 'Blue' : undefined
@@ -210,11 +212,15 @@ export class Projection {
       this.actors.actor(t, id, r.type === 'actor_spawned', str(r.replication_class_path), vector(r.location),
         record(r.rotation) ? num(r.rotation.yaw) : undefined)
     } else if (r.type === 'export_group_received' && record(r.payload)) {
-      const layout = this.ammoLayouts.get(str(r.export_group_path) ?? '')
+      const group = str(r.export_group_path)
+      const layout = this.layouts.get(group ?? '')
       if (layout && typeof layout.field_name === 'string' && Object.hasOwn(r.payload, layout.field_name)) {
-        this.gear.ammo(t, id, { ...layout, object_net_guid: r.object_net_guid }, r.payload[layout.field_name])
+        this.fields.receive(t, id, { ...layout, group_path: group, object_net_guid: r.object_net_guid,
+          value_f64: r.payload[layout.field_name] })
       }
-      for (const [k, v] of Object.entries(r.payload)) this.prop(t, id, k, v, str(r.export_group_path), num(r.object_net_guid) ?? 0)
+      for (const [k, v] of Object.entries(r.payload)) {
+        if (k !== 'RuntimeRadius') this.prop(t, id, k, v, group, num(r.object_net_guid) ?? 0)
+      }
     } else if (r.type === 'valorant_shot_received' && record(r.shot)) {
       const s = r.shot
       if (!time(s.firing_player_state)) return
