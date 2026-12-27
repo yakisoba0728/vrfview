@@ -39,6 +39,8 @@ function skillIcon(board: Board, event: ReplayEvent, frame: Frame, point: Point,
 export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   const { ctx, layers, camera } = board
   const position = positionAt(e, frame.t)
+  if (e.kind === 'wall' && e.times && frame.t < e.times[0] && !e.segments &&
+      (!position || position[0] === e.points?.[0][0] && position[1] === e.points[0][1])) return
   const q = position && project(m, position)
   if (e.targeting) {
     if (!layers.targeting || !q || !position) return
@@ -65,11 +67,13 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     return
   }
   if (e.summon) {
-    if (!q || !layers.summon) return
-    if (layers.spike && frame.spike?.carrierProxy && frame.spike.carrier === e.p && e.slot === 4) return
+    if (!q || !position || !layers.summon) return
+    const player = frame.players.find(p => p.id === e.p)
+    const spike = frame.spike
+    if (layers.spike && spike?.carrierProxy === 'Wingman' && spike.at && e.p && spike.carrier === e.p &&
+        (e.effectAgent ?? player?.agent) === 'AggroBot' && e.slot === 4 && spike.at.every((x, i) => x === position[i])) return
     const range = e.radius ?? e.referenceRadius
     if (range) {
-      const player = frame.players.find(p => p.id === e.p)
       ctx.save()
       if (!e.radius) ctx.setLineDash([5, 4])
       ring(ctx, q, range * camera.scale, 1, color(side(player?.team, frame.round)) + '90', 1.4)

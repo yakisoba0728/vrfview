@@ -152,7 +152,7 @@ export class SpikeObservations {
       if (p) return { p }
       const life = id && this.actors.life(id, t)
       if (!life || actorName(life.path) !== 'Pawn_Aggrobot_SeekerNade' || agentCode(life.path) !== 'AggroBot') return
-      const caster = this.actors.caster(life, t, t + 1, resolve)
+      const caster = this.actors.caster(life, t, resolve)
       return { viaProxy: 'Wingman' as const, p: caster && players[caster - 1].agent === 'AggroBot' ? caster : undefined }
     }
     for (const e of events) {

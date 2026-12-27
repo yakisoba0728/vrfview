@@ -88,6 +88,7 @@ export type ReplayEvent = {
   section?: 0 | 1 | 2 | null
   viaProxy?: 'Wingman'
   summon?: true
+  openedAt?: number
   targeting?: 'cursor' | 'single' | 'multi'
   ammo?: number
   burst?: number
@@ -278,6 +279,7 @@ export function validate(value: unknown): Bundle {
           ['carry', 'planting', 'plant', 'defusing', 'defuse'].includes(e.kind), 'spike proxy')
         check(e.summon === undefined || e.summon === true && e.kind === 'ability' &&
           finite(e.slot) && [3, 4, 5, 9].includes(e.slot) && e.end !== undefined && e.at !== undefined, 'summon')
+        check(e.openedAt === undefined || e.summon && timestamp(e.openedAt) && e.openedAt <= e.t, 'summon opening')
         if (e.targeting !== undefined) {
           check(e.kind === 'ability' && !e.summon && id(e.p) && (e.slot === 5 || e.slot === 9) &&
             e.at !== undefined && (e.targeting === 'single' || e.targeting === 'multi' ||

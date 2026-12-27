@@ -834,3 +834,36 @@ test('JSONL, Valplay and a v1 round trip agree on zero, interruption and invalid
     }), ['1/1/4/11', '-/1/-/11', '-/-/-/11', '-/-/0/0', '-/-/-/-', '-/-/-/-', '-/-/0/0', '1/1/4/11'])
   }
 })
+
+test('motion-only anchors start at their first point and screen activations cannot borrow later positions or owners', async () => {
+  const actors = table('actors', [
+    actor(10, '/Characters/Pandemic/Pandemic_PC'), actor(20, '/Characters/AggroBot/AggroBot_PC'),
+    actor(30, '/Characters/Pandemic/GameObject_Pandemic_E_SmokeScreenManager'),
+    actor(40, '/Characters/Deadeye/GameObject_Deadeye_E_Teleporter_Tether', 100, null),
+    actor(41, '/Characters/Deadeye/GameObject_Deadeye_E_Teleporter_Tether', 100, null),
+    actor(50, '/Characters/AggroBot/Pawn_Aggrobot_SeekerNade', 100), actor(51, '/BombEquippable', 100),
+    close(30, 600), close(40, 600), close(41, 600),
+  ])
+  const registry = table('net_guids', [{ net_guid: 80, path: 'AbilityRadius', outer_net_guid: 40 }])
+  const fields = table('fields', [
+    field(100, 40, 'RuntimeRadius', 1800, { object_net_guid: 80, compatible_checksum: 3152283665,
+      group_path: '/Script/ShooterGame.AbilityRadiusComponent' }),
+    field(100, 50, 'Instigator', 20), field(110, 30, 'WallActivated', true), field(120, 30, 'WallActivated', false),
+    field(130, 30, 'WallActivated', true), field(140, 50, 'Instigator', 0),
+    ...rpc(150, 30, 'MulticastAddSmokeScreenPoint', { Translation: '(25,55,0)' }),
+    ...[150, 180].map(t => field(t, 40, 'ReplicatedMovement', JSON.stringify({ location: [t, 2, 3] }))),
+    field(200, 51, 'Owner', 50), field(250, 30, 'Instigator', 10), field(300, 30, 'WallActivated', false),
+    field(350, 30, 'WallActivated', true), field(400, 30, 'Instigator', 0),
+    field(600, 41, 'ReplicatedMovement', JSON.stringify({ location: [600, 2, 3] })),
+  ])
+  const doc = await loadFiles([fields, actors, registry, table('movement', [move(10), move(20)]), manifest()])
+  const [anchor] = doc.events.filter(e => e.summon)
+  assert.deepEqual([anchor.openedAt, anchor.t, anchor.end, anchor.radius], [100, 150, 600, 1800])
+  assert.deepEqual([anchor.at, anchor.motion], [[150, 2, 3], [180, 180, 2, 3]])
+  assert.equal(doc.provenance.diagnostics.noEffectPosition, 1)
+  assert.deepEqual(doc.events.filter(e => e.kind === 'wall').map(e => [e.at, e.p]), [
+    [undefined, undefined], [undefined, undefined], [[25, 55, 0], 1],
+  ])
+  const carry = doc.events.find(e => e.kind === 'carry')
+  assert.deepEqual([carry.viaProxy, carry.p], ['Wingman', undefined])
+})

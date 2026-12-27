@@ -6,6 +6,7 @@ from collections import defaultdict
 
 from .lifetimes import ActorClasses, path_at
 from .observations import class_name, coords, item, xyz
+from .source import timestamp
 
 
 class Actors:
@@ -37,7 +38,7 @@ class Actors:
         return life.end if life else None
 
     def observe(self, guid, time, name, value):
-        if name in ("Instigator", "Owner") and value:
+        if name in ("Instigator", "Owner") and timestamp(value):
             self.references[guid].append((time, name, value))
         elif name == "ReplicatedMovement" and isinstance(value, str):
             try:
@@ -51,30 +52,24 @@ class Actors:
             else:
                 self.diag["unplacedMotion"] += 1
 
-    def unique(self, guid, name, t, end):
-        lifetime = self.current(guid, t)
-        start = lifetime.start if lifetime else t
-        if lifetime and lifetime.end is not None:
-            end = min(end, lifetime.end) if end is not None else lifetime.end
-        refs = {
-            value
-            for at, field, value in self.references.get(guid, ())
-            if field == name and start <= at and (end is None or at < end)
-        }
-        return next(iter(refs)) if len(refs) == 1 else None
+    def binding(self, guid, name, t):
+        life = self.current(guid, t)
+        if not life and guid in self.lives:
+            return None
+        latest, result = life.start if life else 0, None
+        for at, field, value in self.references.get(guid, ()):
+            if field == name and latest <= at <= t:
+                latest, result = at, value
+        return result
 
-    def caster(self, guid, t, end, pawns):
-        body = self.unique(guid, "Instigator", t, end)
+    def caster(self, guid, t, pawns):
+        body = self.binding(guid, "Instigator", t)
         if body in pawns:
             return pawns[body]
         if class_name(self.path(body, t)) not in ("Smonk_PostDeath_PC", "Rift_TargetingForm_PC"):
             return None
-        # Post-death Clove and Astra's targeting form have their own pawn.
-        life = self.current(body, t)
-        if not life:
-            return None
-        parent = self.unique(body, "Instigator", t, life.end)
-        owner = self.unique(body, "Owner", t, life.end)
+        parent = self.binding(body, "Instigator", t)
+        owner = self.binding(body, "Owner", t)
         return pawns.get(parent) if owner not in pawns or owner == parent else None
 
     def moving(self, guid, start, end, at=None):

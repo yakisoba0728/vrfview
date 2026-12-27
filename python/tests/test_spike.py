@@ -91,6 +91,10 @@ class SpikeTests(unittest.TestCase):
             self.assertEqual(result, {"kind": "defuse", "t": t, **expected})
         self.actors.observe(7, 430, "Instigator", 12)
         self.assertNotIn("p", self.spike._operator(7, 440))
+        self.actors.observe(7, 450, "Instigator", 11)
+        self.actors.observe(7, 460, "Instigator", 0)
+        self.assertEqual(self.spike._operator(7, 465), {"viaProxy": "Wingman"})
+        self.assertEqual(self.spike._operator(7, 455), {"viaProxy": "Wingman", "p": 1})
 
     def test_handoffs_bound_motion_before_resolving_the_next_carrier(self):
         self.actors.observe(7, 130, "Instigator", 11)

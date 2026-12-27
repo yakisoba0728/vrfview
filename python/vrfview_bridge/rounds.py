@@ -106,7 +106,7 @@ class CastArrays:
                 and players[cast.player - 1]["agent"] == agent(path)
                 and effects.current(actor, cast.seen)
             ):
-                owner = effects.caster(actor, cast.seen, cast.seen + 1, pawns)
+                owner = effects.caster(actor, cast.seen, pawns)
             if owner == cast.player:
                 yield cast
             else:

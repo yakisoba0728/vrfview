@@ -52,7 +52,7 @@ def _caster(row, actors, players, pawns, subjects):
         form = actors.current(owner, t)
         if not form or class_name(form.row.get("class_path")) != "Smonk_PostDeath_PC":
             return
-        player = actors.caster(owner, t, t + 1, pawns)
+        player = actors.caster(owner, t, pawns)
     elif not player or subjects.get(row["subject"]) != player:
         return
     if player and players[player - 1]["agent"] == ability[0]:

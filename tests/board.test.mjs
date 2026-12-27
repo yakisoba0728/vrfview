@@ -259,3 +259,28 @@ test('map targeting holds observed cursor motion and replaces the selection with
   assert.deepEqual(board.hotspots.slice(1).map(h => h.q), confirmed.points)
   assert.equal(board.paint.filter(([key, img]) => key === 'drawImage' && img === art).length, 3)
 })
+
+test('the first screen vertex cannot be painted or hovered in advance, including legacy start positions', () => {
+  const wall = { kind: 'wall', t: 100, end: 300, points: [[50, 70]], times: [150] }
+  for (const t of [130, 150, 149]) for (const at of [undefined, [50, 70, 0]]) {
+    const b = scene()
+    b.layers.ability = false
+    effect(b, { ...wall, at }, { t, players: [] }, m)
+    assert.equal(b.hotspots.length, Number(t === 150))
+    assert.equal(b.paint.length > 0, t === 150)
+  }
+})
+
+test('only the matching Wingman at a drawable Spike position can displace a summon marker', () => {
+  const at = [40, 80, 0]
+  for (const [effectAgent, p, carrier, location, hidden] of [
+    ['Guide', undefined, undefined, at, false], ['AggroBot', undefined, undefined, at, false],
+    ['AggroBot', 1, 1, undefined, false], ['AggroBot', 1, 1, [80, 40, 0], false], ['AggroBot', 1, 1, at, true],
+  ]) {
+    const b = scene()
+    b.layers.ability = false
+    effect(b, { t: 100, kind: 'ability', slot: 4, p, at, effectAgent, summon: true },
+      { t: 150, players: [], spike: { carrierProxy: 'Wingman', carrier, at: location } }, m)
+    assert.equal(b.hotspots.length, hidden ? 0 : 1)
+  }
+})

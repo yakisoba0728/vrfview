@@ -247,6 +247,39 @@ class EffectsTests(unittest.TestCase):
         )
         self.assertEqual(effects.zones[1]["points"], [[10, 0], [20, 0]])
 
+    def test_a_screen_never_uses_a_future_point_or_instigator(self):
+        effects = scene(actor(11, SCREEN, "Pandemic"))
+        for t, enabled in [(110, True), (120, False), (130, True), (300, False), (350, True)]:
+            effects.observe(11, t, "WallActivated", enabled)
+        effects.observe(11, 250, "Instigator", 30)
+        effects.wall(11, [(150, [10, 0, 0]), (160, [20, 0, 0])])
+        effects.attribute({30: 1}, [{"agent": "Pandemic"}])
+        self.assertEqual(
+            [(e.get("at"), e.get("p")) for e in effects.zones], [(None, None), (None, None), ([10, 0, 0], 1)]
+        )
+
+    def test_tether_without_spawn_requires_a_first_in_life_position(self):
+        rows = [
+            {"actor_net_guid": 11, "source": "ReplicatedMovement", "time_ms": t, "x": t, "y": 2, "z": 3}
+            for t in (80, 150, 180, 600)
+        ]
+        for direct in [True, False]:
+            objects = [
+                actor(g, "GameObject_Deadeye_E_Teleporter_Tether", "Deadeye", x=None) for g in (11, 12)
+            ]
+            effects = scene(*objects, views={} if direct else {"actor_tracks": rows})
+            effects.observe(11, 100, "RuntimeRadius", 1800)
+            if direct:
+                for row in rows:
+                    t = row["time_ms"]
+                    effects.observe(11, t, "ReplicatedMovement", json.dumps({"location": [t, 2, 3]}))
+            effects.attach_movement()
+            effects.attribute({}, [])
+            (e,) = effects.zones
+            self.assertEqual((e["openedAt"], e["t"], e["end"], e["radius"]), (100, 150, 600, 1800))
+            self.assertEqual((e["at"], e["motion"]), ([150, 2, 3], [180, 180, 2, 3]))
+            self.assertEqual(effects.diag["noEffectPosition"], 1)
+
     def test_post_death_smoke_requires_a_consistent_proxy(self):
         for owner, expected in ((10, 1), (20, None)):
             effects = scene(

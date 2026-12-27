@@ -223,8 +223,7 @@ class SpikeLog:
         path = life and life.row.get("class_path")
         if class_name(path) != "Pawn_Aggrobot_SeekerNade" or agent(path) != "AggroBot":
             return {}
-        # Do not credit an Instigator first written after the interaction.
-        player = self.actors.caster(guid, t, t + 1, self.pawns)
+        player = self.actors.caster(guid, t, self.pawns)
         if player and self.players[player - 1]["agent"] != "AggroBot":
             player = None
         return item(p=player, viaProxy="Wingman")

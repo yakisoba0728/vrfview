@@ -19,6 +19,7 @@ class Effects(Actors):
     def __init__(self, source, views):
         super().__init__(source, views.get("actor_tracks", ()))
         self.placed = defaultdict(list)
+        self.unlocated = []
         self.zones = []
         self.toggles = defaultdict(list)
         self.fades = defaultdict(list)
@@ -97,6 +98,14 @@ class Effects(Actors):
                     guid, life.row, {"kind": "ability", "slot": slot, "summon": True}, times[first], end
                 )
         self.pawn_tracks.clear()
+        for guid, row, info, start, end in self.unlocated:
+            times = self.times.get(guid, ())
+            first = bisect_left(times, start)
+            if first < len(times) and times[first] < end:
+                self._zone(guid, row, dict(info, openedAt=start), times[first], end)
+            else:
+                self.diag["noEffectPosition"] += 1
+        self.unlocated.clear()
 
     def _zone(self, guid, row, info, start, end):
         if info.get("summon") and end is None:
@@ -112,6 +121,9 @@ class Effects(Actors):
         ):
             # The empty slow patch opens at world zero with zero scale and no fragments.
             pose = {}
+        if info.get("summon") and "at" not in pose and "openedAt" not in info:
+            self.unlocated.append((guid, row, info, start, end))
+            return
         if not pose:
             self.diag["noEffectPosition"] += 1
             return
@@ -146,8 +158,8 @@ class Effects(Actors):
         name = agent(source)
         if not name:
             return
-        start, end = event["t"], event.get("end")
-        player = self.caster(guid, start, end, pawns)
+        start = event.get("openedAt", event["t"])
+        player = self.caster(guid, start, pawns)
         if player and players[player - 1]["agent"] == name:
             event["p"] = player
         elif any(p["agent"] == name for p in players):
@@ -155,7 +167,7 @@ class Effects(Actors):
         if name == "Gumshoe" and event["kind"] == "trap" and "cage" in class_name(source).lower():
             event["slot"] = 4
         if name == "Deadeye" and event["kind"] == "ground":
-            owner = self.unique(guid, "Owner", start, end)
+            owner = self.binding(guid, "Owner", start)
             leaf = class_name(self.path(owner, start))
             if leaf.startswith("Gun_Deadeye_X_Giantslayer"):
                 event["slot"] = 9
@@ -169,7 +181,7 @@ class Effects(Actors):
         for guid, entries in self.placed.items():
             for event, path in entries:
                 self.hint(guid, event, pawns, players, path)
-                sizes = self.radii.get((guid, event["t"], path))
+                sizes = self.radii.get((guid, event.get("openedAt", event["t"]), path))
                 if sizes and (
                     class_name(path) in RUNTIME_RADII
                     or (event.get("referenceRadius") and class_name(path).startswith("Patch_"))
@@ -179,7 +191,7 @@ class Effects(Actors):
                     if len(sizes) == 1 and (size := next(iter(sizes))) > 0:
                         event["radius"] = size
                 if class_name(path) in TRIPWIRES and event.get("at"):
-                    key = self._wire_key(guid, event["t"], event.get("end"), class_name(path))
+                    key = self._wire_key(guid, event["t"], class_name(path))
                     if key:
                         wires[key].append(event)
                 for t in self.fades.get(guid, ()):
@@ -188,9 +200,9 @@ class Effects(Actors):
                         break
         self._geometry(wires)
 
-    def _wire_key(self, guid, t, end, leaf):
-        owner = self.unique(guid, "Owner", t, end)
-        body = self.unique(guid, "Instigator", t, end)
+    def _wire_key(self, guid, t, leaf):
+        owner = self.binding(guid, "Owner", t)
+        body = self.binding(guid, "Instigator", t)
         return (t, leaf, owner, body) if owner and body else None
 
     def _geometry(self, wires):
@@ -200,7 +212,7 @@ class Effects(Actors):
             if not at:
                 continue
             if leaf == SECTION:
-                owner = self.unique(guid, "Owner", life.start, life.end)
+                owner = self.binding(guid, "Owner", life.start)
                 angle = life.row.get("spawn_yaw")
                 for event, path in self.placed.get(owner, ()):
                     if class_name(path) != BARRIER or not finite(angle) or not _active(event, life.start):
@@ -212,7 +224,7 @@ class Effects(Actors):
                     event.setdefault("segments", []).append(item(t=life.start, end=end, points=endpoints))
                     event["estimate"] = True
             else:
-                key = self._wire_key(guid, life.start, life.end, leaf.removesuffix("_SecondWire"))
+                key = self._wire_key(guid, life.start, leaf.removesuffix("_SecondWire"))
                 if key:
                     anchors[key].append((life, at))
         for key, matches in anchors.items():
@@ -328,7 +340,9 @@ class Effects(Actors):
     def _wall(self, guid, t, end, vertices, existing=None, slot=None):
         event = existing
         if event is None:
-            event = item(t=t, kind="wall", at=vertices[0][1], end=end, slot=slot)
+            event = item(
+                t=t, kind="wall", at=vertices[0][1] if vertices[0][0] <= t else None, end=end, slot=slot
+            )
             self.zones.append(event)
             self.placed[guid].append((event, None))
         event["points"] = [pt[:2] for _, pt in vertices]

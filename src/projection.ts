@@ -45,7 +45,7 @@ export class Projection {
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
     ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,
-    malformedEffects: 0, invalidPhaseOrder: 0, duplicateBoundaries: 0, unsegmented: 0, unplacedCast: 0, verifiedKillCredit: 0,
+    malformedEffects: 0, noEffectPosition: 0, invalidPhaseOrder: 0, duplicateBoundaries: 0, unsegmented: 0, unplacedCast: 0, verifiedKillCredit: 0,
   }
   private actors = new ActorHistory()
   private rounds = new RoundObservations()
@@ -290,7 +290,7 @@ export class Projection {
     this.fields.flush()
     this.motion?.flush()
     const { tracks, players, resolve, anonymous } = this.players()
-    const events = this.actors.effects(resolve, players)
+    const events = this.actors.effects(resolve, players, this.diagnostics)
     const declared = time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0
     const duration = Math.max(this.end, declared)
     const owner = (id: number, t: number) => {
@@ -298,7 +298,7 @@ export class Projection {
       if (p) return p
       const life = this.actors.life(id, t)
       if (!life || !forms.has(actorName(life.path))) return
-      const caster = this.actors.caster(life, t, t + 1, resolve)
+      const caster = this.actors.caster(life, t, resolve)
       return caster && players[caster - 1].agent === agentCode(life.path) ? caster : undefined
     }
     const rounds = this.rounds.build(duration, events, resolve, owner, this.diagnostics, this.notes)

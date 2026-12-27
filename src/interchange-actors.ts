@@ -19,13 +19,10 @@ const screen = 'GameObject_Pandemic_E_SmokeScreenManager'
 const wire = /^GameObject_Gumshoe_(?:4|E)_TripWire(_SecondWire)?$/
 const dissipation = ['Multicast Destroy Smoke', 'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke']
 
-function unique(rows: Binding[], end = Infinity) {
-  let result
-  for (const { t, value } of rows) if (t < end && value) {
-    if (result && value !== result) return
-    result = value
-  }
-  return result
+function binding(rows: Binding[], t: number) {
+  let latest: Binding | undefined
+  for (const row of rows) if (row.t <= t && (!latest || row.t >= latest.t)) latest = row
+  return latest?.value
 }
 
 function summon(path: string) {
@@ -127,14 +124,14 @@ export class ActorHistory {
     }
   }
 
-  caster(life: Life, t: number, end: number | undefined, resolve: Resolve) {
-    const source = unique(life.Instigator, end)
+  caster(life: Life, t: number, resolve: Resolve) {
+    const source = binding(life.Instigator, t)
     if (!source) return
     const p = resolve(source)
     if (p) return p
     const form = this.life(source, t)
     if (!form || !['Smonk_PostDeath_PC', 'Rift_TargetingForm_PC'].includes(actorName(form.path))) return
-    const parent = resolve(unique(form.Instigator)), owner = resolve(unique(form.Owner))
+    const parent = resolve(binding(form.Instigator, t)), owner = resolve(binding(form.Owner, t))
     if (parent && (!owner || parent === owner)) return parent
     return
   }
@@ -152,7 +149,7 @@ export class ActorHistory {
     return { at, motion: motion.length ? motion : undefined }
   }
 
-  effects(resolve: Resolve, players: Player[]) {
+  effects(resolve: Resolve, players: Player[], diag: Record<string, number>) {
     for (const [id, frames] of this.replicated) {
       const body = this.samples.get(id)
       if (body) for (let i = 0; i < body.length; i += STRIDE) frames.set(body[i], [body[i + 1], body[i + 2], body[i + 3]])
@@ -165,7 +162,7 @@ export class ActorHistory {
     const wires = new Map<string, ReplayEvent[]>(), anchors = new Map<string, Life[]>(), sections: Life[] = []
     for (const [id, lives] of this.lives) for (const life of lives) {
       const { path, t, end, vertices } = life, leaf = actorName(path)
-      const owner = unique(life.Owner), source = unique(life.Instigator)
+      const owner = binding(life.Owner, t), source = binding(life.Instigator, t)
       const pair = wire.test(leaf) && owner && source ? [t, leaf.replace(/_SecondWire$/, ''), owner, source].join() : ''
       if (leaf === 'GameObject_Thorne_E_Wall_Segment_Fortifying') sections.push(life)
       if (pair && leaf.endsWith('_SecondWire') && life.at) {
@@ -177,7 +174,7 @@ export class ActorHistory {
           delete e.referenceRadius
           if (life.radius) e.radius = life.radius
         }
-        const p = this.caster(life, e.t, e.end, resolve), name = agentCode(path)
+        const p = this.caster(life, e.openedAt ?? e.t, resolve), name = agentCode(path)
         if (p && name && players[p - 1].agent === name) e.p = p
         if (name === 'Deadeye' && e.kind === 'ground') {
           const parent = actorName(this.path(owner, e.t))
@@ -205,7 +202,7 @@ export class ActorHistory {
         let current: ReplayEvent | undefined
         for (const change of life.switches) {
           if (change.active && !current) {
-            current = { kind: 'wall', t: change.t, end, at: vertices[0].at, effectAgent: agentCode(path), slot: 5 }
+            current = { kind: 'wall', t: change.t, end, at: vertices[0].t <= change.t ? vertices[0].at : undefined, effectAgent: agentCode(path), slot: 5 }
             add(current)
           } else if (!change.active && current) {
             current.end = change.t
@@ -215,11 +212,14 @@ export class ActorHistory {
       } else {
         const shape = placed(path) ?? (vertices.length ? { kind: 'wall' as const, effectAgent: agentCode(path) } : undefined)
         if (!shape || shape.kind === 'ability' && end === undefined) continue
-        const start = life.at ? t : vertices[0]?.t ?? t
+        const first = samples?.[sampleAfter(samples, t - 1)]
+        const start = life.at ? t : vertices[0]?.t ?? (first !== undefined && first < (end ?? Infinity) ? first : t)
         const position = this.position(id, start, end)
         position.at ??= vertices[0]?.at
+        if (!position.at) { diag.noEffectPosition++; continue }
         if (leaf === 'Patch_Deadeye_E_Slow_Large' && !position.motion && position.at?.every(v => v === 0)) continue
-        if (position.at) add({ ...shape, t: start, end, ...position, ...(shape.kind === 'ability' && { summon: true as const }) })
+        add({ ...shape, t: start, end, ...position, ...(shape.kind === 'ability' && { summon: true as const,
+          openedAt: start > t ? t : undefined }) })
       }
     }
     for (const [key, list] of wires) {
@@ -232,7 +232,7 @@ export class ActorHistory {
       if (stop !== undefined) event.end = Math.min(stop, event.end ?? Infinity)
     }
     for (const { Owner, at, yaw, t, end, broken } of sections) {
-      const barrier = barriers.get(unique(Owner) ?? 0)?.find(e => t >= e.t && t < (e.end ?? Infinity))
+      const barrier = barriers.get(binding(Owner, t) ?? 0)?.find(e => t >= e.t && t < (e.end ?? Infinity))
       if (!barrier || !at || yaw === undefined) continue
       const dx = 130 * Math.sin(yaw * Math.PI / 180), dy = -130 * Math.cos(yaw * Math.PI / 180)
       barrier.estimate = true
