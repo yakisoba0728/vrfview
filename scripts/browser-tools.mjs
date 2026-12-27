@@ -16,9 +16,9 @@ export async function viewerServer(packed, sparse) {
       res.end(packed)
     } else {
       const file = path === '/' ? 'index.html' : path.slice(1)
-      if (!/^(?:[a-z0-9-]+\.(?:html|js|css)|LICENSE|NOTICE\.md)$/.test(file) ||
+      if (!/^(?:[a-z0-9-]+\.(?:html|js|css)|view3d\/[a-z0-9-]+\.js|maps-3d\/maps-manifest\.json|LICENSE|NOTICE\.md)$/.test(file) ||
         !existsSync(join('dist', file))) { res.writeHead(404); res.end(); return }
-      const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[file.split('.')[1]] ?? 'text/plain; charset=utf-8'
+      const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json' }[file.split('.')[1]] ?? 'text/plain; charset=utf-8'
       res.setHeader('Content-Type', mime)
       res.end(readFileSync(join('dist', file)))
     }

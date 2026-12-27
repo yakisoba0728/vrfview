@@ -14,7 +14,7 @@ export async function until(predicate, label, timeout = 15000) {
   throw new Error('Timed out waiting for ' + label)
 }
 
-export async function chromium(profile) {
+export async function chromium(profile, { webgl = false } = {}) {
   const portFile = join(profile, 'DevToolsActivePort')
   // A directory handle keeps long scratch paths below the Linux socket name limit.
   const temp = join(profile, 'temp')
@@ -28,6 +28,8 @@ export async function chromium(profile) {
     '--headless', '--disable-background-networking', '--disable-extensions', '--no-default-browser-check',
     '--no-first-run', '--disable-component-update', '--disable-sync', '--disable-dev-shm-usage',
     '--renderer-process-limit=2', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', '--user-data-dir=' + profile,
+    // Software WebGL is opt-in for the offline, generated test scene on headless CI hosts.
+    ...(webgl ? ['--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader'] : []),
     'about:blank',
   ], { env, stdio: ['ignore', 'ignore', 'pipe'] })
   let failure = '', loadError
