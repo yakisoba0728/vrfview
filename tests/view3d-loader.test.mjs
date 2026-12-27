@@ -14,6 +14,10 @@ const other = new File([triangle().encode()], 'other.glb')
 test('pack URLs retain subpath hosting, discard the replay query and stay inside the fixed directory', () => {
   assert.equal(localMapUrl(base).href, 'https://example.invalid/vrfview/maps-3d/maps-manifest.json')
   assert.equal(localMapUrl(base, entry.file).href, 'https://example.invalid/vrfview/maps-3d/a/small.glb')
+  assert.equal(localMapUrl(base, entry.file, '/packs').href, 'https://example.invalid/packs/a/small.glb')
+  for (const directory of ['https://elsewhere.invalid/', '//elsewhere.invalid', 'javascript:void(0)', '/x?param', '/x#tag']) {
+    assert.throws(() => localMapUrl(base, undefined, directory))
+  }
   for (const invalid of ['//elsewhere/a.glb', '/b.glb', 'a/./b.glb', '../other.glb', '%2e%2e/a.glb']) {
     assert.throws(() => localMapUrl(base, invalid))
   }

@@ -6,7 +6,7 @@ import { affine, normalAxes, sub, uePoint, ueToGltf } from './coords3d.js'
 import type { Bounds3, Mat4 } from './coords3d.js'
 
 export const manifestLimit = 1024 * 1024
-type Reference = { ueCm: Vec, gltfM?: Vec }
+type Reference = { name?: string, ueCm: Vec, gltfM?: Vec }
 export type MapEntry = {
   mapCode: string
   displayName: string
@@ -41,6 +41,7 @@ function bounds(value: unknown): Bounds3 | undefined {
 
 function matrix(value: unknown): Mat4 {
   if (value === undefined) return ueToGltf
+  if (record(value)) value = value.matrix
   if (!Array.isArray(value)) throw new ViewerError('map3dTransform')
   // JSON rows are human-readable. Flat arrays follow glTF column order.
   const rows = value.length === 4 && value.every(v => Array.isArray(v) && v.length === 4)
@@ -58,8 +59,9 @@ function references(value: unknown): Reference[] {
   check(Array.isArray(points))
   return points.map(point => {
     if (!record(point)) return { ueCm: triple(point) }
-    const ueCm = triple(point.ueCm ?? point.position ?? point)
-    return { ueCm, gltfM: point.gltfM === undefined ? undefined : triple(point.gltfM) }
+    const ueCm = triple(point.positionUeCm ?? point.ueCm ?? point.position ?? point)
+    const name = typeof point.name === 'string' ? point.name : undefined
+    return { name, ueCm, gltfM: point.gltfM === undefined ? undefined : triple(point.gltfM) }
   })
 }
 
@@ -83,6 +85,7 @@ export function mapPath(raw: unknown) {
 
 export function parseManifest(value: unknown): MapEntry[] {
   check(record(value) && Array.isArray(value.maps))
+  const standard = matrix(value.transformFromUeCm)
   return value.maps.map(row => {
     check(record(row))
     const { mapCode, displayName, bytes, triangles, sha256 } = row
@@ -94,7 +97,8 @@ export function parseManifest(value: unknown): MapEntry[] {
     const entry: MapEntry = {
       mapCode, displayName, bytes, triangles, sha256: sha256?.toLowerCase(), file: mapPath(row.file),
       ueBoundsCm: bounds(row.ueBoundsCm), gltfBoundsM: bounds(row.gltfBoundsM),
-      transformFromUeCm: matrix(row.transformFromUeCm), referencePointsUeCm: references(row.referencePointsUeCm),
+      transformFromUeCm: row.transformFromUeCm === undefined ? standard : matrix(row.transformFromUeCm),
+      referencePointsUeCm: references(row.referencePointsUeCm),
     }
     if (referenceAlignment(entry).some(p => !p.world.every(finite) || (p.errorM ?? 0) > 0.02)) {
       throw new ViewerError('map3dTransform')

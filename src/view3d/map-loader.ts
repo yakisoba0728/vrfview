@@ -55,18 +55,18 @@ export class MapLoader {
     this.status()
   }
 
-  discover() {
+  discover(directory?: string) {
     return this.load(async signal => {
       let entries: MapEntry[]
       try {
-        const file = await downloadMap(signal)
+        const file = await downloadMap(signal, undefined, directory)
         entries = await readManifest(file)
       } catch { return } // A local pack is optional.
       signal.throwIfAborted()
       const entry = mapEntry(entries, this.map)
       if (entry) {
         this.status({ key: 'map3dChecking', values: [] })
-        return { entry, file: await downloadMap(signal, entry.file) }
+        return { entry, file: await downloadMap(signal, entry.file, directory) }
       }
       return undefined
     })

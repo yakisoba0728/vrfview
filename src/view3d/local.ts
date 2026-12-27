@@ -3,8 +3,10 @@ import { ViewerError } from '../i18n.js'
 import { glbLimit } from './glb-data.js'
 import { manifestLimit, mapPath } from './manifest.js'
 
-export function localMapUrl(base: string, file?: string) {
-  const root = new URL('./maps-3d/', base)
+export function localMapUrl(base: string, file?: string, directory = './maps-3d/') {
+  const root = new URL(directory, base)
+  if (root.origin !== new URL(base).origin || root.search || root.hash) throw new ViewerError('map3dManifest')
+  if (!root.pathname.endsWith('/')) root.pathname += '/'
   const path = file === undefined ? 'maps-manifest.json' : mapPath(file)
   const url = new URL(path, root)
   if (!/^https?:$/.test(root.protocol) || url.origin !== root.origin || !url.pathname.startsWith(root.pathname) ||
@@ -12,9 +14,9 @@ export function localMapUrl(base: string, file?: string) {
   return url
 }
 
-export async function downloadMap(signal: AbortSignal, file?: string) {
+export async function downloadMap(signal: AbortSignal, file?: string, directory?: string) {
   const limit = file ? glbLimit : manifestLimit
-  const response = await fetch(localMapUrl(location.href, file), {
+  const response = await fetch(localMapUrl(location.href, file, directory), {
     mode: 'same-origin', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(file ? 120000 : 8000)]),
   })

@@ -61,6 +61,17 @@ test('map selection matches internal and localized names and declines ambiguous 
   assert.equal(mapPath('./maps-3d/maps/바인드 A.glb'), 'maps/바인드 A.glb')
 })
 
+test('Windows extraction entries inherit or override row-major transform descriptors and named UE references', () => {
+  const transformFromUeCm = { matrix: rows, matrixConvention: 'row-major, column vector [x,y,z,1]' }
+  const referencePointsUeCm = [{ name: 'Site C', positionUeCm: [100, 200, 300] }]
+  const [a, b] = parseManifest({ transformFromUeCm, maps: [{ ...map, referencePointsUeCm },
+    { ...map, referencePointsUeCm, transformFromUeCm: { matrix: rows.map((r, i) => i ? r : [0, 0.01, 0, 2]) } }] })
+  assert.equal(a.referencePointsUeCm[0].name, 'Site C')
+  close(referenceAlignment(a)[0].world, [9, 4, -1])
+  close(referenceAlignment(b)[0].world, [4, 4, -1])
+  assert.throws(() => parseManifest({ transformFromUeCm: {}, maps: [] }), /4×4/)
+})
+
 test('reject invalid manifest metadata, transforms, reference pairs and nonlocal paths', () => {
   for (const file of ['//server/a.glb', '/a.glb', 'a/../b.glb', 'a%2Fb.glb', 'file:x.glb', 'x\\y.glb',
     'a.glb#z', 'a.glb?b.glb', 'data:x.glb', 'a//b.glb', 'a.gltf', 'https://example.invalid/a.glb']) {
