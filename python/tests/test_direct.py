@@ -195,6 +195,44 @@ class DirectTests(unittest.TestCase):
         for clock, duplicate, expected in [(108, False, 1), (109, False, 2), (108, True, 2)]:
             kill = {"kind": "kill", "t": 100, "p": 2, "target": 2}
             hit = {"kind": "damage", "t": 108, "p": 1, "target": 2, "lethal": True, "weapon": "Fall damage"}
-            match_hits([{"start": 0}], [kill, hit] + ([hit] if duplicate else []), Counter(), {(1, clock)})
+            match_hits([{"start": 0}], [kill, hit] + ([hit] if duplicate else []), Counter(), {(1, clock): 1})
             self.assertEqual(kill["p"], expected)
             self.assertEqual(kill.get("weapon"), "Fall damage" if expected == 1 else None)
+
+    def test_measured_credit_is_consumed_once(self):
+        def credits(delta, first=2, second=3):
+            kills = [
+                {"t": 500, "kind": "kill", "p": p, "target": v} for p, v in ((first, 2), (second, second))
+            ]
+            hits = [{"t": 510, "kind": "damage", "p": 1, "target": p, "lethal": True} for p in (2, 3)]
+            match_hits([{"start": 0}], kills + hits, Counter(), {(1, 510): delta})
+            return [event["p"] for event in kills]
+
+        self.assertEqual(credits(1), [2, 3])
+        self.assertEqual(credits(2), [1, 1])
+        self.assertEqual(credits(1, 1), [1, 3])
+        self.assertEqual(credits(2, 1), [1, 1])
+        self.assertEqual(credits(2, 2, 2), [2, 2])
+
+    def test_positive_counter_needs_a_known_baseline(self):
+        self.rows = [row for row in self.rows if row["time_ms"] != 591]
+        path = self.root / "events.parquet"
+        rows = pq.read_table(path).to_pylist()
+        rows[1]["word0"] = 12
+        pq.write_table(pa.Table.from_pylist(rows), path)
+        self.rpc(
+            608,
+            12,
+            "MulticastNotifyDamage_Base",
+            DamageDealt=60,
+            DamagerPlayerState=2,
+            bDamageKilledTarget=True,
+        )
+        self.field(608, 2, "AggregateKills", 1)
+
+        def credit():
+            return next(e["p"] for e in self.project()["events"] if e["kind"] == "kill")
+
+        self.assertEqual(credit(), 2)
+        self.field(500, 2, "AggregateKills", 0)
+        self.assertEqual(credit(), 1)

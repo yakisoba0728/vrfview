@@ -494,10 +494,30 @@ test('a self-attributed fall needs a unique hit and an aligned kill counter befo
     const kill = replay.killList[0]
     return [kill.p, kill.weapon, player(replay, 650).kills]
   }
-  assert.deepEqual(await run([...hit, score(1)]), [1, 'Fall damage', 1])
-  assert.deepEqual(await run([...hit, score(1, 609)]), [2, undefined, 0])
+  assert.deepEqual(await run([score(0, 100), ...hit, score(1)]), [1, 'Fall damage', 1])
+  assert.deepEqual(await run([...hit, score(1)]), [2, undefined, 0])
+  assert.deepEqual(await run([score(0, 100), ...hit, score(1, 609)]), [2, undefined, 0])
   assert.deepEqual(await run([score(1, 100), ...hit, score(1)]), [2, undefined, 0])
-  assert.deepEqual(await run([...hit, ...hit, score(1)]), [2, undefined, 0])
+  assert.deepEqual(await run([score(0, 100), ...hit, ...hit, score(1)]), [2, undefined, 0])
+})
+
+test('a measured kill increase funds only an unambiguous set of remaining credits', async () => {
+  async function run(delta, first = 20, second = 30, hasHit = true) {
+    const ids = [1, 2, 3]
+    const metadata = manifest({ players: ids.map(id => ({ actor_net_guid: id, character_net_guid: id * 10 })) })
+    const events = table('events', [[first, 20], [second, second]].map(([word0, word1]) =>
+      ({ time1: 500, group: 'characterDeath', word0, word1 })))
+    const movement = table('movement', ids.map(id => move(id * 10)))
+    const hit = id => rpc(510, id, 'MulticastNotifyDamage_Base', { DamageDealt: 60, DamagerPlayerState: 1, bDamageKilledTarget: true })
+    const fields = table('fields', [field(10, 1, 'AggregateKills', 4), ...hasHit ? hit(20) : [], ...hit(30), field(510, 1, 'AggregateKills', 4 + delta)])
+    return new Replay(await loadFiles([metadata, movement, events, fields])).killList.map(e => e.p)
+  }
+  assert.deepEqual(await run(1), [2, 3])
+  assert.deepEqual(await run(2), [1, 1])
+  assert.deepEqual(await run(1, 10), [1, 3])
+  assert.deepEqual(await run(1, 10, 30, false), [1, 3])
+  assert.deepEqual(await run(2, 10), [1, 1])
+  assert.deepEqual(await run(2, 20, 20), [2, 2])
 })
 
 test('diagonal jumps retain both samples and respect the 50 ms playback threshold on seeks', async () => {

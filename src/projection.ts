@@ -39,7 +39,7 @@ export class Projection {
   private recoveries: { t: number, pawn: number }[] = []
   private timerEnds = new Set<string>()
   private killCounts = new Map<number, number>()
-  private increases = new Map<number, Set<number>>()
+  private increases = new Map<number, Map<number, number>>()
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
@@ -129,9 +129,10 @@ export class Projection {
     } else if (Object.hasOwn(scalars, k) && finite(v)) {
       this.updates.push({ state: id, changes: { t, [scalars[k as keyof typeof scalars]]: v } })
     } else if (k === 'AggregateKills' && time(v)) {
-      if (v > (this.killCounts.get(id) ?? 0)) {
-        const times = this.increases.get(id) ?? new Set<number>()
-        times.add(t)
+      const prior = this.killCounts.get(id)
+      if (prior !== undefined && v > prior) {
+        const times = this.increases.get(id) ?? new Map<number, number>()
+        times.set(t, (times.get(t) ?? 0) + v - prior)
         this.increases.set(id, times)
       }
       this.killCounts.set(id, v)
@@ -355,12 +356,12 @@ export class Projection {
   }
 
   private enrichKills(events: ReplayEvent[], rounds: Round[], resolve: Resolve) {
-    const increases = new Map<number, Set<number>>()
+    const increases = new Map<number, Map<number, number>>()
     for (const [state, times] of this.increases) {
       const p = resolve(undefined, state)
       if (p) increases.set(p, times)
     }
-    const verified = (death: ReplayEvent, hit: ReplayEvent) => {
+    const candidate = (death: ReplayEvent, hit: ReplayEvent) => {
       const p = hit.credit ?? hit.p
       return !!p && p !== death.target && (!death.p || death.p === death.target) && hit.t >= death.t &&
         hit.t <= death.t + 50 && increases.get(p)?.has(hit.t) === true
@@ -370,14 +371,34 @@ export class Projection {
       groups[roundIndex(rounds, e.t)].push(e)
     }
     for (const [index, group] of groups.entries()) {
-      const hits = lethalContacts(group, rounds[index], verified)
+      const hits = lethalContacts(group, rounds[index], candidate)
+      const claims = new Map<string, ReplayEvent[]>()
+      const unmatched: ReplayEvent[] = []
       for (const e of group) if (e.kind === 'kill' && e.target) {
         const hit = hits.get(e)
-        if (!hit) { this.diagnostics.unmatchedKillDamage++; continue }
-        if (verified(e, hit)) {
-          e.p = hit.credit ?? hit.p
-          this.diagnostics.verifiedKillCredit++
+        if (e.p && e.p !== e.target) {
+          const times = increases.get(e.p)
+          if (!hit) unmatched.push(e)
+          else if (times?.has(hit.t)) times.set(hit.t, times.get(hit.t)! - 1)
+        } else if (hit && candidate(e, hit)) {
+          const key = (hit.credit ?? hit.p) + '/' + hit.t
+          const list = claims.get(key) ?? []
+          list.push(e)
+          claims.set(key, list)
         }
+      }
+      for (const list of claims.values()) {
+        const hit = hits.get(list[0])!, p = (hit.credit ?? hit.p)!
+        const reserved = unmatched.filter(e => e.p === p && e.t <= hit.t && hit.t <= e.t + 50).length
+        if (list.length + reserved <= increases.get(p)!.get(hit.t)!) {
+          for (const e of list) e.p = p
+          this.diagnostics.verifiedKillCredit += list.length
+        }
+      }
+      for (const e of group) if (e.kind === 'kill' && e.target) {
+        const hit = hits.get(e)
+        const credit = hit?.credit ?? hit?.p
+        if (!hit || credit && e.p && e.p !== credit) { this.diagnostics.unmatchedKillDamage++; continue }
         const { weapon, head, hitRegion, zoomed, wallbang, at } = hit
         Object.assign(e, { weapon, head, hitRegion, zoomed, wallbang, at })
       }

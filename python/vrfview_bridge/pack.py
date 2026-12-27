@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from .combat import attach_engagements, hit_flags, match_hits
@@ -41,7 +41,7 @@ class Projection:
         self.players, self.states, self.pawns, self.subjects = identity(source, redact)
         self.effects = Effects(source, views)
         self.active_ult = {}
-        self.increases = set()
+        self.increases = Counter()
         self.tags = tag_table(source.manifest)
         self.events, self.changes = [], []
         self.balances, self.resets = [], []
@@ -72,8 +72,8 @@ class Projection:
             elif name in SCALARS and state and finite(value):
                 self.changes.append({"t": t, "p": state, SCALARS[name]: value})
             elif name == "AggregateKills" and state and timestamp(value):
-                if value > kills.get(state, 0):
-                    self.increases.add((state, t))
+                if state in kills and value > kills[state]:
+                    self.increases[state, t] += value - kills[state]
                 kills[state] = value
             elif name == "bUltimateActive" and state and type(value) is bool:
                 if value and state not in self.active_ult:

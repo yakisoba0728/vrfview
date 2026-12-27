@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from .observations import item
 from .source import timestamp
@@ -159,28 +159,39 @@ def match_hits(rounds, events, diag, increases=()):
             continue
         index = bisect_right(starts, event["t"]) - 1
         (deaths if event["kind"] == "kill" else lethal)[index, event["target"]].append(event)
+    matched, repairs, unmatched = [], defaultdict(list), defaultdict(list)
+    remaining = Counter(increases)
     for (index, target), kills in deaths.items():
         low, high = (0, 50) if "tactics" in rounds[index] else (-100, 100)
         for kill in kills:
             hits = [hit for hit in lethal[index, target] if low <= hit["t"] - kill["t"] <= high]
-            hit = hits[0] if len(hits) == 1 else {}
+            hit = hits[0] if len(hits) == 1 else None
+            if hit and sum(low <= hit["t"] - other["t"] <= high for other in kills) != 1:
+                hit = None
+            player = kill.get("p")
+            if player and player != target:
+                if hit:
+                    remaining[player, hit["t"]] -= 1
+                else:
+                    unmatched[player].append(kill["t"])
+            if not hit:
+                diag["unmatchedKillDamage"] += 1
+                continue
             credit = hit.get("credit") or hit.get("p")
-            if not hit or sum(low <= hit["t"] - other["t"] <= high for other in kills) != 1:
-                diag["unmatchedKillDamage"] += 1
-                continue
-            # A fall can name the victim in the timeline while the killer receives the point on the damage tick.
-            if (
-                credit
-                and credit != target
-                and kill.get("p") in (None, target)
-                and 0 <= hit["t"] - kill["t"] <= 50
-                and (credit, hit["t"]) in increases
-            ):
-                kill["p"] = credit
+            if credit and credit != target and player in (None, target) and 0 <= hit["t"] - kill["t"] <= 50:
+                repairs[credit, hit["t"]].append(kill)
+            matched.append((kill, hit, credit))
+    for key, candidates in repairs.items():
+        player, t = key
+        reserved = sum(0 <= t - death <= 50 for death in unmatched[player])
+        if len(candidates) + reserved <= remaining[key]:
+            for kill in candidates:
+                kill["p"] = key[0]
                 diag["verifiedKillCredit"] += 1
-            if credit and kill.get("p") and credit != kill["p"]:
-                diag["unmatchedKillDamage"] += 1
-                continue
-            kill.update(
-                {k: hit[k] for k in ("head", "hitRegion", "zoomed", "weapon", "wallbang", "at") if k in hit}
-            )
+    for kill, hit, credit in matched:
+        if credit and kill.get("p") and credit != kill["p"]:
+            diag["unmatchedKillDamage"] += 1
+            continue
+        kill.update(
+            {k: hit[k] for k in ("head", "hitRegion", "zoomed", "weapon", "wallbang", "at") if k in hit}
+        )
