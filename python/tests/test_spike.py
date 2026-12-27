@@ -123,7 +123,7 @@ class SpikeTests(unittest.TestCase):
         )
 
     def test_foreign_field_layouts_are_not_credit_or_progress(self):
-        def fields():
+        def fields(_views):
             for name, checksum, component in [
                 ("Money", 1, 99),
                 ("Money", 2437143533, 99),

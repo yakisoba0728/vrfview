@@ -5,7 +5,7 @@ import { num, str, vector, weapon } from './interchange.js'
 import type { Row } from './interchange.js'
 import { record, timestamp } from './model.js'
 
-const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|ReceivePlayerResurrectEvent|AddSmokeScreenPoint|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
+const rpc = /^(?:Multicast(?:NotifyDamage_(?:Point|Base)|SectionLifeChange|NotifySetLife|NotifyHeal|NotifyOverhealDecay|ResetForRespawn|ReceivePlayerResurrectEvent|ReceivePlayerTemporaryDeathEvent(?:_Point|_Base)?|AddSmokeScreenPoint|SetPhase)|Bomb(?:Planted|Defused|PlantStart|PlantCancel)RPC|ReplayPlayContinuousEffectAtLocation|AbilityCastsThisRound\[\d+\])$/
 const properties = new Set([...Object.keys(classes.checksums).filter(k => !k.includes('.')), '241', 'Multicast Destroy Smoke',
   'MulticastBeginDissipate', 'MulticastStartEndTelegraphAndDestroySmoke'])
 type Call = (t: number, actor: number, component: number, name: string, payload: Row) => void
@@ -39,7 +39,8 @@ export class Fields {
       if (k === 'Contents' || k === 'ItemSlots') return this.gear.slot(t, actor, row, value)
       return this.gear.ammo(t, actor, row, value)
     }
-    const checksum = k === '241' ? 965928656 : Object.hasOwn(classes.checksums, k) ? classes.checksums[k] : undefined
+    const check = k.startsWith('MulticastReceivePlayerTemporaryDeathEvent') ? k.replace(/_(Point|Base)\./, '.') : k
+    const checksum = k === '241' ? 965928656 : Object.hasOwn(classes.checksums, check) ? classes.checksums[check] : undefined
     if (checksum && row.compatible_checksum != null && row.compatible_checksum !== checksum) {
       this.flush()
       this.diag.unverifiedFieldLayout++
@@ -55,6 +56,7 @@ export class Fields {
     const dot = k.indexOf('.'), name = dot === -1 ? k : k.slice(0, dot)
     if (!rpc.test(name)) return
     let member = dot === -1 ? '' : k.slice(dot + 1)
+    if (name.startsWith('MulticastReceivePlayerTemporaryDeathEvent') && member !== 'DownedPlayer' && member !== 'bRecoversInstantly') return
     if (name.startsWith('AbilityCastsThisRound[')) {
       member = member.split('_', 1)[0]
       if (!['Player', 'Round', 'RoundPhase', 'Slot', 'CastTime', 'CastLocation'].includes(member)) return

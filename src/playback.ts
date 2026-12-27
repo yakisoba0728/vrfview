@@ -186,7 +186,7 @@ export class Replay {
       const { id, team, agent, label, role } = p
       const pose = this.pose(id, death?.t ?? t, !!death)
       return {
-        ...change, id, team, agent, label, role, pose, deadAt: death?.t, death,
+        ...change, id, team, agent, label, role, pose, deadAt: death?.t, death, temporary: death ? undefined : change?.temporary,
         deathPosition: death && (location(pose) ?? death.at),
         roundKills: tally.kills, roundDamage: tally.damage, clutch: clutch?.against,
         kills: stats?.kills ?? 0, deaths: stats?.deaths ?? 0,

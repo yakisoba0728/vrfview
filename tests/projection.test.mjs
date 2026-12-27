@@ -196,7 +196,7 @@ test('slot transfer follows same-tick shield state, regeneration and the observe
     field(2, 10, 'Contents', 30, { handle: 0, group_path: '/Script/ShooterGame.ItemSlot', object_net_guid: 130, compatible_checksum: 914122246 }),
     field(5, 30, 'CurrentRegenPool', 42), ...life(5, { NewLife: 25, bNewAlive: true }),
     ...life(8, { NewLife: 0, bNewAlive: true }), ...life(8, { bNewAlive: true }),
-    field(150, 40, 'BombDefuseState', 1), field(150, 40, 'CurrentDefuser', 20),
+    field(130, 40, 'CurrentDefuser', 10), field(150, 40, 'BombDefuseState', 1), field(150, 40, 'CurrentDefuser', 20),
     field(200, 40, 'CurrentDefuser', 0), field(220, 40, 'BombDefuseState', 0),
     field(350, 40, 'CurrentDefuser', 10), field(350, 40, 'BombDefuseState', 1),
     field(410, 40, 'BombDefuseState', 2),
@@ -214,4 +214,53 @@ test('interleaved bodies use explicit cuts and preserve both sides of a teleport
   const replay = new Replay(await loadFiles([tracks, meta]))
   assert.deepEqual(replay.data.tracks[0].cuts, [120, 340])
   assert.deepEqual([25, 39, 40, 119, 120, 300, 340].map(t => replay.pose(1, t)?.x), [10, 10, 2010, 2011, 2400, 2410, 1800])
+})
+
+test('yaw-only reset poses cut interpolation and temporary deaths preserve KDA across seeks', async () => {
+  const actors = table('actors', [actor(10, '/Characters/Phoenix/Phoenix_PC'), actor(20, '/Characters/Grenadier/Grenadier_PC')])
+  const reset = (t, rotation = '(0,0,0.5)') => rpc(t, 50, 'MulticastResetForRespawn',
+    { ShooterCharacter: 10, 249: rotation, Translation: '(315,42,7)', Scale3D: '(1,1,1)' })
+  const temporary = (t, player, instant) => rpc(t, 50, 'MulticastReceivePlayerTemporaryDeathEvent_Point',
+    { DownedPlayer: player, bRecoversInstantly: instant })
+  const hp = (t, n, component = 90) => rpc(t, 20, 'MulticastSectionLifeChange',
+    { 'LifeChangeEvents[0].ChangedComponent': component, 'LifeChangeEvents[0].LifeResult': n })
+  const registry = table('net_guids', [20, 10].map((outer_net_guid, i) =>
+    ({ net_guid: 90 + i, path: 'HealthDamageSection', outer_net_guid })))
+  const fields = table('fields', [
+    ...reset(100), ...reset(120, '(0.5,0,0)'), ...temporary(300, 1, true), ...temporary(320, 2, false),
+    ...hp(320, 10), ...hp(320, 0), ...hp(330, 75, 91), ...hp(650, 73),
+  ])
+  const events = table('events', [{ time1: 0, group: 'roundStarted', word0: 1 }, { time1: 2500, group: 'roundStarted', word0: 2 }])
+  const movement = table('movement', [move(10), move(20), move(10, 200, 350), move(20, 300)])
+  const replay = new Replay(await loadFiles([manifest(), actors, events, fields, movement, registry]))
+  assert.deepEqual(replay.data.tracks[0].cuts, [100])
+  assert.equal(replay.data.provenance.counts.respawnPoses, 1)
+  assert.equal(replay.pose(1, 99).x, 0)
+  assert.equal(replay.pose(1, 100).x, 315)
+  assert.ok(Math.abs(replay.pose(1, 100).yaw - 60) < 1e-6)
+  assert.equal(player(replay, 300).temporary, 'instant')
+  assert.equal(player(replay, 1500).temporary, undefined)
+  assert.equal(player(replay, 650, 2).temporary, undefined)
+  assert.equal(player(replay, 649, 2).temporary, 'down')
+  assert.equal(player(replay, 649, 2).hp, 0)
+  assert.equal(player(replay, 2500, 2).temporary, undefined)
+  for (const p of replay.frame(330).players) assert.deepEqual([p.deaths, p.deadAt], [0, undefined])
+})
+
+test('a self-attributed fall needs a unique hit and an aligned kill counter before reassignment', async () => {
+  const events = table('events', [{ time1: 0, group: 'roundStarted', word0: 1 },
+    { time1: 600, group: 'characterDeath', word0: 20, word1: 20 }])
+  const movement = table('movement', [move(10), move(20)])
+  const registry = table('net_guids', [{ net_guid: 40, path: 'DmgType_FallDamage_C' }])
+  const hit = rpc(608, 20, 'MulticastNotifyDamage_Base', { DamageType: 40, DamageDealt: 40, DamagerPlayerState: 1, bDamageKilledTarget: true })
+  const score = (n, t = 608) => field(t, 1, 'AggregateKills', n, { compatible_checksum: 1809942570 })
+  async function run(rows) {
+    const replay = new Replay(await loadFiles([manifest(), events, movement, registry, table('fields', rows)]))
+    const kill = replay.killList[0]
+    return [kill.p, kill.weapon, player(replay, 650).kills]
+  }
+  assert.deepEqual(await run([...hit, score(1)]), [1, 'Fall damage', 1])
+  assert.deepEqual(await run([...hit, score(1, 609)]), [2, undefined, 0])
+  assert.deepEqual(await run([score(1, 100), ...hit, score(1)]), [2, undefined, 0])
+  assert.deepEqual(await run([...hit, ...hit, score(1)]), [2, undefined, 0])
 })

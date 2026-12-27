@@ -29,24 +29,40 @@ COLUMNS = (
     "bit_count",
     "raw_bits",
 )
-# Filter dictionary *values*, before Arrow expands millions of rows to Python.
+# Match dictionary entries before expanding the selected rows.
 FIELDS = (
-    r"^(241|Money|NumUltimatePoints|AggregateAssists|CurrentEquippable|NewCurrentEquippable|"
+    r"241|Money|NumUltimatePoints|AggregateAssists|CurrentEquippable|NewCurrentEquippable|"
     r"ItemSlots|Contents|bUltimateActive|MulticastSetPhase\.NewPhase|RoundResults\[\d+\]\."
     r"(WinningTeam|WinningTeamRole|RoundResult|RoundNumber)|"
     r"Owner|Instigator|CurrentDefuser|CurrentDefuseSection|TimeRemainingToExplode|DefuseProgress|PlantedAtSite|"
     r"Bomb(PlantedRPC(\.(BombPlanter|PlantSite|PlantLocation))?|PlantStartRPC\.Planter|"
     r"PlantCancelRPC(\.PlantSite)?|DefusedRPC\.DefusingCharacter)|"
-    r"MulticastReceivePlayerResurrectEvent\.(ResurrectedPlayer|ResurrectorPlayer)|"
-    r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageCauser|DamageDealt|"
-    r"DamageTaken|DamageType|KillCreditPlayerState|DamageImpactLocation|DamageOrigin|bDamageKilledTarget|bIsWallPenetration|DamagedBone)|"
     r"Multicast(NotifyDamage_(Point|Base)|SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
     r"MulticastAddSmokeScreenPoint\.Translation|WallActivated|Multicast Destroy Smoke|"
-    r"MulticastBeginDissipate|MulticastStartEndTelegraphAndDestroySmoke|"
-    r"AbilityCastsThisRound\[\d+\]\.(Player|Round|RoundPhase|Slot|CastTime|CastLocation)(_.+)?|"
-    r"ReplayPlayContinuousEffectAtLocation\.(248|ObjectValues|VectorValues|FloatValues))$"
+    r"MulticastBeginDissipate|MulticastStartEndTelegraphAndDestroySmoke"
 )
+DIRECT = {
+    "lives": (
+        r"MulticastReceivePlayerResurrectEvent\.(ResurrectedPlayer|ResurrectorPlayer)|"
+        r"MulticastReceivePlayerTemporaryDeathEvent(_Point|_Base)?\.(DownedPlayer|bRecoversInstantly)|"
+        r"MulticastResetForRespawn\.(ShooterCharacter|249|Translation|Scale3D)"
+    ),
+    "engagements": r"AggregateKills",
+    "damage_events": (
+        r"MulticastNotifyDamage_(Point|Base)\.(DamagerPlayerState|EquippableUsed|DamageCauser|DamageDealt|"
+        r"DamageTaken|DamageType|KillCreditPlayerState|DamageImpactLocation|bDamageKilledTarget|"
+        r"bIsWallPenetration|DamagedBone)"
+    ),
+    "ability_resources": (
+        r"AbilityCastsThisRound(\[\d+\]\.(Player|Round|RoundPhase|Slot|CastTime|CastLocation)(_.+)?)?"
+    ),
+    "firing": r"ReplayPlayContinuousEffectAtLocation\.(248|ObjectValues|VectorValues|FloatValues)",
+    "firearms": r"CurrentState|AuthResourceAmount",
+    "actor_tracks": r"ReplicatedMovement",
+    "armor": r"CurrentRegenPool|MulticastNotifySetLife\.(NewLife|bNewAlive)",
+    "spike_interactions": r"BombDefuseState",
+}
 
 # No source filenames, account or match identifiers, opaque fields or user-authored strings.
 PUBLIC_NUMBERS = (
@@ -231,8 +247,11 @@ class Export:
                 continue
             yield row["actor_net_guid"], row.get("value_i64")
 
-    def fields(self):
-        source = rows(self.root / "fields.parquet", COLUMNS, pattern=FIELDS, ordinals=True)
+    def fields(self, views=()):
+        selected = [FIELDS, *(expr for key, expr in DIRECT.items() if key not in views)]
+        source = rows(
+            self.root / "fields.parquet", COLUMNS, pattern="^(" + "|".join(selected) + ")$", ordinals=True
+        )
         for row in self._clocked(source, "time_ms"):
             value = next(
                 (

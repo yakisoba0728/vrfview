@@ -123,6 +123,7 @@ export const messages = {
   noArmorBalance: ['Remaining armor unknown', '남은 방어구 수치 미상'], noWeapon: ['Weapon unknown', '무기 정보 없음'],
   weapon: ['Weapon', '무기'], eliminated: ['Eliminated', '사망'], ult: ['Ultimate points', '궁극기 포인트'],
   ultActive: ['Active', '사용 중'], ultReady: ['Ready', '준비 완료'], assists: ['Assists', '어시스트'],
+  temporary: ['Temporary life changes', '일시적 생명 상태 변화'], downed: ['Downed', '쓰러짐'], returned: ['Return', '귀환'],
   objective: ['Spike', '스파이크'], noSpike: ['No Spike activity yet', '아직 스파이크 기록이 없습니다'],
   spikeUnknown: ['Spike data unavailable', '스파이크 정보 없음'], untilExplosion: ['Detonation in {0}s', '폭발까지 {0}초'],
   attemptTime: ['Attempt +{0}s', '시도 후 {0}초'],

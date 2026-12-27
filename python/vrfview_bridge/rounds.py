@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import NamedTuple
 
-from .observations import item
+from .observations import agent, class_name, item, xyz
 from .source import finite, timestamp
 
 TEAMS = ("Red", "Blue")
@@ -52,6 +52,67 @@ class Cast(NamedTuple):
         if self.phase == 3 and live is not None and t >= live:
             return None
         return t if start <= t < stop and t <= self.seen + 50 else None
+
+
+class CastArrays:
+    """Retain sparse member writes and the highest observed multiplicity of each cast."""
+
+    def __init__(self, subjects, diag):
+        self.subjects, self.diag = subjects, diag
+        self.arrays = defaultdict(dict)
+        self.pending = None
+        self.seen = {}
+
+    def observe(self, t, actor, component, name, values):
+        key = actor, component
+        if self.pending and self.pending != (key, t):
+            self.flush()
+        if name == "AbilityCastsThisRound":
+            self.flush()
+            if values.get(""):
+                self.arrays.pop(key, None)
+            return
+        row = self.arrays[key].setdefault(name, {})
+        if "Player" in values:
+            values["Player"] = self.subjects.get(values["Player"])
+        if "CastLocation" in values:
+            values["CastLocation"] = xyz(values["CastLocation"], self.diag)
+        row.update(values)
+        self.pending = key, t
+
+    def flush(self):
+        if not self.pending:
+            return
+        key, t = self.pending
+        self.pending = None
+        counts = Counter()
+        for row in self.arrays[key].values():
+            p, number, slot, clock = (row.get(k) for k in ("Player", "Round", "Slot", "CastTime"))
+            if not p or not timestamp(number) or not timestamp(slot) or not finite(clock) or clock < 0:
+                continue
+            at = row.get("CastLocation")
+            identity = key[0], p, number, slot, clock, tuple(at or ())
+            counts[identity] += 1
+            self.seen.setdefault(
+                (*identity, counts[identity]), Cast(p, number, slot, clock, row.get("RoundPhase"), at, t)
+            )
+
+    def confirmed(self, effects, players, pawns):
+        self.flush()
+        for (actor, *_), cast in self.seen.items():
+            owner = pawns.get(actor)
+            path = effects.classes.get(actor)
+            if (
+                not owner
+                and class_name(path) in ("Smonk_PostDeath_PC", "Rift_TargetingForm_PC")
+                and players[cast.player - 1]["agent"] == agent(path)
+                and effects.current(actor, cast.seen)
+            ):
+                owner = effects.caster(actor, cast.seen, cast.seen + 1, pawns)
+            if owner == cast.player:
+                yield cast
+            else:
+                self.diag["unplacedCast"] += 1
 
 
 class RoundLog:

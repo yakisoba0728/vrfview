@@ -135,7 +135,7 @@ def attach_engagements(reports, rounds, events, states, diag):
                 event["assists"] = assists
 
 
-def match_hits(rounds, events, diag):
+def match_hits(rounds, events, diag, increases=()):
     """Match only unique lethal reports after resolving any explicit kill credit."""
     starts = [r["start"] for r in rounds]
     lethal, deaths = defaultdict(list), defaultdict(list)
@@ -150,13 +150,20 @@ def match_hits(rounds, events, diag):
             hits = [hit for hit in lethal[index, target] if low <= hit["t"] - kill["t"] <= high]
             hit = hits[0] if len(hits) == 1 else {}
             credit = hit.get("credit") or hit.get("p")
+            if not hit or sum(low <= hit["t"] - other["t"] <= high for other in kills) != 1:
+                diag["unmatchedKillDamage"] += 1
+                continue
+            # A fall can name the victim in the timeline while the killer receives the point on the damage tick.
             if (
-                not hit
-                or credit
-                and kill.get("p")
-                and credit != kill["p"]
-                or sum(low <= hit["t"] - other["t"] <= high for other in kills) != 1
+                credit
+                and credit != target
+                and kill.get("p") in (None, target)
+                and 0 <= hit["t"] - kill["t"] <= 50
+                and (credit, hit["t"]) in increases
             ):
+                kill["p"] = credit
+                diag["verifiedKillCredit"] += 1
+            if credit and kill.get("p") and credit != kill["p"]:
                 diag["unmatchedKillDamage"] += 1
                 continue
             kill.update({k: hit[k] for k in ("head", "weapon", "wallbang", "at") if k in hit})

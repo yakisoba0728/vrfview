@@ -64,6 +64,11 @@ class Effects(Actors):
                     self._zone(guid, life.row, info, life.start, life.end)
 
     def attach_movement(self):
+        for guid, data in self.motion.items():
+            if guid not in self.times and guid not in self.pawn_tracks:
+                self.times[guid] = sorted(data)
+                for event, _ in self.placed.get(guid, ()):
+                    event.update(self.moving(guid, event["t"], event.get("end"), event.get("at")))
         for guid, frames in self.pawn_tracks.items():
             data = self.motion[guid]
             data.update({int(t): [x, y, z] for t, x, y, z in frames})

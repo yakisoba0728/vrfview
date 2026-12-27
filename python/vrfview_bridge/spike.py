@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from itertools import pairwise
 
 from .observations import agent, class_name, coords, item, xyz
@@ -36,6 +37,7 @@ class SpikeLog:
         self.calls = {"plant": [], "defuse": []}
         self.sites, self.attempts, self.owners = [], [], []
         self.open = {}
+        self.bombs = defaultdict(list)
 
     def observe(self, t, actor, component, name, values, events):
         value = values.get("")
@@ -59,10 +61,15 @@ class SpikeLog:
         elif name == "Owner" and cls == "BombEquippable" and "spike_carrier" not in self.views:
             self.owners.append((t, self.actors.end(actor, t), value, None))
         elif cls == "TimedBomb":
+            if (
+                "spike_interactions" not in self.views
+                and name in ("BombDefuseState", "CurrentDefuser", "CurrentDefuseSection")
+                and timestamp(value)
+            ):
+                life = self.actors.current(actor, t)
+                self.bombs[actor, life.start if life else None].append((t, name, value))
             if name == "PlantedAtSite":
                 self.sites.append((t, site_name(value)))
-            elif name == "CurrentDefuser" and timestamp(value) and "spike_interactions" not in self.views:
-                self.attempts.append(({"t": t, "kind": "defusing", "active": bool(value)}, value))
             elif name == "CurrentDefuseSection" and type(value) is int and value in (1, 2):
                 events.append({"t": t, "kind": "progress", "section": value})
             elif name in ("TimeRemainingToExplode", "DefuseProgress") and finite(value) and value >= 0:
@@ -74,6 +81,34 @@ class SpikeLog:
         event = self.open.pop(key, None)
         if event and event["t"] <= t:
             event.update(end=t, outcome=outcome)
+
+    def _defuses(self):
+        for (actor, start), writes in self.bombs.items():
+            typed = any(name == "BombDefuseState" and value in (0, 1, 2) for _, name, value in writes)
+            # CurrentDefuser can follow the start in the same update.
+            operators = defaultdict(set)
+            for t, name, value in writes:
+                if name == "CurrentDefuser" and value:
+                    operators[t].add(value)
+            key = ("defuse", actor, start)
+            section = None
+            for t, name, value in writes:
+                if name == "CurrentDefuseSection":
+                    section = 1 if value == 1 else None
+                    continue
+                if typed and name != "BombDefuseState":
+                    continue
+                state = value if typed else int(bool(value))
+                if state == 1:
+                    self._close(key, t, "superseded")
+                    event = self.open[key] = item(t=t, kind="defusing", section=section)
+                    guid = next(iter(operators[t])) if len(operators[t]) == 1 else None
+                    self.attempts.append((event, guid))
+                elif state in (0, 2):
+                    self._close(key, t, "completed" if state == 2 else "cancelled")
+            end = self.actors.end(actor, start) if start is not None else None
+            if end is not None:
+                self._close(key, end, "bomb_closed")
 
     def _operator(self, guid, t):
         if guid in self.pawns:
@@ -112,6 +147,10 @@ class SpikeLog:
         return item(t=t, end=end, kind="carry", **operator, **moving)
 
     def enrich(self, events):
+        if "spike_interactions" not in self.views:
+            self._defuses()
+            for event in self.open.values():
+                event.update(outcome="open_at_end")
         for row in self.views.get("spike_interactions", ()):
             start, end = row["start_time_ms"], row["end_time_ms"]
             if not timestamp(start) or (end is not None and (not timestamp(end) or end < start)):

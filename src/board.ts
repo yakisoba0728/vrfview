@@ -191,7 +191,8 @@ export class Board {
     }
     for (const e of frame.effects) effect(this, e, frame, matrix)
     if (layers.players) {
-      for (const p of players) if (p.deadAt === undefined && (layers.cones || this.preset === 'watch' && p.id === this.follow)) {
+      for (const p of players) if (p.deadAt === undefined && p.temporary !== 'down' &&
+          (layers.cones || this.preset === 'watch' && p.id === this.follow)) {
         cone(ctx, position(p), heading(matrix, p.pose!.yaw), p.id === this.follow ? clamp(camera.scale * 1580, 55, 165) : clamp(camera.scale * 1100, 36, 105), color(side(p.team, frame.round)))
       }
     }
@@ -302,7 +303,8 @@ export class Board {
       if (player.hp !== undefined) ring(ctx, q, r + 3.6, player.hp / 100, player.hp < 40 ? '#ffc04a' : '#eaffff', 1.4)
       if (player.armor != null) text(ctx, String(Math.ceil(player.armor)), x + r + 7, y + 9, 10, '#a3d2ff')
     }
-    const captions = [(layers.labels || selected && this.preset === 'watch') && name, layers.guns && this.info.equipped(player).name]
+    const life = player.temporary && t(player.temporary === 'down' ? 'downed' : 'returned')
+    const captions = [(layers.labels || selected && this.preset === 'watch') && name, life || layers.guns && this.info.equipped(player).name]
       .filter((v): v is string => !!v)
     if (captions.length) {
       ctx.font = '700 11.5px system-ui, "Noto Sans CJK KR", sans-serif'

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections import Counter
 from pathlib import Path
@@ -148,16 +149,27 @@ def team_code(row, value):
     return {0: "Red", 1: "Blue"}.get(value) if type(value) is int else None
 
 
-def event_groups(export, inventory):
+def event_groups(export, inventory, views=()):
     """Group adjacent selected RPC parameters. A repeated parameter starts a new call."""
     key = None
     ordinal = None
     payload = {}
-    for row, value in export.fields():
+    for row, value in export.fields(views):
         field = row["field_name"]
         if field in ACTOR_ONLY and row.get("object_net_guid"):
             continue
-        if field in CHECKSUMS and row.get("compatible_checksum") not in (None, CHECKSUMS[field]):
+        if field in ("CurrentState", "AuthResourceAmount"):
+            name, outer = export.registry.get(row.get("object_net_guid"), (None, None))
+            if outer != row["actor_net_guid"] or name not in (
+                "EquippableStateMachine",
+                "MagazineAmmo",
+                "ReserveAmmo",
+            ):
+                continue
+        check = field
+        if field.startswith("MulticastReceivePlayerTemporaryDeathEvent"):
+            check = field.replace("_Point.", ".").replace("_Base.", ".")
+        if check in CHECKSUMS and row.get("compatible_checksum") not in (None, CHECKSUMS[check]):
             export.diag["unverifiedFieldLayout"] += 1
             continue
         if field in ("ItemSlots", "Contents"):
@@ -173,6 +185,8 @@ def event_groups(export, inventory):
             payload = {}
         if field == "241":
             value = team_code(row, value)
+        elif field == "AbilityCastsThisRound":
+            value = row.get("bit_count") == 16
         key = current
         ordinal = row.get("physical_row_ordinal")
         payload[member] = value
@@ -180,7 +194,18 @@ def event_groups(export, inventory):
         yield key[0], key[2], key[3], key[-1], payload, ordinal
 
 
-def snapshot_fields(export, player, t, payload, ordinal, shields):
+def reset_pose(export, t, values, pawns, actors):
+    actor = values.get("ShooterCharacter")
+    if actor not in pawns or not actors.current(actor, t):
+        return
+    rotation, at, scale = (xyz(values.get(k), export.diag) for k in ("249", "Translation", "Scale3D"))
+    if not at or not rotation or rotation[:2] != [0, 0] or abs(rotation[2]) > 1 or scale != [1, 1, 1]:
+        return
+    yaw = math.degrees(2 * math.asin(rotation[2])) % 360
+    return {"time_ms": t, "body": actor, "at": at, "yaw": yaw % 360}
+
+
+def snapshot_fields(export, player, actor, t, payload, ordinal, shields):
     for key, section in payload.items():
         if not key.endswith(".ChangedComponent") or not section:
             continue
@@ -188,6 +213,8 @@ def snapshot_fields(export, player, t, payload, ordinal, shields):
         if not finite(result):
             continue
         name, owner = export.registry.get(section, (None, None))
+        if name != "AttachedDamageSection" and owner and owner != actor:
+            continue
         if name == "HealthDamageSection":
             yield {"t": t, "p": player, "hp": result}
         elif name in ("OverhealDamageSection", "DamageSection_Vampire_Q_BloodArmor"):
@@ -203,6 +230,35 @@ def snapshot_fields(export, player, t, payload, ordinal, shields):
                     "section_net_guid": section,
                 }
             )
+
+
+class ShieldReadings:
+    def __init__(self, export):
+        self.sections = {}
+        self.classes = export.classes
+        self.entries = []
+        for component, (name, item) in export.registry.items():
+            if name == "AttachedDamageSection" and self.sections.setdefault(item, component) != component:
+                self.sections[item] = None
+
+    def observe(self, t, item, component, name, values, ordinal):
+        section = self.sections.get(item)
+        kind = armor_type(self.classes.get(item))
+        if not section or not kind:
+            return
+        row = {
+            "item_net_guid": item,
+            "section_net_guid": section,
+            "time_ms": t,
+            "physical_row_ordinal": ordinal,
+        }
+        if name == "CurrentRegenPool" and kind == "Plasma":
+            row["pool"] = values.get("")
+        elif name == "MulticastNotifySetLife" and section == component and values.get("bNewAlive") is True:
+            row["life"] = values.get("NewLife")
+        else:
+            return
+        self.entries.append(row)
 
 
 def armor_changes(entries, pawns, diag, shields=(), balances=()):
@@ -334,7 +390,7 @@ def shot(export, t, raw, tags, states):
     )
 
 
-def coverage(bundle, export, views):
+def coverage(bundle, export, views, direct_resets=()):
     events = Counter("summon" if e.get("summon") else e["kind"] for e in bundle["events"])
     snapshots = Counter(
         k for s in bundle["states"] for k, v in s.items() if k not in ("p", "t") and v is not None
@@ -375,9 +431,11 @@ def coverage(bundle, export, views):
     if len(bundle["tracks"]) < totals["players"]:
         layers["movement"] = "partial"
     totals["loadouts"] = sum(len(r.get("loadouts", ())) for r in bundle["rounds"])
-    if "lives" in views:
-        totals["respawnPoses"] = sum(bool(row.get("projected")) for row in views["lives"])
-        layers["respawnPoses"] = "present" if totals["respawnPoses"] else "empty"
+    if "lives" in views or direct_resets:
+        totals["respawnPoses"] = sum(bool(row.get("projected")) for row in views.get("lives", direct_resets))
+        layers["respawnPoses"] = (
+            "partial" if direct_resets else "present" if totals["respawnPoses"] else "empty"
+        )
     layers["loadouts"] = (
         "present"
         if totals["loadouts"] == totals["players"] * totals["rounds"]
@@ -400,6 +458,7 @@ def coverage(bundle, export, views):
         )
     for key in (
         "hp",
+        "temporary",
         "overheal",
         "armor",
         "armorType",

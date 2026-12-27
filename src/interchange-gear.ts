@@ -128,6 +128,7 @@ export class Gear {
       const component = this.actors.registry.get(id)
       if (!component) continue
       const { path, outer } = component
+      if (path !== 'AttachedDamageSection' && outer && outer !== body) continue
       let key: 'armor' | 'overheal' | 'hp'
       if (path === 'HealthDamageSection') key = 'hp'
       else if (path === 'OverhealDamageSection' || path === 'DamageSection_Vampire_Q_BloodArmor') key = 'overheal'
@@ -175,10 +176,10 @@ export class Gear {
     const component = this.actors.registry.get(id)
     if (component?.outer !== item) return
     const ammo = this.amounts.get(item) ?? {}
-    if (row.field_name === 'AuthResourceAmount' && row.compatible_checksum === 4065072363 &&
+    if (row.field_name === 'AuthResourceAmount' && row.compatible_checksum === classes.checksums.AuthResourceAmount &&
         ['MagazineAmmo', 'ReserveAmmo'].includes(component.path)) {
       ammo[component.path === 'MagazineAmmo' ? 'magazineAmmo' : 'reserveAmmo'] = timestamp(v) ? v : null
-    } else if (row.field_name === 'CurrentState' && row.compatible_checksum === 4056670932 &&
+    } else if (row.field_name === 'CurrentState' && row.compatible_checksum === classes.checksums.CurrentState &&
         component.path === 'EquippableStateMachine') {
       const state = timestamp(v) && this.actors.registry.get(v)?.path
       const active = state === 'ReloadState' || state === 'ReloadStateEmpty'

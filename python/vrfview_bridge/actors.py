@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
@@ -57,6 +58,17 @@ class Actors:
     def observe(self, guid, time, name, value):
         if name in ("Instigator", "Owner") and value:
             self.references[guid].append((time, name, value))
+        elif name == "ReplicatedMovement" and isinstance(value, str):
+            try:
+                data = json.loads(value)
+            except (ValueError, RecursionError):
+                self.diag["unplacedMotion"] += 1
+                return
+            at = isinstance(data, dict) and xyz(data.get("location"), self.diag)
+            if at:
+                self.motion[guid][time] = at
+            else:
+                self.diag["unplacedMotion"] += 1
 
     def unique(self, guid, name, t, end):
         lifetime = self.current(guid, t)

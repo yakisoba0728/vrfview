@@ -6,6 +6,7 @@ import type { Player, ReplayEvent, Round, Vec } from './model.js'
 import { roundIndex } from './time.js'
 
 type Interaction = { event: ReplayEvent, actor?: number }
+type BombWrite = { t: number, actor: number, key: string, value: number }
 type Call = { t: number, actor?: number, at?: Vec }
 const loose = new Set(['EquippableGroundPickup', 'EquippablePickupProjectile', 'GroundPickup', 'PickupProjectile'])
 
@@ -15,9 +16,7 @@ export class SpikeObservations {
   private owners: { t: number, item: number, actor: number }[] = []
   private attempts: Interaction[] = []
   private open = new Map<string, Interaction>()
-  private confirmed = new Set<number>()
-  private half = new Set<number>()
-  private defusers = new Map<number, { t: number, actor: number }>()
+  private bombs = new Map<string, BombWrite[]>()
   private ticks: ReplayEvent[] = []
 
   constructor(private actors: ActorHistory) {}
@@ -58,37 +57,44 @@ export class SpikeObservations {
     }
     if (leaf && leaf !== 'TimedBomb') return
     if (k === 'PlantedAtSite') this.site(t, v)
-    const key = String(id), current = this.open.get(key)
-    if (k === 'BombDefuseState' && (v === 0 || v === 1 || v === 2)) {
-      this.confirmed.add(id)
-      if (v !== 1) this.stop(key, t, v === 2 ? 'completed' : 'cancelled')
-      else if (current?.event.t !== t) {
-        const recent = this.defusers.get(id)
-        this.begin(id, t, recent?.t === t ? recent.actor : undefined)
-      }
-    } else if (k === 'CurrentDefuser' && timestamp(v)) {
-      this.defusers.set(id, { t, actor: v })
-      if (current?.event.t === t && v) current.actor = v
-      else if (!this.confirmed.has(id) && current?.actor !== v) {
-        if (v) this.begin(id, t, v)
-        else this.stop(key, t)
-      }
-    } else if (k === 'CurrentDefuseSection') {
-      if (v === 1) this.half.add(id)
-      else this.half.delete(id)
-      if (v === 1 || v === 2) this.ticks.push({ t, kind: 'progress', section: v })
+    if (timestamp(v) && (k === 'BombDefuseState' || k === 'CurrentDefuser' || k === 'CurrentDefuseSection')) {
+      const bomb = 'bomb/' + id + '/' + life?.t
+      const writes = this.bombs.get(bomb) ?? []
+      writes.push({ t, actor: id, key: k, value: v })
+      this.bombs.set(bomb, writes)
+      if (k === 'CurrentDefuseSection' && (v === 1 || v === 2)) this.ticks.push({ t, kind: 'progress', section: v })
     }
     if (finite(v) && v >= 0 && (k === 'TimeRemainingToExplode' || k === 'DefuseProgress')) {
       this.ticks.push({ t, kind: k === 'DefuseProgress' ? 'progress' : 'fuse', seconds: v })
     }
   }
 
-  private begin(id: number, t: number, actor?: number) {
-    const key = String(id)
-    this.stop(key, t, 'superseded')
-    const entry: Interaction = { event: { t, kind: 'defusing', active: true, section: this.half.has(id) ? 1 : undefined }, actor }
-    this.attempts.push(entry)
-    this.open.set(key, entry)
+  private defuses() {
+    for (const [key, writes] of this.bombs) {
+      const typed = writes.some(w => w.key === 'BombDefuseState' && w.value <= 2)
+      const actors = new Map<number, Set<number>>()
+      for (const { key, t, value } of writes) if (key === 'CurrentDefuser' && value) {
+        const ids = actors.get(t) ?? new Set()
+        ids.add(value)
+        actors.set(t, ids)
+      }
+      let section: 1 | undefined
+      for (const { t, key: field, value } of writes) {
+        if (field === 'CurrentDefuseSection') { section = value === 1 ? 1 : undefined; continue }
+        if (typed && field !== 'BombDefuseState') continue
+        const state = typed ? value : Number(!!value)
+        if (state === 1) {
+          this.stop(key, t, 'superseded')
+          const candidates = actors.get(t)
+          const actor = candidates?.size === 1 ? candidates.values().next().value : undefined
+          const entry: Interaction = { actor, event: { t, kind: 'defusing', section } }
+          this.attempts.push(entry)
+          this.open.set(key, entry)
+        } else if (state === 0 || state === 2) this.stop(key, t, state === 2 ? 'completed' : 'cancelled')
+      }
+      const end = this.actors.life(writes[0].actor, writes[0].t)?.end
+      if (end !== undefined) this.stop(key, end, 'bomb_closed')
+    }
   }
 
   append(events: ReplayEvent[], rounds: Round[], resolve: Resolve, players: Player[], diag: Record<string, number>) {
@@ -120,12 +126,14 @@ export class SpikeObservations {
         diag.omittedPlantSite++
       } else diag.unknownPlantSite++
     }
+    this.defuses()
     for (const { event, actor } of this.attempts) {
       Object.assign(event, operator(actor, event.t))
       if (event.kind === 'defusing' && event.end === undefined) {
         event.end = events.find(e => (e.kind === 'defuse' || e.kind === 'explode') && e.t >= event.t &&
           roundIndex(rounds, event.t) === roundIndex(rounds, e.t))?.t
       }
+      if (event.end === undefined) event.outcome = 'open_at_end'
       events.push(event)
     }
     for (const [i, { actor, t, item }] of this.owners.entries()) {

@@ -34,6 +34,7 @@ export type Round = {
 export type State = {
   t: number
   p: number
+  temporary?: 'instant' | 'down'
   hp?: number
   overheal?: number
   armor?: number | null
@@ -294,6 +295,7 @@ export function validate(value: unknown): Bundle {
         }
       }
       if (key === 'states') {
+        check(e.temporary === undefined || e.temporary === 'instant' || e.temporary === 'down', 'temporary life change')
         check(e.assists === undefined || finite(e.assists), 'assists')
         check(e.ultReady === undefined || typeof e.ultReady === 'boolean', 'ultimate readiness')
         check(e.equippedSlot === undefined || finite(e.equippedSlot) && [3, 4, 5, 9].includes(e.equippedSlot), 'equipped ability')

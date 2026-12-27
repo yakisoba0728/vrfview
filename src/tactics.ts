@@ -8,7 +8,7 @@ type Attributed = ReplayEvent & { p: number, target: number }
 type Present = (id: number, t: number) => boolean
 
 /** Verified reports use the asymmetric vrfkit clock window. */
-export function lethalContacts(events: ReplayEvent[], round: Round, partial = false) {
+export function lethalContacts(events: ReplayEvent[], round: Round, verified?: (death: ReplayEvent, hit: ReplayEvent) => boolean) {
   const [low, high] = round.tactics ? [0, 50] : [-100, 100]
   const hits = new Map<number, ReplayEvent[]>(), matched = new Map<ReplayEvent, ReplayEvent>()
   for (const e of events) {
@@ -19,15 +19,15 @@ export function lethalContacts(events: ReplayEvent[], round: Round, partial = fa
   }
   const claimed = new Map<ReplayEvent, ReplayEvent>()
   for (const e of events) {
-    if (e.kind !== 'kill' || !e.target || e.estimate || !partial && !e.p) continue
+    if (e.kind !== 'kill' || !e.target || e.estimate || !verified && !e.p) continue
     const list = hits.get(e.target)
     if (!list) continue
     const i = upperBound(list, e.t + low - 1)
     const hit = list[i]
     if (!hit || hit.t > e.t + high || list[i + 1]?.t <= e.t + high) continue
     const credit = hit.credit ?? hit.p
-    if (credit !== e.p && (!partial || credit && e.p) || hit.amount === undefined || hit.amount < 0 ||
-        hit.weapon && e.weapon && hit.weapon !== e.weapon) continue
+    if (credit !== e.p && (!verified || credit && e.p && !verified(e, hit))) continue
+    if (hit.amount === undefined || hit.amount < 0 || hit.weapon && e.weapon && hit.weapon !== e.weapon) continue
     const previous = claimed.get(hit)
     if (previous) matched.delete(previous)
     else { claimed.set(hit, e); matched.set(e, hit) }

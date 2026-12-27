@@ -7,8 +7,10 @@ from pathlib import Path
 
 from .combat import attach_engagements, match_hits
 from .effects import Effects
+from .firearms import Firearms
 from .inventory import Inventory
 from .observations import (
+    ShieldReadings,
     armor_changes,
     coords,
     coverage,
@@ -17,13 +19,14 @@ from .observations import (
     identity,
     item,
     quantity,
+    reset_pose,
     shot,
     snapshot_fields,
     tag_table,
     weapon,
     xyz,
 )
-from .rounds import Cast, RoundLog
+from .rounds import Cast, CastArrays, RoundLog
 from .source import Export, finite, public, timestamp, version_text
 from .spike import SpikeLog
 from .views import collect
@@ -44,9 +47,12 @@ class Projection:
         self.players, self.states, self.pawns, self.subjects = identity(source, redact)
         self.effects = Effects(source, views)
         self.active_ult = {}
+        self.increases = set()
         self.tags = tag_table(source.manifest)
         self.events, self.changes = [], []
-        self.balances = []
+        self.balances, self.resets = [], []
+        self.shields = None if "armor" in views else ShieldReadings(source)
+        self.ammo = []
         self.rounds = RoundLog(source, views, self.pawns)
         self.inventory = Inventory()
         self.spike = SpikeLog(self.effects, views, self.players, self.pawns)
@@ -55,16 +61,26 @@ class Projection:
         self.last_t = 0
 
     def read(self):
-        casts = {}
-        for t, actor, component, name, values, ordinal in event_groups(self.source, self.inventory):
+        casts = CastArrays(self.subjects, self.diag)
+        kills = {}
+        guns = None if "firearms" in self.views else Firearms()
+        for t, actor, component, name, values, ordinal in event_groups(
+            self.source, self.inventory, self.views
+        ):
             self.last_t = max(self.last_t, t)
             value = values.get("")
             state, body = self.states.get(actor), self.pawns.get(actor)
             self.effects.observe(actor, t, name, value)
+            if guns:
+                self.ammo.extend(guns.direct(self.source.registry, t, actor, name, value, component))
             if name == "241" and state and value:
                 self.teams[state].add(value)
             elif name in SCALARS and state and finite(value):
                 self.changes.append({"t": t, "p": state, SCALARS[name]: value})
+            elif name == "AggregateKills" and state and timestamp(value):
+                if value > kills.get(state, 0):
+                    self.increases.add((state, t))
+                kills[state] = value
             elif name == "bUltimateActive" and state and type(value) is bool:
                 if value and state not in self.active_ult:
                     event = self.active_ult[state] = item(t=t, kind="ultimate", p=state)
@@ -103,13 +119,16 @@ class Projection:
                     self.events.append(
                         item(t=t, kind="revive", p=p, caster=self.states.get(values.get("ResurrectorPlayer")))
                     )
-            elif name.startswith("AbilityCastsThisRound[") and "ability_resources" not in self.views:
-                p = self.subjects.get(values.get("Player"))
-                clock, slot, number = (values.get(k) for k in ("CastTime", "Slot", "Round"))
-                if p and finite(clock) and timestamp(number) and timestamp(slot):
-                    at = xyz(values.get("CastLocation"), self.diag)
-                    key = (p, number, slot, clock, values.get("RoundPhase"))
-                    casts.setdefault(key, Cast(*key, at, t))
+            elif name == "MulticastResetForRespawn":
+                if pose := reset_pose(self.source, t, values, self.pawns, self.effects):
+                    self.resets.append(pose)
+            elif name.startswith("MulticastReceivePlayerTemporaryDeathEvent"):
+                if p := self.states.get(values.get("DownedPlayer")):
+                    self.temporary(t, p, values.get("bRecoversInstantly"))
+            elif name.startswith("AbilityCastsThisRound"):
+                casts.observe(t, actor, component, name, values)
+            elif self.shields and name in ("MulticastNotifySetLife", "CurrentRegenPool"):
+                self.shields.observe(t, actor, component, name, values, ordinal)
             elif name == "MulticastAddSmokeScreenPoint":
                 point = xyz(values.get("Translation"), self.diag)
                 if point:
@@ -117,14 +136,22 @@ class Projection:
             else:
                 self.spike.observe(t, actor, component, name, values, self.events)
             if body and name.startswith("Multicast"):
-                self.changes.extend(snapshot_fields(self.source, body, t, values, ordinal, self.balances))
+                self.changes.extend(
+                    snapshot_fields(self.source, body, actor, t, values, ordinal, self.balances)
+                )
 
-        self.rounds.casts.extend(casts.values())
+        self.rounds.casts.extend(casts.confirmed(self.effects, self.players, self.pawns))
         for p, teams in self.teams.items():
             if len(teams) == 1:
                 self.players[p - 1]["team"] = next(iter(teams))
             else:
                 self.diag["conflictingTeam"] += 1
+
+    def temporary(self, t, p, instant):
+        if instant is True:
+            self.changes.append({"t": t, "p": p, "temporary": "instant"})
+        elif self.players[p - 1]["agent"] == "Grenadier":
+            self.changes.append({"t": t, "p": p, "temporary": "down"})
 
     def tracks(self, hz):
         boundaries = {
@@ -132,13 +159,20 @@ class Projection:
         }
         boundaries.update(t for times in self.rounds.phases.values() for t in times)
         boundaries.update(e["t"] for e in self.events if e["kind"] == "revive")
+        boundaries.update(s["t"] for s in self.changes if "temporary" in s)
         resets = defaultdict(list)
-        for row in self.views.get("lives", ()):
+        for row in self.views.get("lives", self.resets):
             t = row["time_ms"]
             boundaries.add(t)
             p = self.pawns.get(row["body"])
             at = xyz(row.get("at"), self.diag)
-            if not at or not p or p != self.states.get(row["state"]) or not finite(row.get("yaw")):
+            if (
+                not at
+                or not p
+                or "state" in row
+                and p != self.states.get(row["state"])
+                or not finite(row.get("yaw"))
+            ):
                 continue
             if abs(at[0] + 50000) <= 2000 and abs(at[2] + 49900) <= 2000:
                 continue
@@ -195,6 +229,8 @@ class Projection:
             )
         for row in self.views.get("lives", ()):
             p = self.states.get(row["state"])
+            if "instant" in row and p and p == self.pawns.get(row["body"]):
+                self.temporary(row["time_ms"], p, row["instant"])
             if (
                 row["function"] == "MulticastReceivePlayerResurrectEvent"
                 and p
@@ -337,15 +373,16 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
     rounds = projection.rounds.segments(tracks, projection.last_t, projection.events)
     projection.rounds.timeline(rounds, projection.events, projection.spike)
     attach_engagements(views.get("engagements"), rounds, projection.events, projection.states, source.diag)
-    match_hits(rounds, projection.events, source.diag)
+    match_hits(rounds, projection.events, source.diag, projection.increases)
     shields = projection.inventory.attach(rounds, projection.pawns, source.classes)
     projection.changes.extend(projection.inventory.equipment)
-    for row in views.get("firearms", ()):
+    for row in views.get("firearms", projection.ammo):
         if p := projection.pawns.get(row["body"]):
             fields = {k: row[k] for k in ("magazineAmmo", "reserveAmmo", "reloading") if k in row}
             projection.changes.append({"t": row["time_ms"], "p": p, **fields})
+    readings = projection.shields.entries if projection.shields else views["armor"]
     projection.changes.extend(
-        armor_changes(views.get("armor", ()), projection.pawns, source.diag, shields, projection.balances)
+        armor_changes(readings, projection.pawns, source.diag, shields, projection.balances)
     )
     projection.changes.sort(key=lambda e: e["t"])
     bundle = {
@@ -359,7 +396,7 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
         "events": projection.events,
         "provenance": provenance,
     }
-    coverage(bundle, source, views)
+    coverage(bundle, source, views, projection.resets)
     if source.diag["unsegmented"]:
         provenance["notes"].append(
             "No played round boundaries were available. Showing one recording interval."

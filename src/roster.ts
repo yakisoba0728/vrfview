@@ -52,7 +52,8 @@ export class Roster {
     const accent = art.accents.get(key)
     const hotkey = this.hotkeys.indexOf(id)
     const held = info.equipped(player)
-    const ammo = ammunition(player), loading = !dead && player.reloading
+    const ammo = !player.temporary && ammunition(player), loading = !dead && player.reloading
+    const life = player.temporary && t(player.temporary === 'down' ? 'downed' : 'returned')
     const gunHint = join(held.hint, loading && t('reloading'), ammo && player.magazineAmmo != null &&
       t('magazineAmmo') + ' ' + player.magazineAmmo, ammo && player.reserveAmmo != null && t('reserveAmmo') + ' ' + player.reserveAmmo)
     const shield = armorType ? art.armor(armorType) : t('armor')
@@ -63,7 +64,7 @@ export class Roster {
     const status = dead ? '' : player.ultimateActive ? t('ultActive') : player.ultReady ? t('ultReady') : ''
     const ultHint = join(ultimate && skillHint(ultimate), t('ult') + ' ' + (ult ?? '–'), status)
     const hint = join(selected ? t('unfollow') : t('followHint', label), agent, role, held.name, ammo, loading && t('reloading'), extraHealth(player), reserve(player),
-      player.blind && t('blind'), player.carrier && t('carried'))
+      life, player.blind && t('blind'), player.carrier && t('carried'))
     // Keep the button itself alive while playback updates the values under a pointer or keyboard focus.
     let card = this.cards.get(id)
     if (!card) {
@@ -84,7 +85,7 @@ export class Roster {
       <span class="ult${status ? ' charged' : ''}${status && player.ultimateActive ? ' running' : ''}" aria-label="${esc(ultHint)}" title="${esc(ultHint)}">
         ${image(ultimate?.image, 'ult', ultimate?.name ?? '', ultHint) || 'X'}<b>${ult ?? '–'}</b></span>
       <span class="player-line">
-        ${image(held.image, held.type, held.name ?? '', gunHint)}<span class="gun-name${loading ? ' loading' : ''}" title="${esc(gunHint)}">${esc(loading ? t('reloading') : held.name ?? '–')}</span>
+        ${life ? image(ultimate?.image, 'ability', ultimate?.name ?? '', ultHint) : image(held.image, held.type, held.name ?? '', gunHint)}<span class="gun-name${loading || life ? ' loading' : ''}" title="${esc(life || gunHint)}">${esc(life || (loading ? t('reloading') : held.name ?? '–'))}</span>
         ${ammo ? '<span class="ammo" title="' + esc(gunHint) + '">' + esc(ammo) + '</span>' : ''}
         ${player.carrier ? info.spike() || '<b class="carrying" title="' + t('carried') + '">S</b>' : ''}
         <span class="credits" title="${t('credits')}">${image(art.credits, 'credit', art.creditsName ?? t('credits')) || '₡'} ${credits === undefined ? '–' : number(credits)}</span>
@@ -106,7 +107,7 @@ export class Roster {
   update(frame: Frame) {
     const key = [this.board.follow, frame.index, ...frame.players.flatMap(p =>
       [p.hp, p.overheal, p.armor, p.armorType, p.regenPool, p.credits, p.ult, p.ultReady, p.ultimateActive, p.weapon, p.equippedSlot, p.kills, p.deaths,
-        p.magazineAmmo, p.reserveAmmo, p.reloading, p.assists, p.deadAt, p.carrier, p.blind, p.clutch, p.roundDamage,
+        p.magazineAmmo, p.reserveAmmo, p.reloading, p.assists, p.deadAt, p.temporary, p.carrier, p.blind, p.clutch, p.roundDamage,
         p.roundKills, !!p.pose]), this.board.selectedEvent && this.board.replay.killIndex.get(this.board.selectedEvent),
       ...frame.feed.map(e => this.board.replay.killIndex.get(e))].join(',')
     if (key === this.rosterKey) return
@@ -185,7 +186,8 @@ export class Roster {
     const shield = t('armor') + ' ' + (p.armor == null || p.deadAt !== undefined ? '—' : Math.ceil(p.armor))
     const stats = join('K/D/A ' + this.kda(p),
       t('roundKills', this.counts ? p.roundKills : '—'), t('roundDamage', p.roundDamage === undefined ? '—' : Math.round(p.roundDamage)))
-    const details = join(agent, gun, ammunition(p), p.deadAt === undefined && p.reloading && t('reloading'), hp, extraHealth(p), shield, reserve(p))
+    const life = p.temporary && t(p.temporary === 'down' ? 'downed' : 'returned')
+    const details = join(agent, life || gun, !life && ammunition(p), p.deadAt === undefined && p.reloading && t('reloading'), hp, extraHealth(p), shield, reserve(p))
     pill.title = join(title, details, stats, t('unfollow'))
     pill.setAttribute('aria-label', pill.title)
     pill.innerHTML = `<span class="focus-info"><b>${esc(join(title, !p.pose && !p.deathPosition && t('noPosition'), p.clutch && t('clutch', p.clutch)))}</b>

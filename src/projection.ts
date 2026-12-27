@@ -3,7 +3,8 @@ import { ViewerError } from './i18n.js'
 import { ActorHistory } from './interchange-actors.js'
 import { Fields, firingTags, shot } from './interchange-fields.js'
 import { Gear } from './interchange-gear.js'
-import { MotionReader } from './interchange-motion.js'
+import { MotionReader, resetPose } from './interchange-motion.js'
+import type { Reset } from './interchange-motion.js'
 import { RoundObservations } from './interchange-rounds.js'
 import { SpikeObservations } from './interchange-spike.js'
 import { actorName, agentCode, damageLabel, groups, mergeTracks, metrics, num, publicBuild, publicMap, publicWeapon, str, vector } from './interchange.js'
@@ -32,12 +33,16 @@ export class Projection {
   private teamConflicts = new Set<number>()
   private updates: Update[] = []
   private references: Ref[] = []
+  private resets: Reset[] = []
+  private temporary: { t: number, state: number, instant: boolean }[] = []
+  private killCounts = new Map<number, number>()
+  private increases = new Map<number, Set<number>>()
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
     ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,
-    malformedEffects: 0, invalidPhaseOrder: 0, duplicateBoundaries: 0, unsegmented: 0, unplacedCast: 0,
+    malformedEffects: 0, invalidPhaseOrder: 0, duplicateBoundaries: 0, unsegmented: 0, unplacedCast: 0, verifiedKillCredit: 0,
   }
   private actors = new ActorHistory()
   private rounds = new RoundObservations()
@@ -77,8 +82,9 @@ export class Projection {
     if (!this.motion) {
       this.fields.flush()
       const points = this.references.filter(ref => ['kill', 'revive'].includes(ref.event.kind)).map(ref => ref.event.t)
+      for (const { t } of this.temporary) points.push(t)
       this.motion = new MotionReader(this.actors.samples, this.spawn,
-        points.concat(this.rounds.timeline.map(e => e.t), this.rounds.phases.map(([t]) => t)), this.diagnostics)
+        points.concat(this.rounds.timeline.map(e => e.t), this.rounds.phases.map(([t]) => t)), this.diagnostics, this.resets)
     }
     this.end = Math.max(this.end, this.motion.receive(r))
   }
@@ -109,6 +115,13 @@ export class Projection {
       } else if (value) this.teams.set(id, value)
     } else if (Object.hasOwn(scalars, k) && finite(v)) {
       this.updates.push({ state: id, changes: { t, [scalars[k as keyof typeof scalars]]: v } })
+    } else if (k === 'AggregateKills' && time(v)) {
+      if (v > (this.killCounts.get(id) ?? 0)) {
+        const times = this.increases.get(id) ?? new Set<number>()
+        times.add(t)
+        this.increases.set(id, times)
+      }
+      this.killCounts.set(id, v)
     } else if ((k === 'bUltimateActive' || k === 'UltimateActive') && typeof v === 'boolean') {
       const current = this.ultimate.get(id)
       if (v && !current) {
@@ -133,7 +146,12 @@ export class Projection {
   private rpc(t: number, id: number, component: number, name: string, payload: Row) {
     if (name.startsWith('Bomb')) this.spike.rpc(t, id, component, name, payload)
     else if (name === 'MulticastSetPhase' && time(payload.NewPhase)) this.rounds.phases.push([t, payload.NewPhase])
-    else if (name === 'MulticastReceivePlayerResurrectEvent' && time(payload.ResurrectedPlayer)) {
+    else if (name === 'MulticastResetForRespawn') {
+      const pose = resetPose(t, payload)
+      if (pose && this.actors.life(pose.body, t)) this.resets.push(pose)
+    } else if (name.startsWith('MulticastReceivePlayerTemporaryDeathEvent') && time(payload.DownedPlayer)) {
+      this.temporary.push({ t, state: payload.DownedPlayer, instant: payload.bRecoversInstantly === true })
+    } else if (name === 'MulticastReceivePlayerResurrectEvent' && time(payload.ResurrectedPlayer)) {
       this.references.push({ state: payload.ResurrectedPlayer, caster: num(payload.ResurrectorPlayer), event: { t, kind: 'revive' } })
     } else if (name === 'AbilityCastsThisRound') {
       if (payload.clear) this.rounds.clear(id, component)
@@ -232,6 +250,10 @@ export class Projection {
       const p = resolve(update.pawn, update.state)
       if (p) states.push({ p, ...update.changes })
     }
+    for (const { state, t, instant } of this.temporary) {
+      const p = resolve(undefined, state)
+      if (p && (instant || players[p - 1].agent === 'Grenadier')) states.push({ p, t, temporary: instant ? 'instant' : 'down' })
+    }
     states.sort((a, b) => a.t - b.t)
     const events = this.actors.effects(resolve, players)
     const duration = Math.max(this.end, time(this.manifest.duration_ms) ? this.manifest.duration_ms : 0)
@@ -263,7 +285,7 @@ export class Projection {
     }
     this.spike.append(events, rounds, resolve, players, this.diagnostics)
     events.sort((a, b) => a.t - b.t)
-    this.enrichKills(events, rounds)
+    this.enrichKills(events, rounds, resolve)
     const counts: Record<string, number> = { players: players.length, rounds: rounds.length,
       movement: tracks.reduce((n, tr) => n + tr.samples.length / STRIDE, 0),
       loadouts: rounds.reduce((total, r) => total + (r.loadouts?.length ?? 0), 0) }
@@ -276,10 +298,12 @@ export class Projection {
       if (k !== 'p' && k !== 't' && v != null) counts[k] = (counts[k] ?? 0) + 1
     }
     counts.teams = players.filter(p => p.team !== null).length
+    counts.respawnPoses = this.motion?.attachCuts(resolve, tracks) ?? 0
     const layers: Record<string, Status> = { movement: 'present', rounds: 'partial', players: anonymous ? 'partial' : 'present',
       teams: counts.teams === players.length ? 'present' : counts.teams ? 'partial' : 'unavailable' }
     for (const key of [...KINDS, 'hp', 'overheal', 'armor', 'armorType', 'credits', 'weapon', 'ult', 'assists', 'loadouts',
-      'equippedSlot', 'magazineAmmo', 'reserveAmmo', 'reloading', 'regenPool', 'summon', 'actorMotion']) layers[key] = counts[key] ? 'partial' : 'unavailable'
+      'equippedSlot', 'magazineAmmo', 'reserveAmmo', 'reloading', 'regenPool', 'summon', 'actorMotion',
+      'respawnPoses', 'temporary']) layers[key] = counts[key] ? 'partial' : 'unavailable'
     return validate({
       format: 'vrfview', version: 1, map: publicMap(this.manifest), players, rounds, states, tracks, events,
       provenance: { source: this.mode, build: publicBuild(this.manifest.replay_build), redacted: true,
@@ -289,16 +313,30 @@ export class Projection {
     })
   }
 
-  private enrichKills(events: ReplayEvent[], rounds: Round[]) {
+  private enrichKills(events: ReplayEvent[], rounds: Round[], resolve: Resolve) {
+    const increases = new Map<number, Set<number>>()
+    for (const [state, times] of this.increases) {
+      const p = resolve(undefined, state)
+      if (p) increases.set(p, times)
+    }
+    const verified = (death: ReplayEvent, hit: ReplayEvent) => {
+      const p = hit.credit ?? hit.p
+      return !!p && p !== death.target && (!death.p || death.p === death.target) && hit.t >= death.t &&
+        hit.t <= death.t + 50 && increases.get(p)?.has(hit.t) === true
+    }
     const groups: ReplayEvent[][] = rounds.map(() => [])
     for (const e of events) if ((e.kind === 'kill' || e.kind === 'damage' && e.lethal) && e.t >= rounds[0].start) {
       groups[roundIndex(rounds, e.t)].push(e)
     }
     for (const [index, group] of groups.entries()) {
-      const hits = lethalContacts(group, rounds[index], true)
+      const hits = lethalContacts(group, rounds[index], verified)
       for (const e of group) if (e.kind === 'kill' && e.target) {
         const hit = hits.get(e)
         if (!hit) { this.diagnostics.unmatchedKillDamage++; continue }
+        if (verified(e, hit)) {
+          e.p = hit.credit ?? hit.p
+          this.diagnostics.verifiedKillCredit++
+        }
         const { weapon, head, wallbang, at } = hit
         Object.assign(e, { weapon, head, wallbang, at })
       }

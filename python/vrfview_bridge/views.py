@@ -331,6 +331,8 @@ def _project(name, row):
         }
         if row["function"] == "MulticastResetForRespawn" and (row.get("movement") or {}).get("following"):
             event.update(at=row.get("translation"), yaw=row.get("yaw_degrees"))
+        if row["function"].startswith("MulticastReceivePlayerTemporaryDeathEvent"):
+            event["instant"] = row.get("recovers_instantly")
         return event
     keys = {
         "firing": ("firing", "position"),

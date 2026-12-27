@@ -6,7 +6,7 @@ import { escapeHTML as esc } from './ui.js'
 
 const layerKeys = new Set<MessageKey>([...KINDS, 'movement', 'teams', 'players', 'rounds', 'credits', 'weapon',
   'armor', 'armorType', 'regenPool', 'hp', 'overheal', 'ult', 'assists', 'actorMotion', 'loadouts', 'equippedSlot', 'summon',
-  'respawnPoses', 'magazineAmmo', 'reserveAmmo', 'reloading'])
+  'respawnPoses', 'magazineAmmo', 'reserveAmmo', 'reloading', 'temporary'])
 const availability: Record<Status, MessageKey> = {
   present: 'present', unavailable: 'unavailable', partial: 'limited', empty: 'empty',
 }

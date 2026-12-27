@@ -1,0 +1,177 @@
+"""Typed Parquet projection without a tools checkout."""
+
+import math
+import tempfile
+import unittest
+from collections import Counter
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+from test_pack import fixture
+from vrfview_bridge import pack
+from vrfview_bridge.combat import match_hits
+from vrfview_bridge.observations import CHECKSUMS
+
+
+class DirectTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        fixture(self.root)
+        self.rows = pq.read_table(self.root / "fields.parquet").to_pylist()
+
+    def field(self, t, actor, key, value, **extra):
+        row = dict.fromkeys(self.rows[0])
+        column = {int: "value_i64", float: "value_f64", bool: "value_bool", str: "value_str"}[type(value)]
+        row.update(
+            time_ms=t,
+            packet_id=t,
+            actor_net_guid=actor,
+            field_name=key,
+            compatible_checksum=CHECKSUMS.get(key),
+            object_net_guid=None,
+            handle=None,
+        )
+        row[column] = value
+        row.update(extra)
+        self.rows.append(row)
+
+    def rpc(self, t, actor, name, **args):
+        for k, value in args.items():
+            self.field(t, actor, name + "." + k, value)
+
+    def project(self):
+        rows = sorted(self.rows, key=lambda row: row["time_ms"])
+        for row in rows:
+            row.setdefault("handle", None)
+            row.setdefault("object_net_guid", None)
+        pq.write_table(pa.Table.from_pylist(rows), self.root / "fields.parquet")
+        return pack(self.root)
+
+    def test_moving_cast_indices_and_repeated_casts(self):
+        cast = {
+            "Round_1": 0,
+            "RoundPhase_2": 4,
+            "Slot_3": 5,
+            "Player_4": "private-host",
+            "CastTime_5": 0.1,
+            "CastLocation_6": "(20,30,40)",
+        }
+        self.rpc(300, 10, "AbilityCastsThisRound[0]", **cast)
+        self.rpc(310, 10, "AbilityCastsThisRound[1]", **cast)
+        self.rpc(320, 10, "AbilityCastsThisRound[0]", **cast)
+        self.rpc(320, 10, "AbilityCastsThisRound[1]", **cast)
+        self.rpc(370, 10, "AbilityCastsThisRound[1]", Slot_3=4, CastTime_5=0.2)
+        self.field(380, 10, "AbilityCastsThisRound", 0, bit_count=16)
+        self.rpc(400, 10, "AbilityCastsThisRound[0]", CastTime_5=0.25)
+        self.rpc(410, 12, "AbilityCastsThisRound[0]", **cast)
+        doc = self.project()
+        events = [e for e in doc["events"] if e["kind"] == "ability"]
+        self.assertEqual(
+            [(e["t"], e["p"], e["slot"]) for e in events], [(250, 1, 5), (250, 1, 5), (350, 1, 4)]
+        )
+        self.assertEqual(events[-1]["at"], [20, 30, 40])
+        self.assertEqual(doc["provenance"]["diagnostics"]["unplacedCast"], 1)
+
+    def test_reset_transform_requires_a_body_yaw_only_and_unit_scale(self):
+        for t, rotation in [(14, "(0,0,0.5)"), (16, "(0.1,0,0.5)"), (18, "(0,0,2)")]:
+            self.rpc(
+                t,
+                88,
+                "MulticastResetForRespawn",
+                ShooterCharacter=10,
+                Translation="(40,55,1)",
+                Scale3D="(1,1,1)",
+                **{"249": rotation},
+            )
+        self.rpc(22, 88, "MulticastReceivePlayerTemporaryDeathEvent", DownedPlayer=2, bRecoversInstantly=True)
+        doc = self.project()
+        a = doc["tracks"][0]
+        self.assertEqual(a["samples"][6:10], [14, 40, 55, 1])
+        self.assertTrue(math.isclose(a["samples"][10], 60))
+        self.assertIn(14, a["cuts"])
+        self.assertEqual(doc["provenance"]["counts"]["respawnPoses"], 1)
+        self.assertIn({"t": 22, "p": 1, "temporary": "instant"}, doc["states"])
+
+    def test_registry_binds_ammunition_and_same_tick_shield_life(self):
+        path = self.root / "net_guids.parquet"
+        registry = pq.read_table(path).to_pylist()
+        for n, name, owner in [
+            (100, "MagazineAmmo", 21),
+            (101, "ReserveAmmo", 21),
+            (102, "EquippableStateMachine", 21),
+            (103, "ReloadState", 21),
+            (104, "InventoryComponent", 10),
+        ]:
+            registry.append({"net_guid": n, "path": name, "outer_net_guid": owner})
+        pq.write_table(pa.Table.from_pylist(registry), path)
+        self.field(50, 21, "Owner", 10)
+        self.field(51, 10, "NewCurrentEquippable", 21, object_net_guid=104)
+        self.field(52, 21, "AuthResourceAmount", 7, object_net_guid=100)
+        self.field(53, 21, "AuthResourceAmount", 42, object_net_guid=101)
+        self.field(54, 21, "CurrentState", 103, object_net_guid=102)
+        self.field(55, 88, "CurrentState", 7, compatible_checksum=1)
+        self.field(56, 21, "Owner", 0)
+        self.field(
+            917,
+            12,
+            "ItemSlots",
+            300,
+            handle=13,
+            group_path="/Script/ShooterGame.AresInventory",
+            compatible_checksum=1867528214,
+        )
+        self.field(918, 50, "MulticastNotifySetLife.NewLife", 25.0, object_net_guid=91)
+        self.field(918, 50, "MulticastNotifySetLife.bNewAlive", True, object_net_guid=91)
+        self.field(
+            918,
+            12,
+            "Contents",
+            50,
+            object_net_guid=300,
+            handle=0,
+            group_path="/Script/ShooterGame.ItemSlot",
+            compatible_checksum=914122246,
+        )
+        doc = self.project()
+        rows = {r["t"]: r for r in doc["states"]}
+        self.assertEqual([rows[54][k] for k in ("magazineAmmo", "reserveAmmo", "reloading")], [7, 42, True])
+        self.assertIsNone(rows[56]["magazineAmmo"])
+        self.assertEqual(rows[918]["armor"], 25)
+        self.assertEqual(rows[918]["armorType"], "Heavy")
+        self.assertNotIn("unverifiedFieldLayout", doc["provenance"]["diagnostics"])
+
+    def test_replicated_motion_stops_at_close_and_typed_defuse_requires_a_start(self):
+        self.field(515, 33, "ReplicatedMovement", '{"location":{"x":1,"y":2,"z":3}}')
+        self.field(705, 33, "ReplicatedMovement", '{"location":[44,55,6]}')
+        for t, name, v in [
+            (903, "CurrentDefuser", 12),
+            (910, "BombDefuseState", 1),
+            (910, "CurrentDefuser", 10),
+            (950, "CurrentDefuseSection", 1),
+            (960, "CurrentDefuser", 0),
+            (970, "BombDefuseState", 0),
+            (980, "CurrentDefuser", 12),
+            (980, "BombDefuseState", 1),
+            (1090, "BombDefuseState", 2),
+        ]:
+            self.field(t, 40, name, v)
+        doc = self.project()
+        smokes = [e for e in doc["events"] if e["kind"] == "smoke"]
+        self.assertEqual(smokes[0]["motion"], [515, 1, 2, 3])
+        self.assertNotIn("motion", smokes[1])
+        attempts = [e for e in doc["events"] if e["kind"] == "defusing"]
+        self.assertEqual(
+            [(e["p"], e["t"], e["end"], e["outcome"], e.get("section")) for e in attempts],
+            [(1, 910, 970, "cancelled", None), (2, 980, 1090, "completed", 1)],
+        )
+
+    def test_mismatched_credit_needs_single_damage_and_counter_increase(self):
+        for clock, duplicate, expected in [(108, False, 1), (109, False, 2), (108, True, 2)]:
+            kill = {"kind": "kill", "t": 100, "p": 2, "target": 2}
+            hit = {"kind": "damage", "t": 108, "p": 1, "target": 2, "lethal": True, "weapon": "Fall damage"}
+            match_hits([{"start": 0}], [kill, hit] + ([hit] if duplicate else []), Counter(), {(1, clock)})
+            self.assertEqual(kill["p"], expected)
+            self.assertEqual(kill.get("weapon"), "Fall damage" if expected == 1 else None)

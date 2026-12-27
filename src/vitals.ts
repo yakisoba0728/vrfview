@@ -3,11 +3,12 @@ import { inRound, lastAt, roundIndex, upperBound } from './time.js'
 import type { Moment } from './time.js'
 
 type Reset = Moment & { respawn: boolean }
+type Vital = State & { temporaryAt?: number }
 const emptyHands = { weapon: undefined, equippedSlot: undefined, magazineAmmo: undefined,
   reserveAmmo: undefined, reloading: undefined }
 
 class VitalHistory {
-  private changes: State[] = []
+  private changes: Vital[] = []
 
   constructor(rows: State[], resets: Reset[], private cuts: Moment[]) {
     let cursor = 0, index = 0
@@ -18,7 +19,7 @@ class VitalHistory {
       if (index < resets.length && (!row || resets[index].t <= row.t)) {
         const { t, respawn } = resets[index++]
         if (!prior) continue
-        prior = { ...prior, t, hp: undefined, overheal: undefined }
+        prior = { ...prior, t, hp: undefined, overheal: undefined, temporary: undefined, temporaryAt: undefined }
         if (respawn) prior = { ...prior, ...emptyHands, armor: undefined, armorType: undefined, regenPool: undefined }
         this.changes.push(prior)
         continue
@@ -28,12 +29,22 @@ class VitalHistory {
         prior = { ...prior, ...emptyHands }
       }
       if (prior && row.ult !== undefined && prior.ult !== row.ult) prior = { ...prior, ultReady: undefined }
-      this.changes.push({ ...prior, ...row })
+      const next = { ...prior, ...row }
+      if (row.temporary) next.temporaryAt = row.t
+      else if (next.temporary === 'down' && row.hp !== undefined && row.hp > 0 && row.t > next.temporaryAt!) {
+        next.temporary = undefined
+        next.temporaryAt = undefined
+      }
+      this.changes.push(next)
       cursor++
     }
   }
 
-  at(t: number) { return lastAt(this.changes, t) }
+  at(t: number) {
+    const result = lastAt(this.changes, t)
+    if (result?.temporary === 'instant' && t - result.temporaryAt! >= 1200) return { ...result, temporary: undefined }
+    return result
+  }
 
   motionBounds(t: number, start: number, end: number) {
     const index = upperBound(this.cuts, t)

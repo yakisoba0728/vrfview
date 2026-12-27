@@ -1,16 +1,51 @@
 import { record, spatial, STRIDE, timestamp } from './model.js'
-import type { Row } from './interchange.js'
+import type { Track, Vec } from './model.js'
+import { vector } from './interchange.js'
+import type { Resolve, Row } from './interchange.js'
 import { sampleAfter } from './motion.js'
+
+export type Reset = { t: number, body: number, at: Vec, yaw: number }
+
+export function resetPose(t: number, payload: Row): Reset | undefined {
+  const body = payload.ShooterCharacter, at = vector(payload.Translation)
+  const rot = vector(payload['249']), scale = vector(payload.Scale3D)
+  if (!timestamp(body) || !body || !at || !rot || rot[0] || rot[1] || Math.abs(rot[2]) > 1 || !scale?.every(v => v === 1)) return
+  if (Math.abs(at[0] + 50000) <= 2000 && Math.abs(at[2] + 49900) <= 2000) return
+  return { t, body, at, yaw: (360 + 360 * Math.asin(rot[2]) / Math.PI) % 360 }
+}
 
 /** Keep a provisional tail until the next sample rules out a gap, jump or replay boundary. */
 export class MotionReader {
   private pinned = new Map<number, number>()
   private lastBody = new Map<number, number>()
   private boundaries: number[]
+  private resets = new Map<number, Reset[]>()
+  private projected: Reset[] = []
 
   constructor(private tracks: Map<number, number[]>, private owners: Map<number, number>,
-    boundaries: number[], private diag: Record<string, number>) {
+    boundaries: number[], private diag: Record<string, number>, resets: Reset[]) {
+    for (const pose of resets) {
+      if (!owners.has(pose.body)) continue
+      boundaries.push(pose.t)
+      const list = this.resets.get(pose.body) ?? []
+      list.push(pose)
+      this.resets.set(pose.body, list)
+    }
     this.boundaries = boundaries.sort((a, b) => a - b)
+  }
+
+  attachCuts(resolve: Resolve, tracks: Track[]) {
+    let count = 0
+    for (const { body, t } of this.projected) {
+      const p = resolve(body)
+      if (!p) continue
+      const track = tracks[p - 1], offset = sampleAfter(track.samples, t) - STRIDE
+      if (offset < 0 || track.samples[offset] !== t) continue
+      count++
+      if (offset) (track.cuts ??= []).push(t)
+    }
+    for (const track of tracks) if (track.cuts) track.cuts = [...new Set(track.cuts)].sort((a, b) => a - b)
+    return count
   }
 
   receive(r: Row) {
@@ -26,6 +61,16 @@ export class MotionReader {
       this.diag.parked++
       return 0
     }
+    const pending = this.resets.get(id)
+    while (pending?.length && pending[0].t <= t) {
+      const pose = pending.shift()!
+      this.projected.push(pose)
+      this.add(id, pose.t, ...pose.at, pose.yaw, 0)
+    }
+    return this.add(id, t, x, y, z, r.yaw, r.pitch)
+  }
+
+  private add(id: number, t: number, x: number, y: number, z: number, yaw: number, pitch: number) {
     let samples = this.tracks.get(id)
     if (!samples) this.tracks.set(id, samples = [])
     const last = samples.length - STRIDE
@@ -50,7 +95,7 @@ export class MotionReader {
       } else if (last >= STRIDE && this.pinned.get(id) !== prev &&
           Math.floor(prev * 12 / 1000) === Math.floor(samples[last - STRIDE] * 12 / 1000)) samples.length = last
     }
-    samples.push(t, x, y, z, r.yaw, r.pitch)
+    samples.push(t, x, y, z, yaw, pitch)
     return t
   }
 }
