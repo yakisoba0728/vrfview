@@ -100,7 +100,7 @@ class Projection:
                     t,
                     body,
                     self.states.get(values.get("DamagerPlayerState")),
-                    self.damage_source(t, values),
+                    self.damage_source(t, values, order.packet),
                     values.get("DamageDealt"),
                     xyz(values.get("DamageImpactLocation"), self.diag),
                     values.get("bDamageKilledTarget"),
@@ -203,21 +203,14 @@ class Projection:
         self.effects.attach_movement()
         return tracks
 
-    def damage_source(self, t, values):
-        source = values.get("EquippableUsed")
-        if source:
-            path = (
-                path_at(self.source.classes, source, t, item=True)
-                or self.source.registry.get(source, (None,))[0]
-            )
-        else:
-            causer = values.get("DamageCauser")
-            path = (
-                path_at(self.source.classes, causer, t, item=True)
-                or self.source.registry.get(causer, (None,))[0]
-            )
-            if "/Ability_" not in (path or ""):
-                path = None
+    def damage_source(self, t, values, packet):
+        equipped = values.get("EquippableUsed")
+        actor = equipped or values.get("DamageCauser")
+        path = path_at(self.source.classes, actor, t, item=bool(equipped), packet=packet)
+        if actor not in self.source.classes.lives:
+            path = self.source.registry.get(actor, (None,))[0]
+        if not equipped and "/Ability_" not in (path or ""):
+            path = None
         damage_type = self.source.registry.get(values.get("DamageType"), (None,))[0]
         return damage_label(None, path, damage_type)
 

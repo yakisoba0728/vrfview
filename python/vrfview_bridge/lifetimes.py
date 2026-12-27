@@ -57,11 +57,11 @@ class ActorClasses(dict):
         return next((life for life in reversed(self.lives.get(actor, ())) if life.contains(t, packet)), None)
 
 
-def path_at(classes, actor, t, *, item=False):
+def path_at(classes, actor, t, *, item=False, packet=None):
     if not isinstance(classes, ActorClasses) or actor not in classes.lives:
         return classes.get(actor)
     lives = classes.lives.get(actor, ())
     if item and len(lives) == 1 and t < lives[0].start:
         return lives[0].row.get("class_path")
-    life = classes.current(actor, t)
+    life = classes.current(actor, t, packet)
     return life.row.get("class_path") if life else None

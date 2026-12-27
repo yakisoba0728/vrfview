@@ -12,6 +12,28 @@ from vrfview_bridge.source import Export, sample_frames
 
 
 class DirectTests(FieldCase):
+    def test_damage_uses_packet_order_at_projectile_close_and_reopen(self):
+        actors = [dict(row, packet_id=row["time_ms"]) for row in self.read("actors")]
+        grenade = "/Characters/Clay/Ability_4/Projectile_Clay_4_Projectile_Secondary"
+        bot = "/Characters/Clay/Ability_E/Pawn_Clay_E_Boomba"
+        for t, packet, path in [(50, 50, grenade), (100, 101, None), (100, 103, bot)]:
+            actors.append(
+                dict(
+                    actors[0],
+                    time_ms=t,
+                    packet_id=packet,
+                    actor_net_guid=31,
+                    class_path=path,
+                    event="open" if path else "close",
+                )
+            )
+        self.table("actors", sorted(actors, key=lambda row: row["time_ms"]))
+        for packet in (100, 101, 102, 103):
+            for key, value in [("DamageCauser", 31), ("DamageDealt", 10.0)]:
+                self.field(100, 12, "MulticastNotifyDamage_Point." + key, value, packet_id=packet)
+        hits = [e.get("weapon") for e in self.project()["events"] if e["kind"] == "damage" and e["t"] == 100]
+        self.assertEqual(hits, ["Paint Shells", None, None, "Boom Bot"])
+
     def test_diagonal_discontinuities_survive_sampling(self):
         for tick in (40, 49, 50, 51):
             for delta in ((400, 400, 0), (300, 0, 400)):
