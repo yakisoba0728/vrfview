@@ -6,7 +6,7 @@ import type { RoundInfo } from './rounds.js'
 import { indexSpike, spikeAt } from './spike.js'
 import type { Spike, SpikeMoment } from './spike.js'
 import { RoundAnalysis } from './tactics.js'
-import { indexLives } from './lives.js'
+import { indexLives, knownRoster } from './lives.js'
 import type { Lives } from './lives.js'
 import { indexVitals } from './vitals.js'
 import { advanceTime, inRound, lastAt, lastSeekTime, roundIndex, upperBound } from './time.js'
@@ -44,6 +44,7 @@ export type Frame = {
   clock: number
   score: Record<Team, number>
   players: PlayerFrame[]
+  aliveKnown: boolean
   spike?: Spike
   effects: ReplayEvent[]
   flashes: ReplayEvent[]
@@ -199,7 +200,8 @@ export class Replay {
       clock = round.end - t
       if (round.winner) score[round.winner]++
     }
-    return { index, t, round, players, score, spike, effects, flashes, feed, clock, phase }
+    const aliveKnown = knownRoster(this.data.provenance) && t < this.lives.uncertainAt[index]
+    return { index, t, round, players, aliveKnown, score, spike, effects, flashes, feed, clock, phase }
   }
 
   step(t: number, direction: number) {

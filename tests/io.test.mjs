@@ -127,7 +127,9 @@ test('contradictory team or pawn claims are counted and never attributed to the 
   const events = file('events.ndjson', [0, 1, 0].map((code, time_ms) => ({ type: 'export_group_received',
     actor_net_guid: 3, time_ms, export_group_path: '/Script/ShooterGame.BombTeamComponent', payload: { 241: code } })))
   const b = await loadFiles([events, movement, manifest])
-  assert.equal(b.players.length, 1)
+  assert.equal(b.players.length, 2)
+  assert.equal(b.tracks.length, 1)
+  assert.equal(b.provenance.layers.players, 'partial')
   assert.equal(b.players[0].team, null)
   assert.equal(b.provenance.diagnostics.conflictingTeam, 1)
   assert.equal(b.provenance.diagnostics.ambiguousPawns, 1)

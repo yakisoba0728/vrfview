@@ -55,6 +55,8 @@ def coverage(bundle, export, views, direct_resets=()):
     layers = {key: "present" for key in totals}
     if len(bundle["tracks"]) < totals["players"]:
         layers["movement"] = "partial"
+    if export.diag.get("ambiguousPawns"):
+        layers["players"] = "partial"
     totals["loadouts"] = sum(len(r.get("loadouts", ())) for r in bundle["rounds"])
     if "lives" in views or direct_resets:
         totals["respawnPoses"] = sum(bool(row.get("projected")) for row in views.get("lives", direct_resets))
@@ -70,7 +72,7 @@ def coverage(bundle, export, views, direct_resets=()):
     )
     if totals["teams"] < totals["players"]:
         layers["teams"] = "partial" if totals["teams"] else "unavailable"
-    if not any(r.get("live") is not None for r in bundle["rounds"]):
+    if any(r.get("live") is None for r in bundle["rounds"]):
         layers["rounds"] = "partial"
     for name, origin in sources.items():
         totals[name] = events[name]
@@ -81,6 +83,10 @@ def coverage(bundle, export, views, direct_resets=()):
             if origin in views or origin in export.tables
             else "unavailable"
         )
+    totals["identifiedDeaths"] = sum(e["kind"] == "kill" and bool(e.get("target")) for e in bundle["events"])
+    if totals["identifiedDeaths"] < totals["kill"]:
+        layers["kill"] = "partial"
+    layers["identifiedDeaths"] = layers["kill"]
     for key in (
         "hp",
         "temporary",

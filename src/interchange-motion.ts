@@ -38,10 +38,12 @@ export class MotionReader {
 
   attachCuts(resolve: Resolve, tracks: Track[]) {
     let count = 0
+    const byPlayer = new Map(tracks.map(track => [track.p, track]))
     for (const { body, t } of this.projected) {
       const p = resolve(body)
-      if (!p) continue
-      const track = tracks[p - 1], offset = sampleAfter(track.samples, t) - STRIDE
+      const track = p && byPlayer.get(p)
+      if (!track) continue
+      const offset = sampleAfter(track.samples, t) - STRIDE
       if (offset < 0 || track.samples[offset] !== t) continue
       count++
       if (offset) (track.cuts ??= []).push(t)

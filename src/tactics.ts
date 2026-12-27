@@ -1,3 +1,4 @@
+import { knownRoster } from './lives.js'
 import type { Bundle, Clutch, ReplayEvent, Round, Team } from './model.js'
 import { lastAt, upperBound } from './time.js'
 
@@ -69,8 +70,7 @@ export class RoundAnalysis {
     const sides: Team[] = ['Red', 'Blue']
     const roster = sides.map(team => players.filter(p => p.team === team).map(p => p.id))
     const active = new Map<Team, Clutch>()
-    let confident = provenance.roster !== 'actors' && players.every(p => p.team) &&
-      !['unavailable', 'partial'].includes(provenance.layers.kill)
+    let confident = knownRoster(provenance) && players.every(p => p.team)
     let opening = confident
     for (let i = 0; i < events.length;) {
       const t = events[i].t

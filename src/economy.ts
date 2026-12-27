@@ -60,7 +60,8 @@ export function matchEconomy(data: Bundle, weapons: AssetRecord[], gear: AssetRe
   }
 
   const info = roundInfo(data.rounds)
-  const known = data.players.every(p => p.team) && data.provenance?.roster !== 'actors'
+  const known = data.players.every(p => p.team) && data.provenance?.roster !== 'actors' &&
+    !['partial', 'unavailable'].includes(data.provenance?.layers?.players)
   let cursor = 0
   return data.rounds.map((r, i) => {
     const result: Economy = {}

@@ -30,7 +30,7 @@ export class Roster {
 
   constructor(private board: Board) {
     const { players, provenance, rounds } = board.replay.data
-    this.counts = provenance.roster !== 'actors' && provenance.layers.kill !== 'unavailable'
+    this.counts = provenance.roster !== 'actors' && !!provenance.layers.kill && provenance.layers.kill !== 'unavailable'
     const opening = rounds[0].attack
     this.hotkeys = players.slice().sort((a, b) => Number(b.team === opening) - Number(a.team === opening)).map(p => p.id)
   }
@@ -106,7 +106,7 @@ export class Roster {
   }
 
   update(frame: Frame) {
-    const key = [this.board.follow, frame.index, ...frame.players.flatMap(p =>
+    const key = [this.board.follow, frame.index, frame.aliveKnown, ...frame.players.flatMap(p =>
       [p.hp, p.overheal, p.armor, p.armorType, p.regenPool, p.credits, p.ult, p.ultReady, p.ultimateActive, p.weapon, p.equippedSlot, p.kills, p.deaths,
         p.magazineAmmo, p.reserveAmmo, p.reloading, p.assists, p.deadAt, p.temporary, p.carrier, p.blind, p.clutch, p.roundDamage,
         p.roundKills, !!p.pose, p.armorType === null]), this.board.selectedEvent && this.board.replay.killIndex.get(this.board.selectedEvent),
@@ -130,8 +130,9 @@ export class Roster {
         t(index ? 'Blue' : 'Red') : t('tracks')
       const stable = list[0]?.team
       const name = known && stable ? t(stable) : ''
-      const live = actors ? t('activeTracks', count) : this.counts ? count + '/' + list.length : '—'
-      const status = this.counts ? t('alive', count, list.length) : live
+      const certain = frame.aliveKnown && list.length > 0 && list.every(p => p.team)
+      const live = actors ? t('activeTracks', count) : certain ? count + '/' + list.length : '—'
+      const status = actors ? live : certain ? t('alive', count, list.length) : t('aliveUnknown')
       setText(key + '-alive', status)
       setText(key + '-role', team)
       setText(key + '-count', live)

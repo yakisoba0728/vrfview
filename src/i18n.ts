@@ -77,6 +77,7 @@ export const messages = {
   spikeCountdown: ['Time until the Spike detonates', '스파이크 폭발까지 남은 시간'],
   attackers: ['Attackers', '공격팀'], defenders: ['Defenders', '수비팀'], Red: ['Red team', '레드 팀'], Blue: ['Blue team', '블루 팀'],
   alive: ['{0} of {1} alive', '{1}명 중 {0}명 생존'], activeTracks: ['{0} paths', '경로 {0}개'],
+  aliveUnknown: ['Alive count unknown', '생존 인원 미확인'], identifiedDeaths: ['Deaths with known victims', '사망자가 확인된 기록'],
   rounds: ['Rounds', '라운드'], round: ['Round {0}', '{0}라운드'], overtime: ['OT', '연장'],
   winner: ['{0} wins', '{0} 승리'], resultUnknown: ['Result unavailable', '결과 정보 없음'],
   winnerUnknown: ['Winner unknown', '승리 팀 미상'], jumpRound: ['Click to go to this round', '클릭하여 이동'],

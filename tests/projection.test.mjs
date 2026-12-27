@@ -934,3 +934,24 @@ test('Valplay fabricated origins suppress ambiguous zero points while preserving
     assert.equal(doc.provenance.diagnostics.ambiguousShotOrigin, count)
   }
 })
+
+test('roster membership survives an absent or parked track and respawn cuts follow the moving player ID', async () => {
+  const players = [{ actor_net_guid: 2, character_net_guid: 20 }, { actor_net_guid: 1, character_net_guid: 10 }]
+  const actors = table('actors', [actor(10, '/Characters/Phoenix/Phoenix_PC'), actor(20, '/Characters/Grenadier/Grenadier_PC')])
+  const fields = table('fields', [field(10, 1, 'Money', 0), ...rpc(100, 50, 'MulticastResetForRespawn',
+    { ShooterCharacter: 20, 249: '(0,0,0.5)', Translation: '(315,42,7)', Scale3D: '(1,1,1)' })])
+  const events = table('events', [{ time1: 300, group: 'characterDeath', word0: 20, word1: 10 }])
+  for (const stationary of [[], [{ ...move(10, 0, -50000), pos_z: -49900 }]]) {
+    const movement = table('movement', [move(20), ...stationary, move(20, 200, 350)])
+    const data = await loadFiles([manifest({ players }), actors, events, fields, movement])
+    assert.deepEqual(data.players.map(p => p.agent), ['Phoenix', 'Grenadier'])
+    assert.equal(data.provenance.layers.movement, 'partial')
+    assert.equal(data.provenance.layers.players, 'present')
+    assert.deepEqual(data.tracks.map(({ p, cuts }) => [p, cuts]), [[2, [100]]])
+    const replay = new Replay(data)
+    assert.equal(player(replay, 300).deadAt, 300)
+    assert.equal(player(replay, 200).credits, 0)
+    assert.equal(replay.pose(1, 200), undefined)
+    assert.equal(replay.pose(2, 100).x, 315)
+  }
+})

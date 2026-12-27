@@ -29,6 +29,7 @@ const spikeProperties = new Set(['Owner', ...classes.bombFields])
 export class Projection {
   private spawn = new Map<number, number>()
   private roster = new Set<number>()
+  private partialRoster = false
   private ambiguous = new Set<number>()
   private teams = new Map<number, Team>()
   private teamConflicts = new Set<number>()
@@ -71,7 +72,11 @@ export class Projection {
     this.tags = firingTags(manifest)
     this.layouts = componentLayouts(manifest)
     if (Array.isArray(manifest.players)) for (const player of manifest.players) {
-      if (!record(player) || !time(player.actor_net_guid) || !player.actor_net_guid) continue
+      if (!record(player) || !time(player.actor_net_guid) || !player.actor_net_guid) {
+        this.partialRoster = true
+        continue
+      }
+      if (this.roster.has(player.actor_net_guid)) throw new ViewerError('manifestError')
       this.roster.add(player.actor_net_guid)
       this.rounds.subject(player.actor_net_guid, player.subject)
       const history = Array.isArray(player.character_net_guids) ? player.character_net_guids : []
@@ -82,7 +87,8 @@ export class Projection {
   }
 
   private claim(pawn: number, state: number) {
-    if (!state || this.roster.size && !this.roster.has(state) || this.ambiguous.has(pawn)) return
+    if (!state || this.ambiguous.has(pawn)) return
+    if (this.roster.size && !this.roster.has(state)) { this.partialRoster = true; return }
     const observed = this.spawn.get(pawn)
     if (observed && observed !== state) {
       this.spawn.delete(pawn)
@@ -295,31 +301,42 @@ export class Projection {
   }
 
   private players() {
-    const tracks: Track[] = [], players: Player[] = []
-    const playerId = new Map<number, number>()
+    const players: Player[] = [], playerId = new Map<number, number>()
+    const tracks = new Map<number, Track>()
     const anonymous = !this.spawn.size && !this.ambiguous.size
+    const add = (state: number, agent: string | null) => {
+      const id = players.length + 1
+      playerId.set(state, id)
+      players.push({ id, label: (anonymous ? 'Actor ' : 'Player ') + id, agent,
+        team: anonymous ? null : this.teams.get(state) ?? null })
+      return id
+    }
     if (anonymous) this.notes.push('No body ownership data. Each moving actor has a separate anonymous label.')
+    else {
+      const states = this.roster.size ? this.roster : new Set(this.spawn.values())
+      const agents = new Map<number, string | null>()
+      for (const [pawn, state] of this.spawn) {
+        const agent = agentCode(this.actors.path(pawn))
+        if (agent) agents.set(state, agents.has(state) && agents.get(state) !== agent ? null : agent)
+      }
+      for (const state of [...states].sort((a, b) => a - b)) add(state, agents.get(state) ?? null)
+    }
     for (const [pawn, samples] of this.actors.samples) {
-      const owner = anonymous ? pawn : this.spawn.get(pawn)
       const path = this.actors.path(pawn), leaf = actorName(path)
+      const owner = anonymous ? pawn : this.spawn.get(pawn)
       if (!owner || forms.has(leaf) || anonymous && path && !/_PC$/i.test(leaf)) {
         this.diagnostics.filteredPawns++
         continue
       }
-      let p = playerId.get(owner)
-      if (!p) {
-        p = players.length + 1
-        playerId.set(owner, p)
-        players.push({ id: p, label: (anonymous ? 'Actor ' : 'Player ') + p, agent: agentCode(path) ?? null,
-          team: anonymous ? null : this.teams.get(owner) ?? null })
-        tracks.push({ p, samples: [] })
-      }
-      mergeTracks(tracks[p - 1], samples, this.diagnostics)
+      const p = playerId.get(owner) ?? add(owner, agentCode(path) ?? null)
+      const track = tracks.get(p) ?? { p, samples: [] }
+      mergeTracks(track, samples, this.diagnostics)
+      tracks.set(p, track)
     }
-    if (!tracks.length) throw new ViewerError('movementError')
+    if (!tracks.size) throw new ViewerError('movementError')
     const resolve: Resolve = (pawn, state) => anonymous && state !== undefined ? undefined :
       playerId.get(state ?? (anonymous ? pawn : this.spawn.get(pawn ?? 0)) ?? 0)
-    return { tracks, players, resolve, anonymous }
+    return { tracks: [...tracks.values()].sort((a, b) => a.p - b.p), players, resolve, anonymous }
   }
 
   finish(): Bundle {
@@ -384,11 +401,18 @@ export class Projection {
     }
     counts.teams = players.filter(p => p.team !== null).length
     counts.respawnPoses = this.motion?.attachCuts(resolve, tracks) ?? 0
-    const layers: Record<string, Status> = { movement: 'present', rounds: 'partial', players: anonymous ? 'partial' : 'present',
+    const partial = anonymous || !this.roster.size || this.partialRoster || this.ambiguous.size > 0
+    const layers: Record<string, Status> = { movement: tracks.length === players.length ? 'present' : 'partial',
+      rounds: 'partial', players: partial ? 'partial' : 'present',
       teams: counts.teams === players.length ? 'present' : counts.teams ? 'partial' : 'unavailable' }
     for (const key of [...KINDS, 'hp', 'overheal', 'armor', 'armorType', 'credits', 'weapon', 'ult', 'assists', 'loadouts',
       'equippedSlot', 'magazineAmmo', 'reserveAmmo', 'reloading', 'regenPool', 'summon', 'actorMotion',
       'respawnPoses', 'temporary']) layers[key] = counts[key] ? 'partial' : 'unavailable'
+    counts.identifiedDeaths = events.filter(e => e.kind === 'kill' && e.target).length
+    if (this.tables.events !== undefined && this.strictDeaths) {
+      layers.kill = !counts.kill ? 'empty' : counts.identifiedDeaths < counts.kill ? 'partial' : 'present'
+    }
+    layers.identifiedDeaths = layers.kill
     return validate({
       format: 'vrfview', version: 1, map: publicMap(this.manifest), players, rounds, states, tracks, events,
       provenance: { source: this.mode, build: publicBuild(this.manifest.replay_build), redacted: true,

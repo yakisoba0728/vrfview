@@ -48,6 +48,7 @@ test('unknown slots, absent players, missing prices and mismatched weapon classe
   assert.equal(single([buy(1, 'Vandal', null, 'Plasma'), buy(2)], weapons, gear.slice(0, 2)), undefined)
   assert.equal(calculate({ players: [...players, { id: 5, team: null }] })[0].Red, undefined)
   assert.equal(calculate({ provenance: { roster: 'actors' } })[0].Red, undefined)
+  assert.equal(calculate({ provenance: { layers: { players: 'partial' } } })[0].Red, undefined)
   assert.equal(single([buy(1), buy(2)], []), undefined)
   assert.equal(calculate({ rounds: [{ ...rounds[0], live: undefined }] })[0].Red, undefined)
 })

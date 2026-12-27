@@ -1,16 +1,26 @@
-import type { Bundle, ReplayEvent } from './model.js'
+import type { Bundle, Provenance, ReplayEvent } from './model.js'
 import { inRound, lastAt, roundIndex } from './time.js'
 import { labelFor } from './names.js'
 
 type Stats = { t: number, kills: number, deaths: number, death?: ReplayEvent }
 export type Lives = ReturnType<typeof indexLives>
 
+export function knownRoster(p: Provenance) {
+  const { layers, counts } = p
+  const markers = layers.kill === 'present' || layers.kill === 'empty' ||
+    layers.kill === 'partial' && counts.identifiedDeaths < counts.kill
+  return p.roster !== 'actors' && markers && !['partial', 'unavailable'].includes(layers.players)
+}
+
 export function indexLives({ players, rounds, events }: Pick<Bundle, 'players' | 'rounds' | 'events'>) {
   const byRound: ReplayEvent[][] = rounds.map(() => [])
+  const uncertainAt = rounds.map(() => Infinity)
   for (const e of events) {
     if (e.estimate && (e.kind === 'kill' || e.kind === 'revive')) continue
     const i = roundIndex(rounds, e.t)
-    if (inRound(rounds, i, e.t)) byRound[i].push(e)
+    if (!inRound(rounds, i, e.t)) continue
+    byRound[i].push(e)
+    if (e.kind === 'kill' && !e.target || e.kind === 'revive' && !e.p) uncertainAt[i] = Math.min(uncertainAt[i], e.t)
   }
   const teams = new Map(players.map(p => [p.id, p.team]))
   const stats = new Map(players.map(p => [p.id, [] as Stats[]]))
@@ -78,5 +88,5 @@ export function indexLives({ players, rounds, events }: Pick<Bundle, 'players' |
     points.push(...returns.get(id)!.map(({ t }) => ({ t, respawn: true })))
     return [id, points.sort((a, b) => a.t - b.t)]
   }))
-  return { byRound, changes, credited, deaths, returns, losses, stats, resets, simultaneous }
+  return { byRound, changes, credited, deaths, returns, losses, stats, resets, simultaneous, uncertainAt }
 }

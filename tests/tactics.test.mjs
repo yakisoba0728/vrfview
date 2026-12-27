@@ -534,3 +534,17 @@ test('an explicit checkpoint reset and an invalid reading differ from a missing 
     assert.equal(s.progress, t >= 540 && t < 560 ? 0.1 : undefined)
   }
 })
+
+test('unknown victims and returns suspend exact alive counts only until the next confirmed setup', () => {
+  for (const marker of [kill(1600), revive(1600)]) {
+    const match = replay([kill(1200, 1, 6), marker])
+    assert.deepEqual([1599, 1600, 5000, 15000, 1600, 1200].map(t => match.frame(t).aliveKnown),
+      [true, false, false, true, false, true])
+    assert.equal(at(match, 5000, 6).deadAt, 1200)
+    assert.equal(at(match, 5000, 1).kills, 1)
+  }
+  const { provenance } = replay([]).data
+  for (const layers of [{}, { kill: 'unavailable' }, { kill: 'present', players: 'partial' }]) {
+    assert.equal(replay([], { provenance: { ...provenance, layers } }).frame(900).aliveKnown, false)
+  }
+})

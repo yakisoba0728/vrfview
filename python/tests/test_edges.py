@@ -57,6 +57,8 @@ class ProjectionTests(unittest.TestCase):
             doc = pack(self.root)
             (kill,) = [e for e in doc["events"] if e["kind"] == "kill"]
             self.assertEqual((kill.get("p"), kill.get("target")), (None, None) if changed else (1, 2))
+            self.assertEqual(doc["provenance"]["layers"]["kill"], "partial" if changed else "present")
+            self.assertEqual(doc["provenance"]["counts"]["identifiedDeaths"], int(not changed))
             self.assertEqual(
                 doc["provenance"]["diagnostics"].get("unverifiedEventLayout", 0), int(bool(changed))
             )
