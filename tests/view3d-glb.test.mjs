@@ -188,3 +188,9 @@ test('preflight limits repeated mesh expansion before allocating attribute array
   f.json.scenes[0].nodes = f.json.nodes.map((_, i) => i)
   rejected(f.encode(), 'map3dLimit')
 })
+
+test('bound untrusted scene tables before constructing node matrices', () => {
+  const f = triangle()
+  f.json.nodes = Array(200_001).fill({})
+  rejected(f.encode(), 'map3dLimit')
+})

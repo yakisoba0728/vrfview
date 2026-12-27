@@ -69,6 +69,7 @@ test('optional discovery ignores missing packs, reports malformed manifests and 
   await discovery
   assert.equal(loader.current.file, other)
   assert.ok(!events.includes('small.glb'))
+  request.mock.mockImplementation(async url => new Response(url.pathname.endsWith('.glb') ? small : sidecar))
   await loader.discover('/different')
   assert.equal(loader.current.file.name, 'small.glb')
   assert.equal(request.mock.calls.at(-1).arguments[0].pathname, '/different/a/small.glb')

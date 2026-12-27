@@ -53,6 +53,7 @@ def inspect(path: Path, data: bytes) -> list[str]:
     if path.suffix.lower() in DISALLOWED or path.name.lower() in {
         "manifest.json",
         "maps-manifest.json",
+        "map-calibration.json",
         ".env",
     }:
         return ["replay, media or local data file"]

@@ -17,7 +17,10 @@ export function ref<T>(items: T[], index: unknown): T {
   return items[index]
 }
 export function rows(input: unknown): Row[] {
-  check(Array.isArray(input) && input.every(record))
+  check(Array.isArray(input))
+  // A short JSON array of empty objects can expand into millions of node matrices.
+  check(input.length <= 200_000, 'map3dLimit')
+  check(input.every(record))
   return input
 }
 
