@@ -96,7 +96,7 @@ export class Camera3D {
   private focus?: { id: number, start: number, from: Vec, distance: number }
   private span: number
 
-  constructor(private bounds: Bounds3, readonly matrix = ueToGltf) {
+  constructor(private bounds: Bounds3, readonly matrix = ueToGltf, readonly originCm = 0) {
     this.target = center(bounds)
     this.span = Math.max(5, Math.hypot(...sub(bounds.max, bounds.min)))
     this.fit()
@@ -133,7 +133,7 @@ export class Camera3D {
     const forward = look(this.yaw, this.pitch)
     const eye = sub(this.target, scale(forward, this.distance))
     return viewFor(eye, forward, this.width, this.height, vertical, halfFov,
-      Math.max(0.035, this.distance / 5000), Math.max(1000, this.distance + this.span * 3))
+      Math.max(0.035, this.distance / 50), Math.max(1000, this.distance + this.span * 3))
   }
 
   switch(mode: Mode, view?: View) {
@@ -202,13 +202,13 @@ export class Camera3D {
         const p = player!.pose!
         const forward = direction(p.yaw, p.pitch, this.matrix)
         const up = direction(p.yaw, p.pitch + 90, this.matrix)
-        const eye = uePoint(position(p, 165), this.matrix)
+        const eye = uePoint(position(p, 165 - this.originCm), this.matrix)
         const offset = add(scale(forward, -2.6), add(scale(unit(cross(forward, up)), 0.62), scale(up, 0.36)))
         return viewFor(this.shoulder ? add(eye, offset) : eye, forward, this.width, this.height, up, 0.65)
       }
       this.switch('orbit')
     }
-    const at = player?.deathPosition ?? (player?.pose && position(player.pose, 85))
+    const at = player?.deathPosition ?? (player?.pose && position(player.pose, 85 - this.originCm))
     if (at) {
       const goal = uePoint(at, this.matrix), a = this.focus
       this.pristine = false

@@ -414,6 +414,10 @@ export const messages = {
   map3dRead: ['Could not open this 3D map. Check the file and try again.', '3D 맵을 열 수 없습니다. 파일을 확인하고 다시 시도하세요.'],
   map3dDigest: ['SHA-256 verification requires HTTPS or localhost.', 'SHA-256을 확인하려면 HTTPS 또는 localhost로 접속하세요.'],
   map3dOutside: ['Reference points fall outside the model. Check the map alignment.', '기준점이 모델 범위를 벗어납니다. 맵 좌표 정렬을 확인하세요.'],
+  map3dGpu: ['Not enough graphics memory for this 3D map. Try a smaller model.', '이 3D 맵을 표시할 그래픽 메모리가 부족합니다. 더 작은 모델을 선택하세요.'],
+  view3dUnsupported: ['WebGL 2 is unavailable. You can continue watching in 2D.', 'WebGL 2를 사용할 수 없습니다. 2D로 계속 시청할 수 있습니다.'],
+  view3dLost: ['The 3D graphics context was lost. Restoring the view… You can switch to 2D.', '3D 그래픽 연결이 끊겨 화면을 복구하고 있습니다. 2D로 전환할 수 있습니다.'],
+  view3dFailed: ['Could not render the 3D view. Switched to 2D.', '3D 화면을 표시할 수 없어 2D로 전환했습니다.'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {
