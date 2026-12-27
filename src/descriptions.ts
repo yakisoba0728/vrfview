@@ -126,8 +126,13 @@ export class Descriptions {
         e.credit && t('killCredit', this.name(e.credit)), e.postPlant && t('postPlantKill'),
         assists?.length && t('assistedBy', assists.join(', ')))
     }
-    if (e.kind === 'shot') return join(t('shot'), who, weapon, e.extraVectors?.length && t('projectiles', 1 + e.extraVectors.length),
-      e.burst !== undefined && t('burst', e.burst), e.ammo !== undefined && t('ammo', e.ammo))
+    if (e.kind === 'shot') {
+      const observed = e.vector ? 1 + (e.extraVectors?.length ?? 0) : 0
+      return join(t('shot'), who, weapon, e.projectileCount === 1 ? t('oneProjectile') :
+        e.projectileCount !== undefined && t('projectiles', e.projectileCount),
+        observed !== e.projectileCount && (observed > 0 || e.projectileCount !== undefined) && t('observedDirections', observed),
+        e.burst !== undefined && t('burst', e.burst), e.ammo !== undefined && t('ammo', e.ammo))
+    }
     if (e.kind === 'defusing' && e.active === false) return t('defuseStop')
     if (objective.has(e.kind)) {
       return join(t(e.kind), e.site && t('site', e.site), (e.p || e.viaProxy) && this.operator(e.p, e.viaProxy),

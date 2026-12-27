@@ -44,7 +44,7 @@ export class Projection {
   private ultimate = new Map<number, ReplayEvent | undefined>()
   private diagnostics = {
     legacyDeathLayout: 0, ambiguousShotOrigin: 0, ambiguousRounds: 0, ambiguousCastClock: 0,
-    sparseCastArrays: 0, invalidCastArrays: 0, rejectedWallPoint: 0, unorderedResetSamples: 0,
+    sparseCastArrays: 0, invalidCastArrays: 0, rejectedWallPoint: 0, unorderedResetSamples: 0, incompleteShots: 0,
     skippedMovement: 0, duplicateTimes: 0, parked: 0, unresolved: 0, filteredPawns: 0, nonFinite: 0,
     omittedPlantSite: 0, conflictingPlantSite: 0, unknownPlantSite: 0, ultimateMarkers: 0, unresolvedCarrier: 0,
     ambiguousPawns: 0, conflictingTeam: 0, unmatchedKillDamage: 0, unverifiedFieldLayout: 0, unverifiedEventLayout: 0,
@@ -290,7 +290,7 @@ export class Projection {
       const ambiguous = this.ambiguousOrigin && location?.every(v => v === 0)
       if (ambiguous) this.diagnostics.ambiguousShotOrigin++
       this.references.push({ state: s.firing_player_state, event: { t, kind: 'shot',
-        at: ambiguous ? undefined : location, ...shotDirections(s.attack_vectors),
+        at: ambiguous ? undefined : location, ...shotDirections(s.attack_vectors, s.num_projectiles, this.diagnostics),
         weapon: equipped ?? resolved, ammo: num(s.ammo_remaining),
         burst: num(s.burst_shot_number) } })
     } else if (r.type === 'rpc_received' && typeof r.function_name === 'string') {

@@ -70,6 +70,7 @@ export type ReplayEvent = {
   at?: Vec
   vector?: Vec
   extraVectors?: Vec[]
+  projectileCount?: number
   points?: Point[]
   times?: number[]
   /** Observed updates to the event's starting position, interleaved t,x,y,z. */
@@ -278,6 +279,7 @@ export function validate(value: unknown): Bundle {
         check(e.end === undefined || (timestamp(e.end) && e.end >= e.t), 'effect duration')
         check(e.at === undefined || point(e.at, 3), 'event position')
         check(e.vector === undefined || point(e.vector, 3), 'event direction')
+        check(e.projectileCount === undefined || e.kind === 'shot' && timestamp(e.projectileCount), 'projectile count')
         if (e.extraVectors !== undefined) {
           check(e.kind === 'shot' && e.vector !== undefined && Array.isArray(e.extraVectors) &&
             e.extraVectors.length <= 14 && e.extraVectors.every(v => point(v, 3)), 'additional shot directions')

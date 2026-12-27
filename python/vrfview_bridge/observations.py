@@ -354,11 +354,12 @@ def quantity(value):
     return value if finite(value) else None
 
 
-def shot_directions(vectors, diag):
-    if not vectors or not (first := xyz(vectors[0], diag)):
-        return {}
-    extra = [v for value in vectors[1:15] if (v := xyz(value, diag))]
-    return item(vector=first, extraVectors=extra or None)
+def shot_directions(vectors, count, diag):
+    count = int(count) if finite(count) and count >= 0 and int(count) == count else None
+    rays = [v for value in vectors[:15] if (v := xyz(value, diag))]
+    if any(v is not None for v in vectors[len(rays) :]) or count is not None and count != len(rays):
+        diag["incompleteShots"] += 1
+    return item(projectileCount=count, vector=rays[0] if rays else None, extraVectors=rays[1:] or None)
 
 
 def shot(export, t, raw, tags, states):
@@ -385,5 +386,5 @@ def shot(export, t, raw, tags, states):
         weapon=weapon(path_at(export.classes, instance, t, item=True)),
         ammo=quantity(values.get("FiringState.AmmoRemaining")),
         burst=quantity(values.get("FiringState.BurstShotNumber")),
-        **shot_directions(vectors, export.diag),
+        **shot_directions(vectors, values.get("FiringState.NumProjectiles"), export.diag),
     )

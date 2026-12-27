@@ -1,3 +1,4 @@
+import json
 import math
 import tempfile
 import unittest
@@ -10,8 +11,9 @@ import pyarrow.parquet as pq
 from test_pack import fixture
 from vrfview_bridge import pack
 from vrfview_bridge.combat import match_hits
-from vrfview_bridge.observations import CHECKSUMS
-from vrfview_bridge.source import sample_frames
+from vrfview_bridge.observations import CHECKSUMS, shot
+from vrfview_bridge.pack import Projection
+from vrfview_bridge.source import Export, sample_frames
 
 
 class DirectTests(unittest.TestCase):
@@ -55,6 +57,39 @@ class DirectTests(unittest.TestCase):
             row.setdefault("object_net_guid", None)
         pq.write_table(pa.Table.from_pylist(rows), self.root / "fields.parquet")
         return pack(self.root)
+
+    def test_shot_slots_preserve_later_rays_and_separate_projectile_counts(self):
+        export = Export(self.root)
+        tags = {0: "FiringState.FiringPlayerState", 1: "FiringState.NumProjectiles"}
+        tags.update({i + 1: f"FiringState.AttackVector.{i}" for i in range(1, 16)})
+        a, b, at = [1, 0, 0], [0, 1, 0], [4, 5, 6]
+        for pairs, count, rays in [
+            ([(3, b), (2, a)], 5, [a, b]),
+            ([(15, b)], None, [b]),
+            ([(1, a), (2, "bad"), (3, b)], 3, [a, b]),
+            ([], 0, []),
+            ([], None, []),
+        ]:
+            payload = {
+                "248": at,
+                "ObjectValues": json.dumps([{"tag": 0, "value": 2}]),
+                "FloatValues": json.dumps([{"tag": 1, "value": count}]),
+                "VectorValues": json.dumps([{"tag": n + 1, "value": v} for n, v in pairs]),
+            }
+            direct = shot(export, 650, payload, tags, {2: 1})
+            firing = {
+                "character_net_guid": 10,
+                "weapon_class": None,
+                "attack_vectors": rays,
+                "projectile_count": count,
+            }
+            view = Projection(export, {"firing": [{"firing": firing, "time_ms": 650, "position": at}]}, True)
+            view.enrich()
+            self.assertEqual([e for e in view.events if e["kind"] == "shot"], [direct])
+            self.assertEqual(direct.get("projectileCount"), count)
+            self.assertEqual(direct.get("vector"), rays[0] if rays else None)
+            self.assertEqual(direct.get("extraVectors"), rays[1:] or None)
+        self.assertEqual(export.diag["incompleteShots"], 5)
 
     def test_moving_cast_indices_and_repeated_casts(self):
         cast = {

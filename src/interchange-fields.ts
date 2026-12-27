@@ -146,7 +146,8 @@ export function shot(t: number, payload: Row, tags: Map<number, string>, actors:
   const state = num(data.get('FiringPlayerState')), firing = num(data.get('FiringState'))
   if (!state) return
   const rays = Array.from({ length: 15 }, (_, i) => data.get('AttackVector.' + (i + 1)))
-  return { state, event: { t, kind: 'shot' as const, at: vector(payload['248']), ...shotDirections(rays),
+  return { state, event: { t, kind: 'shot' as const, at: vector(payload['248']),
+    ...shotDirections(rays, data.get('NumProjectiles'), diag),
     weapon: firingWeapon(actors, firing, t), ammo: num(data.get('AmmoRemaining')), burst: num(data.get('BurstShotNumber')) } }
 }
 

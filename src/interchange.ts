@@ -1,5 +1,5 @@
 import classes from './classes.js'
-import { finite, record, spatial, STRIDE } from './model.js'
+import { finite, record, spatial, STRIDE, timestamp } from './model.js'
 import type { Kind, ReplayEvent, State, Team, Track, Vec } from './model.js'
 import { skillWeapon } from './names.js'
 
@@ -30,12 +30,14 @@ export function vector(v: unknown): Vec | undefined {
   return undefined
 }
 
-export function shotDirections(values: unknown) {
-  if (!Array.isArray(values)) return {}
-  const first = vector(values[0])
-  if (!first) return {}
-  const extra = values.slice(1, 15).map(vector).filter(v => v !== undefined)
-  return { vector: first, extraVectors: extra.length ? extra : undefined }
+export function shotDirections(values: unknown, count: unknown, diag: Record<string, number>) {
+  const projectileCount = timestamp(count) ? count : undefined
+  const rows = Array.isArray(values) ? values : []
+  const rays = rows.slice(0, 15).map(vector).filter(v => v !== undefined)
+  if (rays.length < rows.findLastIndex(v => v != null) + 1 || projectileCount !== undefined && projectileCount !== rays.length) {
+    diag.incompleteShots++
+  }
+  return { projectileCount, vector: rays[0], extraVectors: rays.length > 1 ? rays.slice(1) : undefined }
 }
 
 const { weapons, abilities, damageTypes, placements } = classes

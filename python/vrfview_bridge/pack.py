@@ -280,7 +280,7 @@ class Projection:
                     p=p,
                     kind="shot",
                     at=xyz(row["position"], self.diag),
-                    **shot_directions(vectors, self.diag),
+                    **shot_directions(vectors, f.get("projectile_count"), self.diag),
                     weapon=weapon(f["weapon_class"]),
                     ammo=quantity(f.get("ammo_remaining")),
                     burst=quantity(f.get("burst_shot_number")),

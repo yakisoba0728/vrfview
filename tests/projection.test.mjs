@@ -84,6 +84,34 @@ test('regional damage overrules ambiguous neck and head bones across numeric and
   }
 })
 
+test('sparse shot directions keep numeric order, one firing record and a separate measured count', async () => {
+  const names = ['FiringPlayerState', 'NumProjectiles', ...Array.from({ length: 15 }, (_, i) => 'AttackVector.' + (i + 1))]
+  const metadata = manifest({ net_field_export_groups: [{ path: 'NetworkGameplayTagNodeIndex',
+    fields: names.map((key, handle) => ({ name: 'FiringState.' + key, handle })) }] })
+  const a = [1, 0, 0], b = [0, 1, 0], origin = [4, 5, 6]
+  const cases = [
+    [[[3, b], [2, a]], 5, [a, b]], [[[15, b]], undefined, [b]],
+    [[[1, a], [2, 'bad'], [3, b]], 3, [a, b]], [[], 0, []], [[], undefined, []],
+  ]
+  const fields = cases.flatMap(([pairs, count], i) => rpc(10 + i, 30, 'ReplayPlayContinuousEffectAtLocation', {
+    248: '(4,5,6)', ObjectValues: JSON.stringify([{ tag: 0, value: 1 }]),
+    FloatValues: JSON.stringify([{ tag: 1, value: count }]),
+    VectorValues: JSON.stringify(pairs.map(([n, value]) => ({ tag: n + 1, value }))),
+  }))
+  const rows = cases.map(([, num_projectiles, attack_vectors], i) => ({ type: 'valorant_shot_received', time_ms: 10 + i,
+    shot: { location: origin, firing_player_state: 1, num_projectiles, attack_vectors } }))
+  const typed = await loadFiles([metadata, table('fields', fields), table('movement', [move(10)])])
+  const valplay = await loadFiles([manifest(), ndjson('events', rows), ndjson('movement', [move(10)])])
+  const packed = await loadFiles([new File([JSON.stringify(typed)], 'sample.json')])
+  for (const doc of [typed, valplay, packed]) {
+    const shots = doc.events.filter(e => e.kind === 'shot')
+    assert.deepEqual(shots.map(e => [e.at, e.projectileCount, e.vector, e.extraVectors]),
+      cases.map(([, count, rays]) => [origin, count, rays[0], rays[1] && [rays[1]]]))
+  }
+  assert.equal(typed.provenance.diagnostics.incompleteShots, 3)
+  assert.equal(valplay.provenance.diagnostics.incompleteShots, 2)
+})
+
 test('compressed arbitrary JSONL names resolve typed components, repeated calls, firing tags and slots in either order', async () => {
   const tags = ['FiringPlayerState', 'FiringState', 'AttackVector.1', 'AmmoRemaining', 'AttackVector.2', 'AttackVector.3']
   const metadata = manifest({ net_field_export_groups: [{ path: 'NetworkGameplayTagNodeIndex',
