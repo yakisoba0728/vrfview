@@ -29,11 +29,13 @@ if (reference.schemaVersion === 1 && reference.status === 'reviewed' &&
 
 function referenceRadius(event: ReplayEvent, bundle: Bundle, caster?: string | null) {
   const source = bundle.provenance
-  if (!event.specKey || event.points || !source.build) return
+  if (!event.specKey || event.points || typeof source.build !== 'string') return
   // An explicit conflicting baseline must never be reinterpreted as global PC.
   for (const meta of [source, source.manifest]) {
     if (meta && ('region' in meta && meta.region !== reference.track ||
-      'ruleset' in meta && meta.ruleset !== reference.rules)) return
+      'track' in meta && meta.track !== reference.track ||
+      'ruleset' in meta && meta.ruleset !== reference.rules ||
+      'rules' in meta && meta.rules !== reference.rules)) return
   }
   const build = source.build.startsWith(prefix) ? source.build.slice(prefix.length) : source.build
   const row = releases.get(build)?.get(event.specKey)

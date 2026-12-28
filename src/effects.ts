@@ -1,15 +1,166 @@
 import type { Board } from './board.js'
-import { apply, clamp } from './geometry.js'
+import { apply, clamp, distance } from './geometry.js'
 import type { Matrix } from './geometry.js'
 import { t } from './i18n.js'
 import { side } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
 import { byInventory, slotKeys } from './names.js'
 import { color, disc, project, ring, text } from './paint.js'
-import { positionAt } from './playback.js'
+import { lastAt, movementGap, positionAt, sampleAfter, upperBound } from './playback.js'
 import type { Frame } from './playback.js'
 import { resolveSpecRadius } from './spec-radius.js'
 import { polyline } from './terrain.js'
+
+const linger = 1200
+type TrailIndex = { ends: { t: number, event: ReplayEvent }[], drops: ReplayEvent[] }
+const trails = new WeakMap<ReplayEvent[], TrailIndex>()
+
+function trailLayer(e: ReplayEvent) {
+  if (!e.motion || e.emptyPatch || e.targeting) return
+  if (e.summon) return 'summon'
+  if (e.kind === 'drop') return 'spike'
+  if (e.kind === 'ability' || e.kind === 'ultimate') return 'ability'
+  if (e.kind === 'smoke' || e.kind === 'ground' || e.kind === 'trap' || e.kind === 'wall') return e.kind
+  return
+}
+
+// Clip before stroking. A very long offscreen dash or hover loop must never
+// cost work proportional to a bundle's world coordinates.
+function clip(a: Point, b: Point, width: number, height: number): [Point, Point] | undefined {
+  let lo = 0, hi = 1
+  for (const axis of [0, 1]) {
+    const limit = axis ? height : width
+    const d = b[axis] - a[axis]
+    if (!Number.isFinite(d)) return
+    if (!d) {
+      if (a[axis] < 0 || a[axis] > limit) return
+      continue
+    }
+    const start = -a[axis] / d, end = (limit - a[axis]) / d
+    lo = Math.max(lo, Math.min(start, end))
+    hi = Math.min(hi, Math.max(start, end))
+    if (lo >= hi) return
+  }
+  const at = (u: number): Point => [clamp(a[0] + (b[0] - a[0]) * u, 0, width),
+    clamp(a[1] + (b[1] - a[1]) * u, 0, height)]
+  return [lo ? at(lo) : a, hi < 1 ? at(hi) : b]
+}
+
+/** Project only elapsed segments. The next observation can contribute just
+ * the fraction up to the current clock, never another vertex or hover point. */
+function trail(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
+  const layer = trailLayer(e), a = e.motion
+  if (!layer || !board.layers[layer] || !a || frame.t < e.t) return
+  const { ctx, camera: { width, height } } = board
+  const now = Math.min(frame.t, e.end ?? frame.t), age = frame.t - now
+  if (age >= linger) return
+  const after = sampleAfter(a, now, 4)
+  if (!after && !e.at) return
+  const origin = a[0] !== e.t ? e.at : undefined
+  const start = origin ? -4 : 0
+  let t = origin ? e.t : a[0]
+  let x = origin ? origin[0] : a[1], y = origin ? origin[1] : a[2]
+  const launch = apply(m, x, y)
+  let head = launch, length = 0
+  const lines: [Point, Point][] = []
+  const step = (i: number, partial = false) => {
+    const dt = a[i] - t, dx = a[i + 1] - x, dy = a[i + 2] - y
+    const cm = Math.hypot(dx, dy)
+    // Keep fast darts continuous, but break at portals and long observation gaps.
+    const continuous = dt <= movementGap && (cm < 1600 || cm <= dt * 24)
+    if (partial && !continuous) return
+    const u = partial ? (now - t) / dt : 1
+    x = partial ? x + dx * u : a[i + 1]
+    y = partial ? y + dy * u : a[i + 2]
+    t = a[i]
+    const q = apply(m, x, y)
+    if (continuous && cm > 0) {
+      length += cm * u
+      const visible = clip(head, q, width, height)
+      if (visible) lines.push(visible)
+    }
+    head = q
+  }
+  // Bridge tracks are already compact. Bound work on dense older bundles too.
+  const stride = 4 * Math.max(1, Math.ceil(after / (512 * 4)))
+  for (let i = start + stride; i < after - 4; i += stride) step(i)
+  if (after - 4 > start) step(after - 4)
+  // The Spike has a separate held-position marker, including while Wingman carries it.
+  const held = e.kind === 'drop' ||
+    e.summon && board.layers.spike && frame.spike?.carrierProxy && frame.spike.carrier === e.p
+  if (!held && !board.reduceMotion && now > t && after < a.length && a[after] <= (e.end ?? Infinity)) {
+    step(after, true)
+  }
+  if (length <= 30 || !lines.length) return head
+
+  const player = frame.players.find(p => p.id === e.p)
+  const tint = player?.team ? color(side(player.team, frame.round)) : layer === 'spike' ? '#ffdf8b' : '#cbdcff'
+  const ended = e.end !== undefined && frame.t >= e.end
+  ctx.save()
+  ctx.globalAlpha = ended ? board.reduceMotion ? 0.45 : 1 - age / linger : 1
+  ctx.beginPath()
+  let previous: Point | undefined, offset = 0, marks = 0
+  for (const [from, to] of lines) {
+    if (from !== previous) { ctx.moveTo(...from); offset = 0 }
+    ctx.lineTo(...to)
+    previous = to
+    const d = distance(from, to)
+    for (; offset < d && marks < 128; offset += 20, marks++) {
+      const u = offset / d
+      board.hotspots.push({ event: e, q: [from[0] + u * (to[0] - from[0]), from[1] + u * (to[1] - from[1])] })
+    }
+    offset -= d
+  }
+  ctx.setLineDash([])
+  ctx.lineWidth = 4; ctx.strokeStyle = '#0b1320bd'; ctx.stroke()
+  if (!e.summon) ctx.setLineDash(e.estimate ? [2, 5] : [7, 5])
+  ctx.lineWidth = e.summon ? 1.6 : 2; ctx.strokeStyle = tint; ctx.stroke()
+  ctx.setLineDash([])
+  const visible = ([u, v]: Point) => u >= 0 && v >= 0 && u <= width && v <= height
+  if (visible(launch)) disc(ctx, launch, 2.6, tint, '#0b1320')
+  if (ended && visible(head)) {
+    disc(ctx, head, 3.8, tint, '#0b1320', 1.5)
+    board.hotspots.push({ event: e, q: head })
+  } else if (e.projectile && !e.slot && previous === head) {
+    // A flight can be located even without an identified skill.
+    const [from] = lines[lines.length - 1]
+    const angle = Math.atan2(head[1] - from[1], head[0] - from[0])
+    const dx = Math.cos(angle), dy = Math.sin(angle)
+    ctx.beginPath()
+    ctx.moveTo(head[0] - 10 * dx - 5 * dy, head[1] - 10 * dy + 5 * dx)
+    ctx.lineTo(...head)
+    ctx.lineTo(head[0] - 10 * dx + 5 * dy, head[1] - 10 * dy - 5 * dx)
+    ctx.stroke()
+  }
+  ctx.restore()
+  return head
+}
+
+/** Playback removes an effect at its observed close. Index the extra 2D
+ * marks by round so a seek needs no previously rendered frames. */
+export function drawEffects(board: Board, frame: Frame, m: Matrix) {
+  const events = board.replay.events[frame.index]
+  let index = trails.get(events)
+  if (!index) {
+    index = { ends: [], drops: [] }
+    for (const event of events) {
+      if (event.kind === 'drop') index.drops.push(event)
+      if (event.end !== undefined && trailLayer(event)) index.ends.push({ t: event.end, event })
+    }
+    index.ends.sort((a, b) => a.t - b.t)
+    trails.set(events, index)
+  }
+  const { ends, drops } = index
+  const last = upperBound(ends, frame.t)
+  for (let i = upperBound(ends, frame.t - linger); i < last; i++) trail(board, ends[i].event, frame, m)
+  if (board.layers.spike && frame.spike?.status === 'dropped') {
+    const drop = lastAt(drops, frame.t)
+    if (drop && frame.t < (drop.end ?? Infinity)) trail(board, drop, frame, m)
+  }
+  // Draw every line under every icon, including those on earlier placements.
+  const heads = frame.effects.map(e => e.motion && trail(board, e, frame, m))
+  frame.effects.forEach((e, i) => effect(board, e, frame, m, heads[i]))
+}
 
 function skillIcon(board: Board, event: ReplayEvent, frame: Frame, point: Point, size: number, tint: string, badge = false) {
   if (!badge) board.hotspots.push({ q: point, event })
@@ -37,13 +188,17 @@ function skillIcon(board: Board, event: ReplayEvent, frame: Frame, point: Point,
   return true
 }
 
-export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
-  if (e.emptyPatch) return
+export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix, head?: Point) {
+  if (e.emptyPatch || frame.t < e.t) return
   const { ctx, layers, camera } = board
+  if (e.end !== undefined && frame.t >= e.end) {
+    if (e.motion) trail(board, e, frame, m)
+    return
+  }
   const position = positionAt(e, frame.t)
   if (e.kind === 'wall' && e.times && frame.t < e.times[0] && !e.segments &&
       (!position || position[0] === e.points?.[0][0] && position[1] === e.points[0][1])) return
-  const q = position && project(m, position)
+  const q = head ?? (e.motion && trail(board, e, frame, m)) ?? (position && project(m, position))
   if (e.targeting) {
     if (!layers.targeting || !q || !position) return
     const cursor = e.targeting === 'cursor'
@@ -84,6 +239,11 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     if (!skillIcon(board, e, frame, q, 16, '#cbdcff')) disc(ctx, q, 4, '#cbdcff', '#161e2c')
     return
   }
+  if (e.kind === 'ability' && e.motion) {
+    if (!layers.ability || !q || q[0] < 0 || q[1] < 0 || q[0] > camera.width || q[1] > camera.height) return
+    if (!skillIcon(board, e, frame, q, 14, '#cbdcff')) disc(ctx, q, 4, '#cbdcff', '#161e2c')
+    return
+  }
   if (e.kind === 'ultimate' || e.kind === 'blind' || e.kind === 'ability') {
     if (e.kind === 'blind' && (!layers.players || !layers.blind)) return
     const player = frame.players.find(p => p.id === (e.kind === 'blind' ? e.target ?? e.p : e.p))
@@ -102,7 +262,7 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   ctx.globalAlpha = clamp(Math.min(0.4 + elapsed / 400, (remaining ?? (750 - elapsed)) / fade), 0, 1)
   const size = resolveSpecRadius(e, board.replay?.data)
   const extent = size?.radius
-  if (size && size.source !== 'measured') ctx.setLineDash([5, 3])
+  if (size && size.source !== 'measured') { ctx.lineCap = 'butt'; ctx.setLineDash([5, 3]) }
   if (e.kind === 'trap' && layers.trap && e.points?.length === 2) {
     const [a, b] = e.points.map(pt => apply(m, ...pt))
     ctx.beginPath(); polyline(ctx, [a, b])
@@ -121,7 +281,8 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     const radius = extent * camera.scale
     const g = ctx.createRadialGradient(...q, 0, ...q, radius)
     g.addColorStop(0, '#90a7e82e'); g.addColorStop(0.86, '#94a6ef40'); g.addColorStop(1, '#818dd992')
-    disc(ctx, q, radius, g, '#9dadf3b0')
+    disc(ctx, q, radius, g, '#bdcbffdc', 1.7)
+    ctx.setLineDash([])
     ctx.save(); ctx.clip()
     ctx.beginPath()
     // Keep work proportional to visible pixels even for very large radii.
@@ -132,8 +293,7 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
       ctx.moveTo(x, y0); ctx.lineTo(x + dx, y1)
     }
     ctx.strokeStyle = '#c8d0ff29'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore()
-    ctx.setLineDash([])
-    if (duration && remaining) ring(ctx, q, radius + 2.5, remaining / duration, '#d4d9ff', 1.6)
+    if (duration && remaining) ring(ctx, q, radius + 4, remaining / duration, '#d4d9ff', 1.6)
     const icon = skillIcon(board, e, frame, q, clamp(radius * 0.95, 14, 22), '#bdc6ff')
     const labelY = q[1] + (icon ? Math.min(radius + 5, 24) : 0)
     if (remaining && radius > 14 && (!icon || board.labels.reserve([q[0], labelY], 28, 12))) {
