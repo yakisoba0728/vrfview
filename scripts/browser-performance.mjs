@@ -21,6 +21,7 @@ async function measure() {
   }
   wrap((await import('./event-log.js')).EventLog,'update','log')
   wrap((await import('./board.js')).Board,'draw','draw')
+  wrap((await import('./trails.js')).Trail,'draw','trail')
   wrap((await import('./terrain.js')).Terrain,'draw','terrain')
   wrap((await import('./playback.js')).Replay,'frame','frame')
   const wait=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
@@ -91,12 +92,16 @@ async function measure() {
   tests.now=!!rect && rect.y>=view.y-1 && rect.bottom<=view.bottom+1
   select('close').click()
   await wait()
+  select('trail').value='99999'
+  select('trail').dispatchEvent(new Event('change'))
+  await wait()
   const before=times.draw.length
   document.querySelector('[data-player="1"]').click()
   select('play').click()
   for(let k=0;k<40;k++) await wait()
   select('play').click()
   await wait()
+  tests.trails=times.trail.length>20
   return {mounted,samples,tests,followFrames:times.draw.length-before,times}
 }
 

@@ -14,9 +14,10 @@ import { drawEffects } from './effects.js'
 import { combat, drawSpike } from './markers.js'
 import { color, cone, disc, heading, project, ring, TAU, text } from './paint.js'
 import type { Ctx } from './paint.js'
-import { side, STRIDE } from './model.js'
+import { side } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
-import { angleDelta, continuous, Replay, sampleAfter } from './playback.js'
+import { angleDelta, Replay } from './playback.js'
+import { fullTrail, Trail } from './trails.js'
 import type { Frame, Heat, PlayerFrame, Pose } from './playback.js'
 import { Terrain, polyline } from './terrain.js'
 
@@ -43,6 +44,7 @@ export class Board {
   get reduceMotion() { return this.motion.matches }
   heat: Heat = { mode: 'positions', who: 'all', all: false }
   trail = 0
+  private trails = new Map<number, Trail>()
   readonly info: Descriptions
   readonly evidence?: EvidenceLayer
   follow?: number
@@ -95,6 +97,7 @@ export class Board {
   dispose() {
     this.art.dispose()
     this.evidence?.clear()
+    this.trails.clear()
     this.reviewGrid = this.fightGuide = undefined
     this.background.width = this.background.height = this.heatImage.width = this.heatImage.height = 0
     this.sketch.cancel()
@@ -198,7 +201,7 @@ export class Board {
     if (layers.markers && !official) this.terrain.annotations(ctx, matrix, camera.scale, this.labels)
     if (this.trail > 0 && layers.players) {
       for (const p of players) this.trace(frame, p, matrix)
-    }
+    } else this.trails.clear()
     this.evidence?.draw(this, frame, matrix)
     drawEffects(this, frame, matrix)
     if (layers.players) {
@@ -228,17 +231,14 @@ export class Board {
     const samples = this.replay.tracks.get(p.id)
     if (!samples) return
     const end = Math.min(p.deadAt ?? t, t)
-    const start = Math.max(t - this.trail * 1000, this.replay.motionBounds(p.id, end, round)[0])
+    const full = this.trail === fullTrail
+    const start = Math.max(full ? round.start : t - this.trail * 1000, this.replay.motionBounds(p.id, end, round)[0])
     if (start >= end) return
     const { ctx } = this
     ctx.beginPath()
-    let last: Point | undefined
-    for (let i = sampleAfter(samples, start - 1); i < samples.length && samples[i] <= end; i += STRIDE) {
-      const q = apply(matrix, samples[i + 1], samples[i + 2])
-      if (!last || !continuous(samples, i - STRIDE, i)) ctx.moveTo(...q)
-      else ctx.lineTo(...q)
-      last = q
-    }
+    let trail = this.trails.get(p.id)
+    if (!trail) this.trails.set(p.id, trail = new Trail(samples))
+    trail.draw(ctx, matrix, start, end, this.pixelRatio, full)
     ctx.lineWidth = 2
     ctx.strokeStyle = color(side(p.team, round)) + '91'
     ctx.stroke()
