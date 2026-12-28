@@ -22,7 +22,13 @@ class Actors:
                 continue
             at = xyz([row[axis] for axis in "xyz"], self.diag)
             if at:
-                self.motion[row["actor_net_guid"]][row["time_ms"]] = at
+                self._track(
+                    row["actor_net_guid"],
+                    row["time_ms"],
+                    at,
+                    FieldOrder(packet=row.get("packet_id")),
+                    row.get("class_name"),
+                )
             else:
                 self.diag["unplacedMotion"] += 1
         self.times = {guid: sorted(data) for guid, data in self.motion.items()}
@@ -48,9 +54,33 @@ class Actors:
                 return
             at = isinstance(data, dict) and xyz(data.get("location"), self.diag)
             if at:
-                self.motion[guid][time] = at
+                self._track(guid, time, at, order)
             else:
                 self.diag["unplacedMotion"] += 1
+
+    def _track(self, guid, time, at, order, leaf=None):
+        if not timestamp(time):
+            self.diag["invalidTime"] += 1
+            return
+        # Keep the last write at a clock, without carrying an old packet
+        # through a same-millisecond actor reopen.
+        life = self.current(guid, time)
+        if life:
+            path = life.row.get("class_path")
+            if (
+                not life.contains(time, order.packet)
+                or order.channel is not None
+                and life.row.get("channel_index") not in (None, order.channel)
+                or path
+                and order.group
+                and order.group != path
+                or path
+                and leaf
+                and path.rsplit(".", 1)[-1] != leaf
+            ):
+                self.diag["unplacedMotion"] += 1
+                return
+        self.motion[guid][time] = at
 
     def binding(self, guid, name, t, order=UNKNOWN_ORDER):
         life = self.current(guid, t, order.packet)

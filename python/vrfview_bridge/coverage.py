@@ -19,9 +19,12 @@ def coverage(bundle, export, views, direct_resets=()):
         elif mode:
             events["mapClicks"] += 1
         else:
+            events["actorMotion"] += len(event.get("motion", ())) // 4
+            if event.get("projectile"):
+                events["projectiles"] += 1
+                continue
             kind = "summon" if event.get("summon") else event["kind"]
             events[kind] += 1
-            events["actorMotion"] += len(event.get("motion", ())) // 4
             if kind == "kill" and event.get("target"):
                 events["identifiedDeaths"] += 1
             if (kind in INTERVALS and "end" not in event) or (kind in RADIAL and "radius" not in event):
@@ -71,6 +74,10 @@ def coverage(bundle, export, views, direct_resets=()):
             totals[name] = events[name]
             layers[name] = "partial" if name in partial else "present" if events[name] else missing
     totals["identifiedDeaths"] = events["identifiedDeaths"]
+    if events["projectiles"]:
+        # Keep ability counts about casts. The viewer already localizes this
+        # diagnostic separately and actorMotion includes each retained sample.
+        export.diag["projectiles"] = events["projectiles"]
     if totals["identifiedDeaths"] < totals["kill"]:
         layers["kill"] = "partial"
     layers["identifiedDeaths"] = layers["kill"]

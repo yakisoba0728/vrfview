@@ -83,7 +83,7 @@ REPORTS = {
         "grids", checkpoints=True, metrics=("grids", "valid_grids", "nodes", "rejected_rows")
     ),
 }
-TRACKS = Report(required="actor_net_guid time_ms source x y z")
+TRACKS = Report(required="actor_net_guid time_ms source x y z", optional="packet_id class_name")
 
 
 def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
