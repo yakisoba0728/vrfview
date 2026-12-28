@@ -73,7 +73,7 @@ def _activation(c, actor, life, start, round_):
     if not c.bindings:
         c.lose("NoLink")
         return []
-    for t, _, enabled in c.bindings.values(life, "WallActivated"):
+    for t, _, enabled, _ in c.bindings.values(life, "WallActivated"):
         if t < start or not life.contains(t) or c.segment(t) is not round_:
             continue
         if enabled is True and on is None:

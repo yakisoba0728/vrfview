@@ -17,7 +17,11 @@ MAX_SAMPLES = 262_144
 MAX_BYTES = 128 * 1024 * 1024
 INPUTS = ("manifest.json", "actors.parquet", "fields.parquet", "events.parquet", "net_guids.parquet")
 STREAMS = ("writes", "balances", "uses", "spans", "snapshots")
-APIS = {"item_custody": "extract_item_custody.py", "ultimate_evidence": "ultimate_evidence.py"}
+APIS = {
+    "item_custody": "extract_item_custody.py",
+    "ultimate_evidence": "ultimate_evidence.py",
+    "ability_lineage": "ability_lineage.py",
+}
 FAILURES = (
     ValueError,
     OSError,

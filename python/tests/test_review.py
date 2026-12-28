@@ -401,7 +401,8 @@ class EvidenceProjectionTests(unittest.TestCase):
         data, core = scene()
         core_copy = deepcopy(data["events"])
         proof = SimpleNamespace(
-            values=lambda *_: [(110, 1, True), (200, 2, False), (300, 3, True)], lineage=lambda *_: None
+            values=lambda *_: [(110, 1, True, 8), (200, 2, False, 9), (300, 3, True, 10)],
+            lineage=lambda *_: None,
         )
         core.effects.ambiguous = set()
         with patch("vrfview_bridge.review.collect_skills", return_value=proof):
@@ -637,9 +638,8 @@ class EvidenceProjectionTests(unittest.TestCase):
         self.assertIn({"t": 1001, "r": 2, "phase": "switch"}, data["review"]["transitions"])
         self.assertNotIn("attack", data["rounds"][1])
 
-    def test_ability_lineage_requires_declared_instigator_and_reciprocal_bodies(self):
+    def _skill_scene(self):
         from vrfview_bridge.observations import CHECKSUMS
-        from vrfview_bridge.review_skills import Bindings, lineages
 
         data, core = scene()
         source = core.source
@@ -688,6 +688,14 @@ class EvidenceProjectionTests(unittest.TestCase):
             prop(30, "Instigator", 32),
             prop(32, "Instigator", 12),
         ]
+        for i, row in enumerate(proof):
+            row["physical_row_ordinal"] = i
+        return data, core, proof, prop
+
+    def test_ability_lineage_requires_declared_instigator_and_reciprocal_bodies(self):
+        from vrfview_bridge.review_skills import Bindings, lineages
+
+        data, core, proof, prop = self._skill_scene()
         c = Projection(data, core, {})
         c.bindings = Bindings(c, proof)
         self.assertEqual(lineages(c), [{"event": 0, "t": 100, "owner": 1, "instigator": 2, "hops": 2}])
@@ -700,3 +708,108 @@ class EvidenceProjectionTests(unittest.TestCase):
         proof[4]["channel_index"] = 200
         c.bindings = Bindings(c, proof)
         self.assertEqual(lineages(c), [])
+
+    def _typed_scene(self):
+        from vrfview_bridge.review_skills import Bindings
+
+        data, core, proof, _ = self._skill_scene()
+        claim = {
+            "actor": 30,
+            "opening": 4,
+            "t": 50,
+            "packet": 50,
+            "row": 6,
+            "links": [5, 6],
+            "state": 3,
+            "spawn": 2,
+            "owner": 2,
+            "body": 12,
+            "player": 4,
+            "end": None,
+        }
+        reports = {"ability_lineage": {"receipts": [claim], "unmatched": 0, "refused": 0}}
+        c = Projection(data, core, reports)
+        c.bindings = Bindings(c, proof)
+        return c, claim
+
+    def test_typed_lineage_cross_checks_physical_refs_and_keeps_distinct_roles(self):
+        from vrfview_bridge.review_skills import lineages
+
+        c, claim = self._typed_scene()
+        self.assertEqual(lineages(c), [{"t": 100, "event": 0, "owner": 1, "instigator": 2, "hops": 2}])
+        claim["owner"] = 4
+        self.assertEqual(lineages(c), [{"t": 100, "event": 0, "instigator": 2, "hops": 2}])
+        self.assertEqual(c.loss["Conflict"], 1)
+        for key, value in (
+            ("links", [6, 5]),
+            ("links", [5]),
+            ("state", 0),
+            ("spawn", 1),
+            ("player", 2),
+            ("body", 10),
+            ("opening", 3),
+            ("packet", 49),
+            ("end", 100),
+        ):
+            with self.subTest(key=key):
+                c, claim = self._typed_scene()
+                claim[key] = value
+                self.assertEqual(lineages(c), [{"event": 0, "t": 100, "owner": 1}])
+                self.assertTrue(c.loss["NoLink"])
+
+    def test_invalid_typed_lineage_never_falls_back_to_weaker_links(self):
+        from vrfview_bridge.review_skills import lineages
+
+        for bad in (
+            {"links": [5, 5]},
+            {"links": [True]},
+            {"end": 50},
+            {"links": [0, 1, 4]},
+            {"row": 5},
+            {"state": 7},
+            {"duplicate": True},
+            {"rejected": True},
+        ):
+            with self.subTest(case=bad):
+                c, claim = self._typed_scene()
+                if "duplicate" in bad:
+                    c.reports["ability_lineage"]["receipts"].append(dict(claim))
+                elif "rejected" in bad:
+                    c.reports.clear()
+                    c.provenance["extractors"] = {"ability_lineage": {"status": "rejected"}}
+                else:
+                    claim.update(bad)
+                c.apply("skillLineage", lineages)
+                self.assertNotIn("skillLineage", c.review)
+                self.assertEqual(c.provenance["layers"]["skillLineage"], "partial")
+
+    def test_adapter_requires_nested_support_and_ignores_instant_replacements(self):
+        from vrfview_bridge.review_adapter import lineage_row
+
+        life = SimpleNamespace(actor=30, opening=4, includes=lambda _: True)
+
+        def pos(row, actor):
+            return SimpleNamespace(row=row, actor=actor, packet_id=50, time_ms=50)
+
+        steps = [
+            SimpleNamespace(role="Instigator", at=pos(5, 30), value=32),
+            SimpleNamespace(role="Instigator", at=pos(6, 32), value=12),
+        ]
+        body = SimpleNamespace(actor=12, state=4, state_row=3, spawn_row=2)
+        source = SimpleNamespace(steps=steps, body=body)
+        observation = SimpleNamespace(
+            primary=source, at=steps[-1].at, owner=None, corroboration=(), changed_at=None
+        )
+        with self.assertRaises(ValueError):
+            lineage_row(life, observation)
+        observation.corroboration = (SimpleNamespace(body=body),)
+        self.assertEqual(lineage_row(life, observation)["links"], [5, 6])
+        observation.changed_at = pos(7, 30)
+        self.assertIsNone(lineage_row(life, observation))
+        observation.changed_at = pos(5, 30)
+        with self.assertRaises(ValueError):
+            lineage_row(life, observation)
+        observation.changed_at = None
+        steps[1].value = 30
+        with self.assertRaises(ValueError):
+            lineage_row(life, observation)

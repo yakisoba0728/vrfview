@@ -250,7 +250,11 @@ def attach_review(bundle, core, reports):
     match = reports.get("match_observations", {})
     balance = "ultimate_balance" in reports
     custody = "item_custody" in reports
-    if "active_effects" in core.views or reports.get("wall_paths", {}).get("points"):
+    if (
+        "active_effects" in core.views
+        or "ability_lineage" in reports
+        or reports.get("wall_paths", {}).get("points")
+    ):
         try:
             c.bindings = collect_skills(c)
         except (*FAILURES, pa.ArrowException):

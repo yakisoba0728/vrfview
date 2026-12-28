@@ -127,9 +127,69 @@ def custody(root):
     }
 
 
+def lineage_row(life, observation):
+    point = observation.at
+    steps, subject = observation.primary.steps, observation.primary.body
+    check(life.includes(point) and len(steps) in (1, 2))
+    check(len(steps) == 1 or any(branch.body == subject for branch in observation.corroboration))
+    actor, visited, links = life.actor, set(), []
+    for step in steps:
+        check(actor not in visited and step.role == "Instigator" and step.at.actor == actor)
+        check(
+            step.at.row <= point.row
+            and step.at.time_ms <= point.time_ms
+            and step.at.packet_id <= point.packet_id
+        )
+        visited.add(actor)
+        actor = step.value
+        links.append(step.at.row)
+    check(actor == subject.actor and actor not in visited)
+    check(max(subject.state_row, subject.spawn_row) <= point.row)
+    if observation.owner:
+        owner = observation.owner
+        check(len(owner.steps) == 1 and owner.steps[0].role == "Owner")
+        check(owner.steps[0].at.actor == life.actor and owner.steps[0].value == owner.body.actor)
+    end = observation.changed_at
+    if end:
+        check(end.row > point.row and end.time_ms >= point.time_ms and end.packet_id >= point.packet_id)
+        # Public event clocks cannot distinguish an observation replaced in the same millisecond.
+        if end.time_ms == point.time_ms:
+            return None
+    return {
+        "t": point.time_ms,
+        "packet": point.packet_id,
+        "row": point.row,
+        "end": end.time_ms if end else None,
+        "actor": life.actor,
+        "opening": life.opening,
+        "body": subject.actor,
+        "player": subject.state,
+        "state": subject.state_row,
+        "spawn": subject.spawn_row,
+        "links": links,
+        "owner": observation.owner.body.state if observation.owner else None,
+    }
+
+
+def lineage(root):
+    import ability_lineage
+
+    history = ability_lineage.build(root)
+    receipts, unmatched = [], 0
+    for record in history.records:
+        if record.refusal or record.infrastructure or not record.observations:
+            unmatched += 1
+            continue
+        for observation in record.observations:
+            if claim := lineage_row(record.lifetime, observation):
+                receipts.append(claim)
+    return {"receipts": receipts, "unmatched": unmatched, "refused": len(history.refused)}
+
+
 if __name__ == "__main__":
     name, tools, folder, destination = sys.argv[1:]
     sys.path.insert(0, tools)
-    result = {"item_custody": custody, "ultimate_evidence": orbs}[name](Path(folder))
+    producers = {"item_custody": custody, "ultimate_evidence": orbs, "ability_lineage": lineage}
+    result = producers[name](Path(folder))
     with Path(destination).open("x", encoding="utf-8") as output:
         json.dump(dict(schema_version=1, producer=name, **result), output, allow_nan=False)
