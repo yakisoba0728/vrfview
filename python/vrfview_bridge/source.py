@@ -29,6 +29,8 @@ DISSIPATION = "|".join(re.escape(name) for name in CLASSES["dissipation"])
 WALL_FIELDS = "|".join(
     re.escape(f"{name}.{key}") for name, (_, fields, *_) in WALL_RPCS.items() for key in fields
 )
+PROJECTILE_PATH = "MulticastSetPath.NetworkedProjectilePath"
+INDICATOR_LOCATION = "MulticastTriggerExplodeIndicator.IndicatorLocation"
 MOVEMENT = ("time_ms", "pos_x", "pos_y", "pos_z", "yaw", "pitch", "character_net_guid")
 COLUMNS = (
     "time_ms",
@@ -58,6 +60,7 @@ FIELDS = (
     r"MulticastNotifyDamage_(Point|Base)\..+|Multicast(SectionLifeChange|NotifyHeal|NotifyOverhealDecay)\."
     r"LifeChange(Events|BySection)\[\d+\]\.(ChangedComponent|LifeResult)|"
     r"MulticastEndDownedTimer|MulticastRecoverWhileDowned\.RecoveredByPlayer|"
+    rf"{re.escape(PROJECTILE_PATH)}|{re.escape(INDICATOR_LOCATION)}|"
     rf"{WALL_FIELDS}|IsAlive_0|WallActivated|RuntimeRadius|{DISSIPATION}"
 )
 DIRECT = {

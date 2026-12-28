@@ -230,9 +230,9 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
         self.assertNotIn("private-", raw)
         self.assertNotIn("actor_net_guid", raw)
         self.assertEqual(doc["provenance"]["counts"]["smoke"], 1)
-        self.assertEqual(doc["provenance"]["counts"]["actorMotion"], 2)
+        self.assertEqual(doc["provenance"]["counts"]["actorMotion"], 1)
         events = {e["kind"]: e for e in doc["events"]}
-        self.assertEqual(events["smoke"]["motion"], [550, 10, 20, 30, 552, 10, 20, 30])
+        self.assertEqual(events["smoke"]["motion"], [550, 10, 20, 30])
         self.assertEqual(events["planting"]["p"], 1)
         self.assertEqual(
             events["defusing"], {"kind": "defusing", "outcome": "cancelled", "p": 2, "t": 1200, "end": 1600}

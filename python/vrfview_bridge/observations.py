@@ -7,7 +7,15 @@ import struct
 from typing import NamedTuple
 
 from .lifetimes import ActorClasses, path_at
-from .source import BOMB_FIELDS, WALL_RPCS, ExportError, finite, timestamp
+from .source import (
+    BOMB_FIELDS,
+    INDICATOR_LOCATION,
+    PROJECTILE_PATH,
+    WALL_RPCS,
+    ExportError,
+    finite,
+    timestamp,
+)
 from .source import CLASSES as _CLASSES
 
 CHECKSUMS = _CLASSES["checksums"]
@@ -246,7 +254,7 @@ def cast_capacity(row):
     return size
 
 
-def event_groups(export, inventory, views=()):
+def event_groups(export, inventory, views=(), projectiles=None):
     """Group adjacent selected RPC parameters. A repeated parameter starts a new call."""
     key = None
     ordinal = None
@@ -257,6 +265,10 @@ def event_groups(export, inventory, views=()):
 
     for row, value in export.fields(views):
         field = row["field_name"]
+        if field in (PROJECTILE_PATH, INDICATOR_LOCATION):
+            if projectiles is not None:
+                projectiles.observe(row, value)
+            continue
         if field in ACTOR_ONLY and row.get("object_net_guid"):
             continue
         if field == "RuntimeRadius" and (

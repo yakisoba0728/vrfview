@@ -78,10 +78,12 @@ export type ReplayEvent = {
   projectileCount?: number
   points?: Point[]
   times?: number[]
-  /** Observed updates to the event's starting position, interleaved t,x,y,z. */
+  /** Updates to the starting position, interleaved t,x,y,z. Predicted paths set estimate. */
   motion?: number[]
   outcome?: 'planted' | 'cancelled' | 'superseded' | 'open_at_end' | 'completed' | 'bomb_closed'
   radius?: number
+  /** Producer-verified class token. Only the local, build-scoped catalog supplies geometry. */
+  specKey?: string
   referenceRadius?: number
   emptyPatch?: true
   fadeAt?: number
@@ -95,6 +97,8 @@ export type ReplayEvent = {
   section?: 0 | 1 | 2 | null
   viaProxy?: 'Wingman'
   summon?: true
+  /** An ability in flight, independent of its cast and any subsequent placement. */
+  projectile?: true
   openedAt?: number
   targeting?: 'cursor' | 'single' | 'multi'
   ammo?: number
@@ -267,6 +271,8 @@ export function validate(value: unknown): Bundle {
       check(e.armorType === undefined || armorType(e.armorType), 'armor type')
       if (key === 'events') {
         check(label(e.kind) && kinds.has(e.kind), 'event kind')
+        check(e.specKey === undefined || typeof e.specKey === 'string' && /^[A-Za-z0-9_.-]{1,48}$/.test(e.specKey),
+          'effect spec key')
         check(e.effectAgent === undefined || (label(e.effectAgent) && /^[a-z]{2,24}$/i.test(e.effectAgent)), 'effect agent')
         check(e.target === undefined || id(e.target), 'target player')
         check(e.caster === undefined || e.kind === 'revive' && id(e.caster), 'revive caster')
@@ -302,6 +308,10 @@ export function validate(value: unknown): Bundle {
           ['carry', 'planting', 'plant', 'defusing', 'defuse'].includes(e.kind), 'spike proxy')
         check(e.summon === undefined || e.summon === true && e.kind === 'ability' &&
           finite(e.slot) && [3, 4, 5, 9].includes(e.slot) && e.end !== undefined && e.at !== undefined, 'summon')
+        check(e.projectile === undefined || e.projectile === true && e.kind === 'ability' &&
+          !e.summon && e.targeting === undefined && e.at !== undefined && e.motion !== undefined &&
+          finite(e.end) && e.end > e.t && (e.slot === undefined || finite(e.slot) && [3, 4, 5, 9].includes(e.slot)),
+          'ability projectile')
         check(e.openedAt === undefined || e.summon && timestamp(e.openedAt) && e.openedAt <= e.t, 'summon opening')
         if (e.targeting !== undefined) {
           check(e.kind === 'ability' && !e.summon && id(e.p) && (e.slot === 5 || e.slot === 9) &&
@@ -318,6 +328,7 @@ export function validate(value: unknown): Bundle {
           check(Array.isArray(a) && a.length > 0 && a.length % 4 === 0, 'actor motion stride')
           for (let i = 0; i < a.length; i += 4) {
             check(timestamp(a[i]) && a[i] >= e.t && (!i || a[i] > a[i - 4]), 'actor motion order')
+            if (e.projectile) check(finite(e.end) && a[i] <= e.end, 'projectile duration')
             if (e.targeting === 'cursor') check(finite(e.end) && a[i] < e.end, 'cursor duration')
             check(spatial(a[i + 1]) && spatial(a[i + 2]) && spatial(a[i + 3]), 'actor position')
           }

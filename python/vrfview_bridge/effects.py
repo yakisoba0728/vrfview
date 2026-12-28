@@ -17,6 +17,7 @@ from .observations import (
     placement,
     summon_slot,
 )
+from .projectiles import PROJECTILE_SLOTS, ProjectileFields, compact_motion
 from .source import CLASSES, WALL_RPCS, finite
 from .spec_catalog import class_key, matches_event
 
@@ -32,6 +33,8 @@ class Effects(Actors):
     def __init__(self, source, views):
         super().__init__(source, views.get("actor_tracks", ()))
         self.placed = defaultdict(list)
+        self.projectiles = ProjectileFields(source, self.history)
+        self.flying = []
         self.pending = []
         self.zones = []
         self.toggles = defaultdict(list)
@@ -63,6 +66,8 @@ class Effects(Actors):
             # A broad extractor row must not hide a checked component on
             # the actual opening actor, including a patch with no position.
             opening = self.path(guid, t)
+            if opening in PROJECTILE_SLOTS:
+                continue
             if path and path != opening and (guid, t, opening) in self.radii:
                 self.ambiguous.add((guid, t))
                 continue
@@ -105,6 +110,9 @@ class Effects(Actors):
                     self.parts.append((guid, life, leaf))
                 if (guid, life.start) in seen:
                     continue
+                if path in PROJECTILE_SLOTS:
+                    self.flying.append((guid, life))
+                    continue
                 info = placement(path)
                 if (
                     not info
@@ -136,6 +144,18 @@ class Effects(Actors):
             # An open summon ends at its final observed position.
             self._zone(guid, row, info, times[first], end if end is not None else times[-1] + 1)
         self.pending.clear()
+        for event in self.zones:
+            if event.get("motion") and (event.get("summon") or event["kind"] in ("smoke", "ground", "trap")):
+                motion = compact_motion(event["t"], event.get("at"), event.pop("motion"))
+                if motion:
+                    event["motion"] = motion
+        for guid, life in self.flying:
+            spawn = coords(life.row, "spawn", self.diag)
+            pose = self.moving(guid, life.start, life.end, spawn)
+            if event := self.projectiles.flight(life, pose):
+                self.zones.append(event)
+                self.placed[guid].append((event, life.row["class_path"]))
+        self.flying.clear()
 
     def _zone(self, guid, row, info, start, end):
         if info.get("summon") and end is None:
@@ -192,7 +212,7 @@ class Effects(Actors):
         player = self.caster(guid, start, pawns)
         if player and players[player - 1]["agent"] == name:
             event["p"] = player
-        elif any(p["agent"] == name for p in players):
+        elif event.get("projectile") or any(p["agent"] == name for p in players):
             event["effectAgent"] = name
         if name == "Gumshoe" and event["kind"] == "trap" and "cage" in class_name(source).lower():
             event["slot"] = 4
@@ -212,6 +232,8 @@ class Effects(Actors):
         for guid, entries in self.placed.items():
             for event, path in entries:
                 caster = self.hint(guid, event, pawns, players, path)
+                if event.get("projectile"):
+                    continue
                 start = event["t"]
                 key = class_key(path)
                 if (

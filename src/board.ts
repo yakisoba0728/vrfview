@@ -8,7 +8,7 @@ import { heatRaster } from './heat.js'
 import { displayOptions, t } from './i18n.js'
 import { Labels } from './labels.js'
 import { callouts } from './callouts.js'
-import { effect } from './effects.js'
+import { drawEffects } from './effects.js'
 import { combat, drawSpike } from './markers.js'
 import { color, cone, disc, heading, project, ring, TAU, text } from './paint.js'
 import type { Ctx } from './paint.js'
@@ -193,7 +193,7 @@ export class Board {
     if (this.trail > 0 && layers.players) {
       for (const p of players) this.trace(frame, p, matrix)
     }
-    for (const e of frame.effects) effect(this, e, frame, matrix)
+    drawEffects(this, frame, matrix)
     if (layers.players) {
       for (const p of players) if (p.deadAt === undefined && p.temporary !== 'down' &&
           (layers.cones || this.preset === 'watch' && p.id === this.follow)) {

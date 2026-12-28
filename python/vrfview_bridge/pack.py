@@ -63,7 +63,8 @@ class Projection:
         kills = {}
         recovered, timer_ends = set(), set()
         guns = None if "firearms" in self.views else Firearms()
-        for t, actor, component, name, values, order in event_groups(self.source, self.inventory, self.views):
+        groups = event_groups(self.source, self.inventory, self.views, self.effects.projectiles)
+        for t, actor, component, name, values, order in groups:
             ordinal = order.ordinal
             self.last_t = max(self.last_t, t)
             value = values.get("")

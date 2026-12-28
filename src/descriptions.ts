@@ -4,13 +4,17 @@ import type { Art, Skill } from './assets.js'
 import { assistNames, localized, number, outcomeName, playerLabel, roundResult, t } from './i18n.js'
 import { side } from './model.js'
 import type { Player, ReplayEvent, Round, State } from './model.js'
-import { byInventory, slotKeys } from './names.js'
+import { byInventory, labelFor, skillWeapons, slotKeys } from './names.js'
 import { objective, preciseTime, roundIndex, utility } from './playback.js'
 import type { Replay } from './playback.js'
+import { resolveSpecRadius } from './spec-radius.js'
+import type { SpecRadius } from './spec-radius.js'
 import type { KillTags } from './tactics.js'
 import { escapeHTML as esc, image } from './ui.js'
 
 export const join = (...parts: unknown[]) => parts.filter(Boolean).join(' · ')
+const offlineSkills = new Map(skillWeapons.map(([agent, slot, en, ko]) =>
+  [agent + '/' + slot, [en, ko] as [string, string]]))
 export const headshot = (e: ReplayEvent) => e.hitRegion ? e.hitRegion === 'head' : e.head
 export const hitDetails = (e: ReplayEvent) => join(
   headshot(e) ? t('headshot') : e.hitRegion === 'legs' ? t('legshot') : e.hitRegion === 'normal' && t('normalHit'),
@@ -34,6 +38,16 @@ export function roundCaption(r: Round) {
 
 export function skillHint(skill: Skill) {
   return join(skill.name, slotKeys[skill.slot], skill.description)
+}
+
+function radiusHint(size: SpecRadius, ground: boolean) {
+  const meters = number(size.radius / 100)
+  if (size.source === 'legacy') return t('referenceRadius', meters)
+  if (size.source === 'reference') return localized([
+    `Patch reference radius ${meters} m`, `패치 참고 반경 ${meters}m`,
+  ])
+  return ground ? localized([`Measured outer radius ${meters} m`, `실측 외곽 반경 ${meters}m`]) :
+    localized([`Measured radius ${meters} m`, `실측 반경 ${meters}m`])
 }
 
 export function badgeText(tags?: KillTags, compact = false) {
@@ -141,14 +155,19 @@ export class Descriptions {
     if (e.kind === 'revive' && e.caster) {
       return join(t('revive'), skill?.name, e.caster === e.p ? who : this.name(e.caster) + ' → ' + who)
     }
-    const family = e.p && !skill && e.slot === undefined && utility.has(e.kind) && e.kind !== 'blind'
+    const mover = e.motion && !e.targeting
+    const family = e.p && (mover || !skill && e.slot === undefined && utility.has(e.kind) && e.kind !== 'blind')
       ? this.players.get(e.p)?.agent : undefined
     const actor = e.kind === 'blind' && e.target ? who + ' → ' + this.name(e.target) :
       e.p ? join(who, family && art.agent(family)) : e.effectAgent && art.agent(e.effectAgent)
-    const action = e.emptyPatch ? t('emptyPatch') : e.targeting === 'cursor' ? t('aimPreview') : e.targeting === 'single' ? t('aimSingle') :
+    const action = e.projectile ? localized(['Projectile flight', '투사체 궤적']) :
+      e.emptyPatch ? t('emptyPatch') : e.targeting === 'cursor' ? t('aimPreview') : e.targeting === 'single' ? t('aimSingle') :
       e.targeting === 'multi' ? t('aimMulti', e.points?.length ?? 1) : t(e.summon ? 'summon' : e.kind)
     const key = e.slot !== undefined && byInventory[e.slot]
-    const ability = skill ? skill.name + ' (' + slotKeys[skill.slot] + ')' : key && slotKeys[key]
+    const agent = e.effectAgent ?? family
+    const offline = !skill && mover && agent && key && offlineSkills.get(labelFor('agents', agent) + '/' + key)
+    const ability = skill ? skill.name + ' (' + slotKeys[skill.slot] + ')' :
+      key && (offline ? localized(offline) + ' (' + slotKeys[key] + ')' : slotKeys[key])
     return join(skill?.name === action ? '' : action, ability, e.site && t('site', e.site), actor, e.outcome && outcomeName(e.outcome))
   }
 
@@ -159,13 +178,14 @@ export class Descriptions {
     const kill = e.kind === 'kill' && replay.engagement(e)
     const caster = e.kind === 'blind' && !e.target ? undefined : e.p
     const team = side(this.players.get(caster ?? 0)?.team, r)
-    const effect = (utility.has(e.kind) || e.summon) && join(
+    const size = resolveSpecRadius(e, replay.data, this.players.get(caster ?? 0)?.agent)
+    const effect = (utility.has(e.kind) || e.summon || e.projectile) && join(
       team !== 'unknown' && t(team), e.end !== undefined ? t('duration', number((e.end - e.t) / 1000)) : t('missingEnd'),
+      e.projectile && e.estimate && localized(['Predicted flight path', '예상 비행 경로']),
       e.kind === 'blind' && e.seconds != null && t('initialBlind', number(e.seconds)),
       e.fadeAt !== undefined && t('fading', preciseTime(e.fadeAt - r.start)),
-      e.radius ? t(e.kind === 'ground' ? 'outerRadius' : 'measuredRadius', number(e.radius / 100)) :
-        e.referenceRadius && t('referenceRadius', number(e.referenceRadius / 100)),
-      e.summon && (e.radius || e.referenceRadius) && t('rangeNote'),
+      size && radiusHint(size, e.kind === 'ground'),
+      e.summon && size && t('rangeNote'),
       e.wallPath && t(e.wallPath === 'planned' ? 'wallPlanned' : 'wallCenter'),
       e.segments && t('segmentCount', e.segments.length), e.kind === 'trap' && e.points?.length === 2 && t('endpointLine'),
     )
