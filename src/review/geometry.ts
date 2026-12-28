@@ -50,7 +50,8 @@ export function wallPaths(c: Context, value: unknown) {
 const effects = new Set(['ability', 'smoke', 'ground', 'trap', 'wall', 'patch', 'cells', 'blind', 'ultimate'])
 function effect(c: Context, t: number, ref: unknown) {
   const index = integer(ref), e = c.bundle.events[index]
-  check(e && effects.has(e.kind) && c.segment(e.t) === c.segment(t))
+  check(e && effects.has(e.kind) && e.t <= t && (e.end === undefined || t < e.end) &&
+    c.segment(e.t) === c.segment(t))
   return index
 }
 

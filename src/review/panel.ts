@@ -77,8 +77,14 @@ export class EvidencePanel {
     el('evidence-issues').replaceChildren()
   }
 
+  issues() {
+    const warnings = this.board.replay.data.reviewWarnings
+    setText('evidence-issues', !warnings?.length ? '' :
+      this.board.hideResults ? t('evidenceHide') : warnings.map(warning).join(' · '))
+  }
+
   localize() {
-    setText('evidence-issues', this.board.replay.data.reviewWarnings?.map(warning).join(' · ') ?? '')
+    this.issues()
     if (!this.layer) return
     const node = select('evidence-family'), before = node.value
     // A stable list prevents the appearance of a control from revealing an upcoming result.
@@ -89,6 +95,7 @@ export class EvidencePanel {
   }
 
   clear() {
+    el('evidence-limited').hidden = true
     if (!this.layer && !this.key && !this.active) return
     this.layer?.clear()
     this.active = undefined
@@ -143,13 +150,16 @@ export class EvidencePanel {
     }
   }
 
+  painted() {
+    if (this.layer && !this.panel.hidden) el('evidence-limited').hidden = !this.layer.limited
+  }
+
   watch(frame: Frame) {
     const layer = this.layer
     if (!layer) return
     layer.paused = !this.transport.running
     if (this.active && (!layer.paused || this.panel.hidden)) this.clear()
     if (this.panel.hidden) return
-    el('evidence-limited').hidden = !layer.limited
     const group = select('evidence-family').value as Group | 'all'
     const list = group === 'all' ? layer.index.all : layer.index.groups.get(group)
     const through = this.board.hideResults ? frame.t : Infinity

@@ -87,7 +87,7 @@ export function matchEnd(c: Context, value: unknown): MatchEnd {
   const awards = c.ordered<MatchEnd['awards'][number]>(value.awards, (row, prior) => {
     strict(row, 't index team')
     const index = integer(row.index)
-    check(row.t === t && row.team === winner && (!prior.length || prior.at(-1)!.index + 1 === index))
+    check(row.t === t && row.team === winner && index === played.Red + played.Blue + prior.length)
     return { t, index, team: team(row.team) }
   })
   check(awards.length >= awardsInCore && (basis === 'surrenderAwards') === !!awards.length)
@@ -104,17 +104,23 @@ export function matchEnd(c: Context, value: unknown): MatchEnd {
 
 export function spikeClocks(c: Context, value: unknown) {
   const used = new Set<number>(), terminals = new Map<number, { t: number, kind: string }[]>()
-  for (const e of c.bundle.events) if (e.kind === 'defuse' || e.kind === 'explode') {
+  const plants = new Map<number, number>()
+  for (const e of c.bundle.events) if (e.kind === 'plant' || e.kind === 'defuse' || e.kind === 'explode') {
     const rounds = c.bundle.rounds, i = roundIndex(rounds, e.t)
     if (!inRound(rounds, i, e.t)) continue
-    const n = rounds[i].number, list = terminals.get(n) ?? []
+    const n = rounds[i].number
+    if (e.kind === 'plant') {
+      plants.set(n, (plants.get(n) ?? 0) + 1)
+      continue
+    }
+    const list = terminals.get(n) ?? []
     list.push(e)
     terminals.set(n, list)
   }
   return c.ordered<PlantClock>(value, row => {
     strict(row, 't event samples unreadable increases terminal terminalAt')
     const t = c.clock(row.t), event = distinct(used, integer(row.event)), e = c.bundle.events[event]
-    check(e?.kind === 'plant' && e.t === t && !e.estimate)
+    check(e?.kind === 'plant' && e.t === t && !e.estimate && plants.get(c.segment(t).number) === 1)
     const samples = integer(row.samples), unreadable = integer(row.unreadable, samples)
     const increases = integer(row.increases, Math.max(0, samples - unreadable - 1))
     const { terminal, terminalAt } = row

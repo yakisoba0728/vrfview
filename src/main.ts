@@ -78,6 +78,7 @@ function render(now: number) {
   evidence.watch(frame)
   const timeline = hud.timeline.measure()
   board.draw(frame, now)
+  evidence.painted()
   pointer.refreshHover()
   maps.annotate()
   hud.update(frame, timeline)
@@ -310,6 +311,7 @@ dialog.onclose = () => {
 input('hide-results').onchange = () => {
   board.hideResults = input('hide-results').checked
   evidence.clear()
+  evidence.issues()
   coaching.changed()
   hud.provenance()
   hud.invalidate()
@@ -338,6 +340,7 @@ button('watch').onclick = () => preset()
 button('analyze').onclick = () => preset(true)
 button('defaults').onclick = () => {
   board.hideResults = input('hide-results').checked = input('skip-buy').checked = false
+  evidence.issues()
   hud.provenance()
   hud.invalidate()
   preset()

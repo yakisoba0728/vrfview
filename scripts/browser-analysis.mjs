@@ -280,6 +280,11 @@ async function evidence(client, work, lang) {
   assert.equal(await js('document.activeElement.dataset.panel'),'layers')
   data.review.wallPaths[0].pieces[0][0][1]=null
   await load(data, 'Partial')
+  assert.ok(await js('document.getElementById("hide-results").checked'))
+  assert.equal(await text('evidence-issues'),format(lang,'evidenceHide'))
+  await click('[data-panel="layers"]')
+  await click('#hide-results')
+  await click('#layers-panel [data-panel="evidence"]')
   assert.ok((await text('evidence-issues')).includes(format(lang,'reviewInvalid')))
   await select(panel,'gunRequests')
   assert.equal(await js('document.querySelectorAll("[data-record]").length'),3)

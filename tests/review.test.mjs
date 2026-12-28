@@ -55,8 +55,8 @@ for (const [family,mutations] of Object.entries({
     s=>s[2].t=100,s=>s[3].held=0,s=>s[0].acquired=0],
   ultUses:[u=>u[1].repeatOf=1,u=>u[1].p=2,u=>u[0].payload='opaque',u=>u[1].t++],
   orbPickups:[p=>p[0].at=[1,2],p=>p[0].p=0,p=>p[0].amount=1],
-  skillLineage:[s=>s[0].event=1,s=>s[0].hops=3,s=>delete s[0].instigator],
-  activeEffects:[a=>a[0].end=2500,a=>a[0].event=10,a=>a[0].end=300],
+  skillLineage:[s=>s[0].event=1,s=>s[0].hops=3,s=>delete s[0].instigator,s=>s[0].t=299,s=>s[0].t=2700],
+  activeEffects:[a=>a[0].end=2500,a=>a[0].event=10,a=>a[0].end=300,a=>a[0].t=299,a=>a[1].t=2700],
   transitions:[t=>t[0].r=0,t=>t[1].t=101,t=>t[2].t=4899,t=>t.push({...t[3]})],
   votes:[v=>v[0].states[1].code=1,v=>v[0].states[0].t=1,v=>v[0].no=11,v=>v[0].thresholdMet=false,
     v=>v[1].thresholdMet=false,v=>v[0].stage=1],
@@ -112,9 +112,21 @@ test('a path cannot cross a gap and a score award is an unplayed result',()=>{
   let result=readReview(validate(d))
   assert.deepEqual(result.review.matchEnd,d.review.matchEnd)
   assert.ok(!result.review.wallPaths)
+  d.review.matchEnd.awards.forEach(a=>a.index+=10)
+  assert.ok(!readReview(validate(d)).review.matchEnd)
+  d.review.matchEnd.awards[0].index=1
   d.review.matchEnd.awards[1].index=1
   result=readReview(validate(d))
   assert.ok(!result.review.matchEnd)
+})
+
+test('an extra plant in a round invalidates the clock link without fabricating a second terminal',()=>{
+  const d=synthetic()
+  d.events.splice(3,0,{kind:'plant',t:400})
+  const result=readReview(validate(d))
+  assert.ok(!result.review.spikeClocks)
+  assert.deepEqual(result.warnings,[{family:'spikeClocks',reason:'invalid'}])
+  assert.deepEqual(result.review.matchEnd,d.review.matchEnd)
 })
 
 test('trace prefixes respect repeated points, split predecessors, half-open activation and reverse seeks',()=>{
@@ -143,7 +155,7 @@ test('outcome clocks, linked votes, transfers and unknown counts obey the reveal
   const d=synthetic()
   d.review.votes.push({t:400,kind:'surrender',states:[{t:400,code:1},{t:500,code:3}],yes:5,no:0,needed:5,thresholdMet:true})
   d.review.matchEnd={t:4850,basis:'surrenderAwards',played:{Red:1,Blue:0},winner:'Blue',vote:2,
-    awards:[{t:4850,index:2,team:'Blue'},{t:4850,index:3,team:'Blue'}]}
+    awards:[{t:4850,index:1,team:'Blue'},{t:4850,index:2,team:'Blue'}]}
   const {review,warnings}=readReview(validate(d))
   assert.deepEqual(warnings,[])
   const index=new Observations(d,review)
