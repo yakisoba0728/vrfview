@@ -345,6 +345,7 @@ export const messages = {
   carrierUnknown: ['Unidentified Spike carriers', '스파이크 운반자 미상'], otherIssues: ['See original counters for other records.', '그 밖의 기록은 원본 통계에서 확인하세요.'],
   invalidNumbers: ['Invalid values', '잘못된 값'], duplicateTimes: ['Repeated timestamps', '중복된 시점'],
   parking: ['Off-map samples excluded', '맵 밖의 기록 제외'], unattributed: ['Unidentified player records', '플레이어를 알 수 없는 기록'],
+  agentConflict: ['Conflicting agent records', '요원 기록 불일치'],
   ambiguous: ['Conflicting player records', '플레이어 기록 불일치'], teamConflict: ['Conflicting team records', '팀 기록 불일치'],
   unmatched: ['Kills without confirmed damage', '피해 기록을 확인할 수 없는 킬'], defaultSite: ['Default plant sites', '기본값으로 표시한 설치 지점'],
   siteConflict: ['Conflicting plant sites', '설치 지점 불일치'], unknownSite: ['Unknown plant sites', '알 수 없는 설치 지점'],

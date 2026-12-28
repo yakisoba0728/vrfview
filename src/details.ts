@@ -132,7 +132,7 @@ const diagnostics: Record<string, MessageKey> = {
   legacyDeathLayout: 'legacyDeathLayout', ambiguousShotOrigin: 'ambiguousShotOrigin', unverifiedContacts: 'unverifiedContacts',
   invalidTime: 'invalidTime', invalidPhaseOrder: 'invalidPhaseOrder', duplicateBoundaries: 'duplicateBoundaries',
   nonFinite: 'invalidNumbers', duplicateTimes: 'duplicateTimes', parked: 'parking', unknownPawn: 'unattributed',
-  ambiguousPawns: 'ambiguous', conflictingTeam: 'teamConflict', unmatchedKillDamage: 'unmatched',
+  ambiguousAgents: 'agentConflict', ambiguousPawns: 'ambiguous', conflictingTeam: 'teamConflict', unmatchedKillDamage: 'unmatched',
   omittedPlantSite: 'defaultSite', conflictingPlantSite: 'siteConflict', unknownPlantSite: 'unknownSite',
   unresolved: 'unattributed', filteredPawns: 'filtered', skippedMovement: 'skipped',
   unplacedCast: 'unplaced', unplacedArmorLife: 'unplacedArmor', missingArmorSection: 'missingArmor',

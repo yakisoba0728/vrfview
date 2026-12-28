@@ -1599,3 +1599,15 @@ test('controlled-form casts require the state and body to share a separate curre
   assert.deepEqual(doc.events.map(e => e.t), [500])
   assert.equal(doc.provenance.diagnostics.unplacedCast, 3)
 })
+
+test('opposing agent classes on one roster entry never select the last observed portrait', async () => {
+  for (const history of [[10, 12], [12, 10]]) {
+    const players = [{ actor_net_guid: 2, character_net_guids: history }]
+    const actors = table('actors', [actor(10, '/Characters/Hunter/Hunter_PC'), actor(12, '/Characters/Wushu/Wushu_PC')])
+    const data = await loadFiles([manifest({ players }), actors, table('movement', [move(10), move(12, 100)])])
+    assert.deepEqual(data.players.map(p => p.agent), [null])
+    assert.equal(data.provenance.diagnostics.ambiguousAgents, 1)
+    assert.equal(data.provenance.layers.players, 'present')
+    assert.deepEqual(data.tracks.map(track => track.p), [1])
+  }
+})

@@ -188,6 +188,19 @@ class BridgeTests(ExportCase):
         self.assertEqual([p["agent"] for p in doc["players"]], [None, "Wushu"])
         self.assertNotIn("PrivateName", json.dumps(doc))
 
+    def test_mixed_body_classes_withhold_the_agent_without_losing_the_roster(self):
+        rows = self.read("actors")
+        rows.insert(2, {**rows[1], "actor_net_guid": 20})
+        self.table("actors", rows)
+        for history in ([10, 20], [20, 10]):
+            self.manifest["players"][1]["character_net_guids"] = history
+            self.save_manifest()
+            doc = pack(self.root)
+            self.assertEqual([p["agent"] for p in doc["players"]], [None, "Wushu"])
+            self.assertEqual(doc["provenance"]["diagnostics"]["ambiguousAgents"], 1)
+            self.assertEqual(doc["provenance"]["layers"]["players"], "present")
+            self.assertEqual({track["p"] for track in doc["tracks"]}, {1, 2})
+
     def test_conflicting_shooter_does_not_replace_server_kill_evidence(self):
         rows = self.read("events")
         rows[1]["word0"] = 12

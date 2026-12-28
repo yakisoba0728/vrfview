@@ -352,6 +352,8 @@ export class Projection {
         const agent = agentCode(this.actors.path(pawn))
         if (agent) agents.set(state, agents.has(state) && agents.get(state) !== agent ? null : agent)
       }
+      const ambiguousAgents = [...agents.values()].filter(agent => agent === null).length
+      if (ambiguousAgents) Object.assign(this.diagnostics, { ambiguousAgents })
       for (const state of [...states].sort((a, b) => a - b)) add(state, agents.get(state) ?? null)
     }
     for (const [pawn, samples] of this.actors.samples) {
