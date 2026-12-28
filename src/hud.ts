@@ -142,7 +142,7 @@ export class Hud {
   }
 
   private map(frame: Frame) {
-    const { camera, art, layers, heat, heatCount } = this.board
+    const { camera, art, layers, heat } = this.board
     const mapName = art.mapName ?? labelFor('maps', this.board.replay.data.map.name, language)
     if (el('map-name').textContent !== mapName) {
       setText('map-name', mapName)
@@ -154,9 +154,9 @@ export class Hud {
     }
     const map = layers.image && (this.board.custom ? t('local') : art.map ? t('minimap') : '')
     setText('map-mode', map || t(layers.corridors ? 'inferred' : 'world'))
-    el('heat-legend').hidden = !layers.heat || this.board.reviewActive && !this.review
-    if (layers.heat && (!this.board.reviewActive || this.quick && this.review)) {
-      const count = t(heat.mode === 'positions' ? 'samples' : heat.mode === 'kills' ? 'killCount' : 'deathCount', number(heatCount))
+    el('heat-legend').hidden = !layers.heat || !this.review
+    if (layers.heat && this.quick && this.review) {
+      const count = t(heat.mode === 'positions' ? 'samples' : heat.mode === 'kills' ? 'killCount' : 'deathCount', number(this.review.grid.observations))
       const scope = heat.all ? t('match') : 'R' + frame.round.number
       const who = typeof heat.who === 'number' ? this.board.info.name(heat.who) : heat.who === 'all' ? '' : t(heat.who)
       setText('heat-count', join(who, scope, count))

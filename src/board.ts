@@ -7,7 +7,6 @@ import { Descriptions, join, lifeStatus } from './descriptions.js'
 import { Sketch } from './drawing.js'
 import { apply, boundsOf, Camera, clamp, distance, imageBounds } from './geometry.js'
 import type { Matrix } from './geometry.js'
-import { heatRaster } from './heat.js'
 import { displayOptions, t } from './i18n.js'
 import { Labels } from './labels.js'
 import { callouts } from './callouts.js'
@@ -17,7 +16,7 @@ import { color, cone, disc, heading, project, ring, TAU, text } from './paint.js
 import type { Ctx } from './paint.js'
 import { side, STRIDE } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
-import { angleDelta, continuous, heatmap, Replay, sampleAfter } from './playback.js'
+import { angleDelta, continuous, Replay, sampleAfter } from './playback.js'
 import type { Frame, Heat, PlayerFrame, Pose } from './playback.js'
 import { Terrain, polyline } from './terrain.js'
 
@@ -55,13 +54,9 @@ export class Board {
   private background = document.createElement('canvas')
   private redraw = true
   private previousIndex = -1
-  private heatKey = ''
   private heatImage = document.createElement('canvas')
-  private heatCell = 1
-  reviewActive = false
   reviewGrid?: HeatGrid
   fightGuide?: { event: ReplayEvent, fight: Trade['fight'] }
-  heatCount = 0
   private lastMatrix = ''
   private pixelRatio = 1
   readonly ctx: Ctx
@@ -175,7 +170,7 @@ export class Board {
       bg.setTransform(pixelX, 0, 0, pixelY, 0, 0)
       const image = layers.image ? this.custom ?? this.art.map : undefined
       this.terrain.draw(bg, camera, image, layers.grid, layers.corridors)
-      if (layers.heat) this.paintHeat(bg, frame, matrix)
+      if (layers.heat) this.paintHeat(bg, matrix)
       this.redraw = false
       this.lastMatrix = key
       this.previousIndex = frame.index
@@ -250,11 +245,8 @@ export class Board {
   }
 
   /** The engine loans one grid. Release it before another query reuses its storage. */
-  setReview(grid?: HeatGrid, active = true) {
-    this.reviewActive = active
+  setReview(grid?: HeatGrid) {
     this.reviewGrid = grid
-    this.heatKey = ''
-    this.heatCount = grid?.observations ?? 0
     this.invalidate()
     const r = grid?.raster, image = this.heatImage
     if (!r) { image.width = image.height = 0; return }
@@ -264,33 +256,13 @@ export class Board {
     image.getContext('2d')!.putImageData(new ImageData(pixels, r.width, r.height), 0, 0)
   }
 
-  private paintHeat(ctx: Ctx, frame: Frame, matrix: Matrix) {
-    if (this.reviewActive) {
-      const g = this.reviewGrid, raster = g?.raster
-      if (!g || !raster) return
-      ctx.save()
-      ctx.transform(...matrix)
-      ctx.imageSmoothingEnabled = g.mode !== 'coverage'
-      ctx.drawImage(this.heatImage, g.x, g.y, raster.width * raster.size, raster.height * raster.size)
-      ctx.restore()
-      return
-    }
-    const key = JSON.stringify([this.heat.all ? -1 : frame.index, this.heat])
-    const image = this.heatImage
-    const bounds = this.camera.bounds
-    if (key !== this.heatKey) {
-      const bins = heatmap(this.replay, frame.round, this.heat)
-      this.heatCount = bins.reduce((n, bin) => n + bin.count, 0)
-      const { pixels, width, height, size } = heatRaster(bins, bounds, this.heat.mode === 'positions' ? 185 : 320)
-      image.width = width
-      image.height = height
-      this.heatCell = size
-      image.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0)
-      this.heatKey = key
-    }
+  private paintHeat(ctx: Ctx, matrix: Matrix) {
+    const g = this.reviewGrid, raster = g?.raster
+    if (!g || !raster) return
     ctx.save()
     ctx.transform(...matrix)
-    ctx.drawImage(image, bounds.minX, bounds.minY, image.width * this.heatCell, image.height * this.heatCell)
+    ctx.imageSmoothingEnabled = g.mode !== 'coverage'
+    ctx.drawImage(this.heatImage, g.x, g.y, raster.width * raster.size, raster.height * raster.size)
     ctx.restore()
   }
 

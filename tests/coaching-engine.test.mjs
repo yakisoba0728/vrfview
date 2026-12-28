@@ -46,6 +46,22 @@ test('scope resolves display numbers and player identities at each half and over
   assert.equal(query(data, { side: 'attack', playerIds: [1] }).scope.unknown, 7)
 })
 
+test('only a current-round filter needs a fresh unrestricted grid on a forward round change', () => {
+  const engine = new CoachingEngine(validate(bundle([kill(1000), kill(11000)], ['Red', 'Blue'])))
+  for (const rounds of ['all', [1, 2]]) {
+    const first = engine.compute({ rounds }, { playhead: 1000 })
+    assert.equal(engine.compute({ rounds }, { playhead: 19000 }), first)
+    assert.notEqual(engine.compute({ rounds }, { playhead: 18000 }), first)
+  }
+  const current = playhead => engine.compute({ rounds: 'current' }, { playhead })
+  const first = current(1000)
+  assert.deepEqual(first.rounds, [1])
+  const second = current(11000)
+  assert.notEqual(first, second)
+  assert.deepEqual(second.rounds, [2])
+  assert.equal(second, current(19000))
+})
+
 test('gate precedes filters, captions, grids, comparisons and exports through forward and reverse seeks', () => {
   const data = bundle([kill(1000), kill(11000), kill(21000)], ['Red', 'Blue', 'Red'])
   data.tracks[0].samples.push(...sample(11000), ...sample(21000))

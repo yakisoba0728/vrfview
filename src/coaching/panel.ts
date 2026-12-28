@@ -174,7 +174,8 @@ export class CoachingPanel {
     this.lastSeek = time
     this.inspected = this.board.fightGuide = undefined
     el('review-fight').replaceChildren()
-    if (rewind || this.prior && (this.board.hideResults && this.prior.post || this.prior.index !== this.transport.index)) {
+    if (rewind || this.prior && (this.board.hideResults && this.prior.post ||
+      (this.board.hideResults || this.filter.rounds === 'current') && this.prior.index !== this.transport.index)) {
       if (rewind) this.clearBaseline()
       this.discard()
       this.prior = undefined
@@ -200,8 +201,8 @@ export class CoachingPanel {
     this.lastSeek = time
     this.prior = { t: time, index, post, running, hide }
     if (rewind || p && hide && !p.hide) this.clearBaseline()
-    if (!p || rewind || p.index !== index || post !== p.post || hide !== p.hide ||
-        hide && post && !running && (p.running || time !== p.t)) this.schedule(time)
+    if (!p || rewind || hide !== p.hide || (hide || this.filter.rounds === 'current') && p.index !== index ||
+        hide && (post !== p.post || post && !running && (p.running || time !== p.t))) this.schedule(time)
     if (this.board.selectedEvent !== this.inspected) this.showFight()
     if (this.panel.hidden && this.board.fightGuide) this.showFight(true)
   }
@@ -248,7 +249,7 @@ export class CoachingPanel {
 
   inspect(world: Point) {
     const grid = this.board.reviewGrid
-    if (!grid || !this.applied || this.quick || !this.board.layers.heat || this.transport.running) return false
+    if (!grid || !this.applied || !this.board.layers.heat || this.transport.running) return false
     const cell = inspectCell(grid, ...world)
     if (cell?.t === undefined) return false
     this.transport.jump(cell.t)

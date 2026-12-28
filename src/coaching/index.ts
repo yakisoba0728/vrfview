@@ -138,7 +138,7 @@ export class CoachingEngine {
     const prices = this.prices
     const series = prices?.key === priceKey && prices.weapons === options.weapons && prices.gear === options.gear
       ? prices.series : undefined
-    const key = JSON.stringify([priceKey, normalized, boundary.current, !!options.hideWinners,
+    const key = JSON.stringify([priceKey, normalized, normalized.rounds === 'current' ? boundary.current : null, !!options.hideWinners,
       boundary.last === boundary.current ? boundary.through : null, options.mode ?? 'first', bounds,
       !!options.raster, options.killObservedThrough])
     const epoch = ++this.epoch

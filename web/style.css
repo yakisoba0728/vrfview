@@ -414,7 +414,7 @@ label.line:has(small) { padding: 9px 0; border-bottom: 1px solid var(--line); fo
 #browsing { padding: 5px; color: var(--gold); font-size: 12px; }
 #log { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
 .log-row {
-  width: 100%; display: grid; grid-template-columns: auto 26px minmax(0, 1fr); gap: 6px; padding: 9px 4px;
+  width: 100%; min-height: 44px; display: grid; grid-template-columns: auto 26px minmax(0, 1fr); gap: 6px; padding: 9px 4px;
   text-align: left; white-space: normal; line-height: 1.6; font-weight: 500;
   color: var(--text); border-bottom: 1px solid var(--line); border-radius: 5px;
 }
@@ -935,8 +935,7 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 .raw-copy p { color: var(--muted); margin-top: 5px; font-size: .91rem; }
 #raw-fallback code { display: block; padding: 7px; margin-top: 6px; color: var(--mint); background: var(--bg); user-select: all; }
 .raw-actions { display: flex; gap: 10px; justify-content: end; }
-.raw-actions button { min-height: 40px; min-width: 76px; }
+.raw-actions button { min-height: 44px; min-width: 76px; }
 @media (max-width: 440px), (max-height: 500px) {
   #raw-import { padding: 9px; gap: 6px; font-size: 13px; }
-  .raw-actions button { min-height: 36px; }
 }
