@@ -145,6 +145,12 @@ An effect may include a roster index `p` for its caster or a public character co
 
 Site evidence comes from the rounds report, `PlantedAtSite` and `BombPlantedRPC.PlantSite`. Only adjacent location and nonzero planter fields in that order, with matching packet, time, channel, actor and component, can establish an omitted default A. Truncated calls or conflicting sites prevent this inference. A grouped Valplay call without the original field rows cannot prove adjacency. An explicit site can stand alone.
 
+## Optional review evidence
+
+A v1 bundle can include a top-level `review` object with numeric `revision: 1`. It leaves the core event vocabulary, strides and timing unchanged. A core-only reader can ignore this object. The viewer checks the core first, discards unknown review revisions and isolates malformed families. [The bilingual review guide](REVIEW.md) includes a working extension for the minimal example, limits, links and field definitions.
+
+v1 파일에는 `review` 객체를 추가할 수 있습니다. `revision: 1`은 기본 이벤트와 시간 단위를 그대로 사용합니다. 뷰어는 기본 자료를 먼저 검사하고, 알 수 없는 기록 버전이나 잘못된 기록 종류를 제외합니다. [경기 분석 안내](REVIEW.md)에서 예제와 제한 사항을 확인하세요.
+
 ## Provenance
 
 Required fields are `source` (for example `vrfkit`, `valplay`, `jsonl` or `synthetic`), `build` and `vrfkitVersion` (string or null), `redacted` (boolean), `notes` (string array), `counts` and `diagnostics` (numeric dictionaries), `layers` and `manifest`. Optional `sampleHz`, `tables` and `extractors` record sampling, input row counts, tool exits and report coverage.
@@ -175,6 +181,8 @@ The direct packer reads `manifest.json`, `movement.parquet` and available `actor
 | `armor`, `patch_geometry`, `ground_volumes`, `cellular_patches` | Checkpoint-dependent shield ownership, measured outer radii, terrain fragments and cells |
 
 The bridge reuses the ground report bundled with patch geometry and enables unresolved targeting recovery when checkpoint fields are present. Checkpoint snapshots stay out of the main movement timeline. Each extractor reports `ok`, `missing`, `requires checkpoints`, `unsupported`, `rejected` or `invalid`. Missing or rejected reports leave available direct observations intact. [Browser interchange imports](../README.md#browser-imports) never invoke these tools.
+
+Add `--review` to collect the supported review families. Coverage uses the same `layers`, `counts`, `diagnostics` and `extractors` records as other observations. `projection` describes the core source. A partial projection may carry independent evidence.
 
 ## Calibration
 
