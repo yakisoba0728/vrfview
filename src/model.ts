@@ -82,6 +82,8 @@ export type ReplayEvent = {
   motion?: number[]
   outcome?: 'planted' | 'cancelled' | 'superseded' | 'open_at_end' | 'completed' | 'bomb_closed'
   radius?: number
+  /** Producer-verified class token. Only the local, build-scoped catalog supplies geometry. */
+  specKey?: string
   referenceRadius?: number
   emptyPatch?: true
   fadeAt?: number
@@ -267,6 +269,8 @@ export function validate(value: unknown): Bundle {
       check(e.armorType === undefined || armorType(e.armorType), 'armor type')
       if (key === 'events') {
         check(label(e.kind) && kinds.has(e.kind), 'event kind')
+        check(e.specKey === undefined || typeof e.specKey === 'string' && /^[A-Za-z0-9_.-]{1,48}$/.test(e.specKey),
+          'effect spec key')
         check(e.effectAgent === undefined || (label(e.effectAgent) && /^[a-z]{2,24}$/i.test(e.effectAgent)), 'effect agent')
         check(e.target === undefined || id(e.target), 'target player')
         check(e.caster === undefined || e.kind === 'revive' && id(e.caster), 'revive caster')

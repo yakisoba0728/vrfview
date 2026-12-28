@@ -8,6 +8,7 @@ import { byInventory, slotKeys } from './names.js'
 import { color, disc, project, ring, text } from './paint.js'
 import { positionAt } from './playback.js'
 import type { Frame } from './playback.js'
+import { resolveSpecRadius } from './spec-radius.js'
 import { polyline } from './terrain.js'
 
 function skillIcon(board: Board, event: ReplayEvent, frame: Frame, point: Point, size: number, tint: string, badge = false) {
@@ -73,11 +74,11 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     const spike = frame.spike
     if (layers.spike && spike?.carrierProxy === 'Wingman' && spike.at && e.p && spike.carrier === e.p &&
         (e.effectAgent ?? player?.agent) === 'AggroBot' && e.slot === 4 && spike.at.every((x, i) => x === position[i])) return
-    const range = e.radius ?? e.referenceRadius
+    const range = resolveSpecRadius(e, board.replay?.data, player?.agent)
     if (range) {
       ctx.save()
-      if (!e.radius) ctx.setLineDash([5, 4])
-      ring(ctx, q, range * camera.scale, 1, color(side(player?.team, frame.round)) + '90', 1.4)
+      if (range.source !== 'measured') ctx.setLineDash([5, 3])
+      ring(ctx, q, range.radius * camera.scale, 1, color(side(player?.team, frame.round)) + '90', 1.4)
       ctx.restore()
     }
     if (!skillIcon(board, e, frame, q, 16, '#cbdcff')) disc(ctx, q, 4, '#cbdcff', '#161e2c')
@@ -99,8 +100,9 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   const elapsed = frame.t - e.t
   const fade = e.fadeAt !== undefined && e.end !== undefined ? Math.max(1, e.end - e.fadeAt) : 360
   ctx.globalAlpha = clamp(Math.min(0.4 + elapsed / 400, (remaining ?? (750 - elapsed)) / fade), 0, 1)
-  const extent = e.radius ?? e.referenceRadius
-  if (!e.radius && e.referenceRadius) ctx.setLineDash([5, 3])
+  const size = resolveSpecRadius(e, board.replay?.data)
+  const extent = size?.radius
+  if (size && size.source !== 'measured') ctx.setLineDash([5, 3])
   if (e.kind === 'trap' && layers.trap && e.points?.length === 2) {
     const [a, b] = e.points.map(pt => apply(m, ...pt))
     ctx.beginPath(); polyline(ctx, [a, b])
@@ -143,7 +145,7 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     const radius = extent * camera.scale
     const tint = trap ? '#ff98d7' : '#ff9855'
     // The outer radius can cross solid cover. Leave the interior to recorded cells.
-    disc(ctx, q, radius, tint + (trap ? '17' : e.radius ? '0c' : '28'), tint, 1.5)
+    disc(ctx, q, radius, tint + (trap ? '17' : size.source === 'measured' ? '0c' : '28'), tint, 1.5)
     ctx.setLineDash([])
     if (duration && remaining) ring(ctx, q, radius + 3, remaining / duration, tint, 1.4)
     skillIcon(board, e, frame, q, clamp(radius * 1.25, 13, 20), tint)

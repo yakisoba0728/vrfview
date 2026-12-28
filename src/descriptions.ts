@@ -7,6 +7,8 @@ import type { Player, ReplayEvent, Round, State } from './model.js'
 import { byInventory, slotKeys } from './names.js'
 import { objective, preciseTime, roundIndex, utility } from './playback.js'
 import type { Replay } from './playback.js'
+import { resolveSpecRadius } from './spec-radius.js'
+import type { SpecRadius } from './spec-radius.js'
 import type { KillTags } from './tactics.js'
 import { escapeHTML as esc, image } from './ui.js'
 
@@ -34,6 +36,16 @@ export function roundCaption(r: Round) {
 
 export function skillHint(skill: Skill) {
   return join(skill.name, slotKeys[skill.slot], skill.description)
+}
+
+function radiusHint(size: SpecRadius, ground: boolean) {
+  const meters = number(size.radius / 100)
+  if (size.source === 'legacy') return t('referenceRadius', meters)
+  if (size.source === 'reference') return localized([
+    `Patch reference radius ${meters} m`, `패치 참고 반경 ${meters}m`,
+  ])
+  return ground ? localized([`Measured outer radius ${meters} m`, `실측 외곽 반경 ${meters}m`]) :
+    localized([`Measured radius ${meters} m`, `실측 반경 ${meters}m`])
 }
 
 export function badgeText(tags?: KillTags, compact = false) {
@@ -159,13 +171,13 @@ export class Descriptions {
     const kill = e.kind === 'kill' && replay.engagement(e)
     const caster = e.kind === 'blind' && !e.target ? undefined : e.p
     const team = side(this.players.get(caster ?? 0)?.team, r)
+    const size = resolveSpecRadius(e, replay.data, this.players.get(caster ?? 0)?.agent)
     const effect = (utility.has(e.kind) || e.summon) && join(
       team !== 'unknown' && t(team), e.end !== undefined ? t('duration', number((e.end - e.t) / 1000)) : t('missingEnd'),
       e.kind === 'blind' && e.seconds != null && t('initialBlind', number(e.seconds)),
       e.fadeAt !== undefined && t('fading', preciseTime(e.fadeAt - r.start)),
-      e.radius ? t(e.kind === 'ground' ? 'outerRadius' : 'measuredRadius', number(e.radius / 100)) :
-        e.referenceRadius && t('referenceRadius', number(e.referenceRadius / 100)),
-      e.summon && (e.radius || e.referenceRadius) && t('rangeNote'),
+      size && radiusHint(size, e.kind === 'ground'),
+      e.summon && size && t('rangeNote'),
       e.wallPath && t(e.wallPath === 'planned' ? 'wallPlanned' : 'wallCenter'),
       e.segments && t('segmentCount', e.segments.length), e.kind === 'trap' && e.points?.length === 2 && t('endpointLine'),
     )
