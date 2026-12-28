@@ -1,10 +1,11 @@
-import { resolveAbilitySpec } from '../calibration/ability-specs.js'
+import { eventReference, resolveAbilitySpec } from '../calibration/ability-specs.js'
 import type { AbilityKind, AbilitySpec, AbilitySpecs } from '../calibration/ability-specs.js'
 import { add, cross, gltfPoint, midpoint, scale, sub, unit } from '../calibration/spatial.js'
 import { clamp } from '../geometry.js'
 import type { Point, ReplayEvent, Vec } from '../model.js'
 import { positionAt, sampleAfter } from '../motion.js'
 import { labelFor } from '../names.js'
+import { objective } from '../playback.js'
 import type { Frame, Replay } from '../playback.js'
 import { playerPoint } from './anchors.js'
 import { teamColor, writeCombat, writeSpike } from './combat.js'
@@ -50,10 +51,11 @@ function effectColor(kind: AbilityKind, agent: string, team: Color, fade: number
   return [0.76 * base[0] + 0.24 * team[0], 0.76 * base[1] + 0.24 * team[1], 0.76 * base[2] + 0.24 * team[2], fade]
 }
 
-function extent(e: ReplayEvent, spec: AbilitySpec): Pick<EffectAnchor, 'radiusM' | 'radiusSource'> {
+function extent(e: ReplayEvent, spec: AbilitySpec, keyedRadius?: number): Pick<EffectAnchor, 'radiusM' | 'radiusSource'> {
   if (e.radius !== undefined) return { radiusM: e.radius / 100, radiusSource: 'observed' }
   if (spec.extractedFields.includes('radiusCm')) return { radiusM: spec.radiusM, radiusSource: 'extracted' }
-  if (e.referenceRadius !== undefined) return { radiusM: e.referenceRadius / 100, radiusSource: 'reference' }
+  const reference = e.referenceRadius ?? keyedRadius
+  if (reference !== undefined) return { radiusM: reference / 100, radiusSource: 'reference' }
   return { radiusM: spec.radiusM, radiusSource: 'fallback' }
 }
 
@@ -120,7 +122,7 @@ function ribbon(b: Batches, e: ReplayEvent, time: number, color: Color, eye?: Ve
   let last = first === 0 && e.at ? gltfPoint(e.at) : undefined, previous = e.t
   for (let i = first; i < end; i += 4) {
     const t = motion[i], point = gltfPoint([motion[i + 1], motion[i + 2], motion[i + 3]])
-    if (last && t > previous && t - previous < 500) {
+    if (last && t > time - 720 && t > previous && t - previous < 500) {
       const delta = sub(point, last)
       const distance = Math.hypot(...delta)
       if (distance > 0.001 && distance <= 0.14 * (t - previous)) {
@@ -164,8 +166,10 @@ function placedEffects(b: Batches, frame: Frame, opts: AbilityOptions) {
     const e = frame.effects[i], t = frame.t
     if (e.emptyPatch || e.targeting || e.t > t || t >= (e.end ?? e.t + 750)) continue
     const caster = e.p ? players.get(e.p) : undefined
-    const agent = labelFor('agents', e.effectAgent ?? caster?.agent ?? '')
-    const className = opts.classFor?.(e)
+    const source = e.effectAgent ?? caster?.agent ?? ''
+    const reference = eventReference(e, source)
+    const agent = reference?.agent ?? labelFor('agents', source)
+    const className = opts.classFor?.(e) ?? reference?.className
     // In v1 the placed sonar bolt and reveal source use the generic summon flag. Their cast
     // markers lack that flag, and mobile scout actors occupy a different inventory slot.
     const actorKind = e.summon && e.slot === 5 && (agent === 'Sova' || agent === 'Fade') ? 'recon' : undefined
@@ -178,7 +182,10 @@ function placedEffects(b: Batches, frame: Frame, opts: AbilityOptions) {
     const color = effectColor(kind, agent, teamColor(caster?.team, frame), clamp(remaining / fade, 0, 1))
     const at = positionAt(e, t), z = at?.[2] ?? opts.floorCm ?? 0
     let point = at && gltfPoint(at)
-    const radius = extent(e, spec), r = radius.radiusM, dashed = radius.radiusSource !== 'observed'
+    const radius = extent(e, spec, reference?.radiusCm), r = radius.radiusM, dashed = radius.radiusSource !== 'observed'
+    // Travel is independent of shape. Moving smokes and deployed scouts also
+    // carry observed trajectories. Targeting cursors were excluded above.
+    if (e.motion) ribbon(b, e, t, color, opts.eye)
     if (e.kind === 'patch' || e.kind === 'cells') {
       footprint(b, e, z, color, opts)
       continue // Fragment lifetimes are not individual ability timers.
@@ -189,7 +196,7 @@ function placedEffects(b: Batches, frame: Frame, opts: AbilityOptions) {
       else if (e.segments || e.points?.length || !point) continue
       else translucent.sphere(point, 0.22, color, false, 12)
     } else if (kind === 'trap' && e.points?.length === 2) {
-      const [a, end] = e.points.map(([x, y]) => gltfPoint([x, y, z]))
+      const [a, end] = e.points.map(p => at ? gltfPoint([p[0], p[1], z]) : ground(opts, p, z))
       point = tether(b, a, end, color)
     } else if (kind === 'flash') {
       const target = players.get(e.target ?? e.p ?? -1)
@@ -224,7 +231,6 @@ function placedEffects(b: Batches, frame: Frame, opts: AbilityOptions) {
         lines.ring(point, r * phase, alpha(color, 1 - phase), 1, 2.5)
         translucent.sphere(point, 0.2, color, false, 12)
       } else {
-        if (kind === 'projectile' && e.motion) ribbon(b, e, t, color, opts.eye)
         const marker = kind === 'trap' ? 0.19 : kind === 'ult' ? 0.36 : 0.14
         translucent.sphere(point, marker, color, false, 12)
         if (e.radius || e.referenceRadius || kind === 'trap' && spec.extractedFields.includes('radiusCm')) {
@@ -237,9 +243,17 @@ function placedEffects(b: Batches, frame: Frame, opts: AbilityOptions) {
   return { anchors, insideSmoke }
 }
 
-export function writeAbilityGeometry(batches: Batches, replay: Replay, frame: Frame, options: AbilityOptions) {
+export function writeAbilityGeometry(batches: Batches, replay: Replay, frame: Frame, options: AbilityOptions,
+                                     otherMotion: readonly ReplayEvent[] = []) {
   const spike = writeSpike(batches, frame, options, replay.plants[frame.index]?.t)
   writeCombat(batches, replay, frame, options)
+  for (const e of otherMotion) {
+    if (e.t > frame.t || batches.lines.truncated || batches.translucent.truncated) break
+    if (e.end !== undefined && frame.t >= e.end) continue
+    const isSpike = objective.has(e.kind)
+    if (isSpike ? options.spike === false : options.effects === false) continue
+    ribbon(batches, e, frame.t, isSpike ? colors.ult : colors.projectile, options.eye)
+  }
   return { spike, ...placedEffects(batches, frame, options) }
 }
 

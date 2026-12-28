@@ -1,5 +1,7 @@
 /** Optional same-origin pack. User-picked files never reach this downloader. */
 import { ViewerError } from '../i18n.js'
+import { bundleUrl } from '../reader.js'
+import type { Sources } from './sidecars.js'
 import { glbLimit } from './glb-data.js'
 import { manifestLimit, mapPath } from './manifest.js'
 
@@ -37,4 +39,21 @@ export async function downloadMap(signal: AbortSignal, file?: string, directory?
   } finally {
     await reader.cancel().catch(() => {})
   }
+}
+
+/** With no explicit opt-in, this is called only after selecting a matching
+ * nonempty manifest entry. A file URL selects just that file, never a probe
+ * for an unrequested sibling. Directories are relative to the viewer URL. */
+export function sidecarSources(signal: AbortSignal, directory?: string, explicit?: string | null): Sources {
+  if (explicit === 'off') return {}
+  const base = explicit ? bundleUrl(explicit, location.href) :
+    new URL('../metadata/', localMapUrl(location.href, undefined, directory))
+  if (base.search || base.hash) throw new Error('Invalid metadata URL')
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(8000)])
+  const source = (url: URL) => ({ url: url.href, request: fetch.bind(globalThis), signal: timeout })
+  if (/\.json$/i.test(base.pathname)) {
+    return /\/ability-specs\.json$/i.test(base.pathname) ? { specs: source(base) } : { calibration: source(base) }
+  }
+  if (!base.pathname.endsWith('/')) base.pathname += '/'
+  return { calibration: source(new URL('map-calibration.json', base)), specs: source(new URL('ability-specs.json', base)) }
 }

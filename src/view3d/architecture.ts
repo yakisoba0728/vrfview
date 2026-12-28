@@ -30,26 +30,25 @@ export class Architecture {
   private resources: Resources
   private light: Float32Array
   private depth: WebGLTexture
-  private base: number
+  private shadowSize: number
+  private levels: Point = [-1e20, 1e20]
 
-  constructor(private gl: GL, scene: GlbScene, shadow: Program, private levels: Point) {
+  constructor(private gl: GL, readonly scene: GlbScene, shadow: Program, levels: Point) {
     this.resources = new Resources(gl)
     this.light = lightMatrix(scene.bounds)
-    this.base = Math.max(scene.bounds.min[1], levels[0])
+    this.shadowSize = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE))
     try {
       for (const b of scene.batches) {
         const group = b.material.alphaMode === 'BLEND' ? this.transparent : this.opaque
         group.push(this.upload(b))
       }
-      this.depth = this.shadowMap(shadow)
-      if (gl.getError() !== gl.NO_ERROR) throw new ViewerError('map3dGpu')
+      this.depth = this.shadowTexture()
+      this.setLevels(shadow, levels)
     } catch (error) {
       this.dispose()
       throw error
     } finally {
       gl.bindVertexArray(null)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-      gl.disable(gl.CULL_FACE)
     }
   }
 
@@ -72,13 +71,11 @@ export class Architecture {
       at: center(batch.bounds), material: batch.material }
   }
 
-  /** One filtered depth pass per map, never per frame or camera movement. */
-  private shadowMap(program: Program) {
+  private shadowTexture() {
     const { gl } = this
     const texture = this.resources.texture()
-    const size = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE))
     gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, this.shadowSize, this.shadowSize)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
@@ -86,24 +83,37 @@ export class Architecture {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL)
     gl.bindTexture(gl.TEXTURE_2D, null)
+    return texture
+  }
+
+  /** Refresh only the depth pass on a floor change. Large static meshes and
+   * their shadow texture stay resident while the user changes floors. */
+  setLevels(program: Program, levels: Point) {
+    const { gl } = this
     const framebuffer = gl.createFramebuffer()
     if (!framebuffer) throw new ViewerError('map3dGpu')
     try {
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.depth, 0)
       gl.drawBuffers([gl.NONE])
       gl.readBuffer(gl.NONE)
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new ViewerError('map3dGpu')
-      gl.viewport(0, 0, size, size)
+      gl.viewport(0, 0, this.shadowSize, this.shadowSize)
       gl.enable(gl.DEPTH_TEST)
       gl.depthMask(true)
       gl.clear(gl.DEPTH_BUFFER_BIT)
       gl.useProgram(program.handle)
       gl.uniformMatrix4fv(program.uniforms.view, false, this.light)
-      gl.uniform2fv(program.uniforms.levels, this.levels)
+      gl.uniform2fv(program.uniforms.levels, levels)
       for (const surface of this.opaque) this.draw(program, surface)
-    } finally { gl.deleteFramebuffer(framebuffer) }
-    return texture
+      if (gl.getError() !== gl.NO_ERROR) throw new ViewerError('map3dGpu')
+      this.levels = levels
+    } finally {
+      gl.bindVertexArray(null)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.disable(gl.CULL_FACE)
+      gl.deleteFramebuffer(framebuffer)
+    }
   }
 
   use({ handle, uniforms: u }: Program, view: View, matrix: Float32Array, cut: boolean) {
@@ -113,7 +123,7 @@ export class Architecture {
     gl.uniformMatrix4fv(u.light, false, this.light)
     gl.uniform3fv(u.eye, view.eye)
     gl.uniform3fv(u.sun, sun)
-    gl.uniform1f(u.floorY, this.base)
+    gl.uniform1f(u.floorY, Math.max(this.scene.bounds.min[1], this.levels[0]))
     gl.uniform2fv(u.levels, cut ? this.levels : [-1e20, 1e20])
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.depth)

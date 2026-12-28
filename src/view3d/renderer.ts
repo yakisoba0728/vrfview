@@ -1,5 +1,6 @@
 import { ViewerError } from '../i18n.js'
 import type { Point } from '../model.js'
+import type { Mesh } from '../tactical3d/index.js'
 import { Architecture } from './architecture.js'
 import type { SurfaceDraw } from './architecture.js'
 import type { View } from './camera.js'
@@ -23,9 +24,13 @@ export class Renderer {
   private map: Program
   private shadow: Program
   private entity: Program
+  private tactical: Program
   private line: Program
   private groundVao: WebGLVertexArrayObject
   private entityVao: WebGLVertexArrayObject
+  private meshVao: WebGLVertexArrayObject
+  private meshBuffers: WebGLBuffer[]
+  private meshIndex: WebGLBuffer
   private lineVao: WebGLVertexArrayObject
   private groundBuffer: WebGLBuffer
   private instances: WebGLBuffer
@@ -47,6 +52,7 @@ export class Renderer {
       this.map = resources.program(shaders.mapVertex, shaders.mapFragment)
       this.shadow = resources.program(shaders.mapVertex, shaders.shadowFragment)
       this.entity = resources.program(shaders.entityVertex, shaders.entityFragment)
+      this.tactical = resources.program(shaders.mapVertex, shaders.tacticalFragment)
       this.line = resources.program(shaders.lineVertex, shaders.lineFragment)
 
       this.texture = resources.texture()
@@ -69,6 +75,17 @@ export class Renderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.instances)
       for (let i = 0; i < 5; i++) attribute(gl, i + 2, 4, instanceFloats, i * 4, true)
 
+      this.meshVao = resources.vao()
+      gl.bindVertexArray(this.meshVao)
+      this.meshBuffers = [3, 3, 4].map((size, location) => {
+        const buffer = resources.buffer()
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+        attribute(gl, location, size, size, 0)
+        return buffer
+      })
+      this.meshIndex = resources.buffer()
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.meshIndex)
+
       this.lineVao = resources.vao()
       gl.bindVertexArray(this.lineVao)
       this.lines = resources.buffer()
@@ -89,6 +106,10 @@ export class Renderer {
   }
 
   setMap(scene?: GlbScene, levels: Point = [-1e20, 1e20]) {
+    if (this.architecture && this.architecture.scene === scene) {
+      this.architecture.setLevels(this.shadow, levels)
+      return
+    }
     const next = scene && new Architecture(this.gl, scene, this.shadow, levels)
     this.architecture?.dispose()
     this.architecture = next
@@ -128,6 +149,26 @@ export class Renderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.lines)
     gl.bufferData(gl.ARRAY_BUFFER, scene.lines, gl.STREAM_DRAW, 0, scene.lineCount * 11)
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, scene.lineCount)
+  }
+
+  /** Both passes stream into one persistent VAO. Each batch is drawn before
+   * its buffers are reused, with depth and blending selected by draw(). */
+  private mesh(view: View, batch?: Mesh) {
+    if (!batch?.indices.length) return
+    const { gl, tactical: { handle, uniforms: u } } = this
+    gl.disable(gl.CULL_FACE)
+    gl.useProgram(handle)
+    gl.uniformMatrix4fv(u.view, false, this.matrix)
+    gl.uniform3fv(u.eye, view.eye)
+    gl.bindVertexArray(this.meshVao)
+    const data = [batch.positions, batch.normals, batch.colors]
+    for (let i = 0; i < data.length; i++) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.meshBuffers[i])
+      gl.bufferData(gl.ARRAY_BUFFER, data[i], gl.STREAM_DRAW)
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.meshIndex)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, batch.indices, gl.STREAM_DRAW)
+    gl.drawElements(gl.TRIANGLES, batch.indices.length, gl.UNSIGNED_INT, 0)
   }
 
   private entities(view: View, items: Draw[], cut: boolean) {
@@ -182,6 +223,7 @@ export class Renderer {
     const { gl, architecture } = this
     if (gl.isContextLost()) return
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
+    gl.enable(gl.DEPTH_TEST)
     gl.depthMask(true)
     gl.disable(gl.BLEND)
     gl.disable(gl.CULL_FACE)
@@ -209,11 +251,14 @@ export class Renderer {
       else transparent.push({ object, depth: dot([m[12], m[13], m[14]], view.forward) })
     }
     this.entities(view, opaque.sort((a, b) => a.depth - b.depth), cut)
+    this.mesh(view, scene.tactical?.opaque)
     gl.depthMask(false)
     gl.enable(gl.BLEND)
     this.entities(view, transparent.sort((a, b) => b.depth - a.depth), cut)
+    this.mesh(view, scene.tactical?.translucent)
     this.beams(view, scene)
     gl.disable(gl.BLEND)
+    gl.disable(gl.CULL_FACE)
     gl.depthMask(true)
     gl.bindVertexArray(null)
   }
