@@ -224,9 +224,11 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix,
   if (e.summon) {
     if (!q || !position || !layers.summon) return
     const player = frame.players.find(p => p.id === e.p)
-    const spike = frame.spike
+    const spike = frame.spike, agent = e.effectAgent ?? player?.agent
+    // Native and Parquet projections use different casing for this codename.
     if (layers.spike && spike?.carrierProxy === 'Wingman' && spike.at && e.p && spike.carrier === e.p &&
-        (e.effectAgent ?? player?.agent) === 'AggroBot' && e.slot === 4 && spike.at.every((x, i) => x === position[i])) return
+        (agent === 'AggroBot' || agent === 'Aggrobot') && e.slot === 4 &&
+        spike.at.every((x, i) => x === position[i])) return
     const range = resolveSpecRadius(e, board.replay?.data, player?.agent)
     if (range) {
       ctx.save()

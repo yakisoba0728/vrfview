@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Replay } from '../dist/playback.js'
 import { validate } from '../dist/model.js'
+import classes from '../dist/classes.js'
+import { labelFor } from '../dist/names.js'
 import { details } from '../dist/details.js'
 import { t, setLanguage } from '../dist/i18n.js'
 import policy from '../dist/wasm-drop/policy.js'
@@ -14,6 +16,14 @@ const rejected = (change, code) => {
   change(value)
   assert.throws(() => validateDirect(value), reason => code === undefined || code === reason)
 }
+
+test('every native agent code has matching English and Korean labels in the bridge vocabulary', () => {
+  const labels = new Map(classes.agentNames.map(([en,ko,code=en]) => [code.toLowerCase(), [en,ko]]))
+  assert.equal(labels.size, policy.agents.length)
+  for (const code of policy.agents) {
+    assert.deepEqual(['en','ko'].map(lang => labelFor('agents',code,lang)), labels.get(code.toLowerCase()))
+  }
+})
 
 test('direct mode accepts every pinned build and catalog map while keeping exact native coverage', () => {
   const data = anonymous()

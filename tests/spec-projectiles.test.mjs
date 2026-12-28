@@ -332,12 +332,16 @@ test('a dropped spike follows its held position and Wingman gets one head even w
   assert.deepEqual(lines(draw(replaced, 450)), [])
   const carry = { ...drop, p: 1, kind: 'carry', viaProxy: 'Wingman' }
   const summon = { ...flight, projectile: undefined, summon: true }
-  const delivery = simulate([summon, carry], 'AggroBot')
-  const b = draw(delivery, 440)
-  assert.deepEqual(lines(b), [[300, 100]])
-  assert.equal(calls(b, 'fillText').length, 0)
-  assert.equal(calls(b, 'arc').length, 1)
-  assert.deepEqual(head(draw(delivery, 440, { spike: false })), [300, 240])
+  for (const agent of ['AggroBot', 'Aggrobot']) {
+    const delivery = simulate([summon, carry], agent)
+    const b = draw(delivery, 440)
+    assert.deepEqual(lines(b), [[300, 100]])
+    assert.equal(calls(b, 'fillText').length, 0)
+    assert.equal(calls(b, 'arc').length, 1)
+    assert.deepEqual(head(draw(delivery, 440, { spike: false })), [300, 240])
+  }
+  const other = simulate([{ ...summon, effectAgent: 'Hunter' }, carry], 'Aggrobot')
+  assert.equal(calls(draw(other, 440), 'arc').length, 2)
 })
 
 test('the renderer honors the first available point, same-clock updates and missing movement intervals', () => {
