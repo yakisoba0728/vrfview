@@ -35,6 +35,7 @@ export class CoachingPanel {
   private gear?: AssetRecord[]
   private warning?: MessageKey
   private cell?: number
+  private pendingCell?: Point
   private inspected?: ReplayEvent
   private request = 0
   private lastSeek = -Infinity
@@ -253,6 +254,7 @@ export class CoachingPanel {
   /** Clear immediately on a seek, including multiple input events before the next paint. */
   seek(time: number) {
     this.output?.release()
+    this.pendingCell = undefined
     const rewind = time < this.lastSeek
     this.lastSeek = time
     this.inspected = this.board.fightGuide = undefined
@@ -297,6 +299,7 @@ export class CoachingPanel {
     clearTimeout(this.timer)
     this.job?.cancel()
     this.job = this.snapshot = this.warning = this.cell = undefined
+    this.pendingCell = undefined
     this.board.setReview()
     this.hud.setReview()
     this.content()
@@ -317,6 +320,11 @@ export class CoachingPanel {
         const a = this.baseline?.scope, b = result.scope
         if (a && (a.team !== b.team || a.side !== b.side || a.individual !== b.individual)) this.clearBaseline()
         this.snapshot = result
+        if (this.pendingCell) {
+          const hit = inspectCell(result.grid, ...this.pendingCell)
+          this.cell = hit?.t === undefined ? undefined : hit.count
+          this.pendingCell = undefined
+        }
         if (this.viewHeat && !result.grid.observations) {
           board.layers.heat = false
           this.ui.syncLayers()
@@ -344,8 +352,12 @@ export class CoachingPanel {
     const cell = inspectCell(grid, ...world)
     if (cell?.t === undefined) return false
     this.transport.jump(cell.t)
-    // A rewind invalidates the borrowed grid. Do not retain a count from its future.
     if (this.snapshot) { this.cell = cell.count; this.cellText() }
+    else {
+      // A rewind discarded the borrowed grid. Carry just the point into the new query.
+      this.watch(this.transport.frame())
+      this.pendingCell = world
+    }
     return true
   }
 
