@@ -446,6 +446,9 @@ summary:hover, details[open] > summary { color: var(--mint); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; color: var(--muted); }
 #drop { position: fixed; inset: 10px; z-index: 8; display: grid; place-items: center; background: #0d212cef; border: 2px dashed var(--mint); border-radius: 12px; pointer-events: none; font-size: 19px; }
 #toast { position: fixed; bottom: calc(var(--footer) + 16px); text-align: center; left: 50%; width: max-content; max-width: min(86vw, 520px); }
+@media (min-width: 931px) {
+  #toast { bottom: calc(var(--footer) + 60px); max-width: min(520px, 100vw - 2 * var(--rail) - 20px); }
+}
 body.pending #toast { bottom: 50%; }
 dialog { width: min(750px, calc(100vw - 32px)); max-height: 90dvh; }
 dialog .panel-head { position: sticky; top: 0; z-index: 1; background: #131d28; }
@@ -645,6 +648,7 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
   body:has(#inspector:not([hidden])) #workspace { overflow: hidden; }
   body:has(#inspector:not([hidden])) :is(#compact, .team) { display: none; }
   #inspector { top: auto; width: 100%; height: var(--sheet); border-inline: none; box-shadow: none; }
+  body:has(#inspector:not([hidden])) #toast { bottom: calc(var(--footer) + var(--sheet) + 6px); }
   #inspector .panel-head { min-height: 44px; padding: 0 5px 0 12px; }
   #inspector:has(#events-panel:not([hidden])) .panel-head { position: absolute; top: 3px; right: 0; padding: 0; border: none; }
   #inspector:has(#events-panel:not([hidden])) h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; }
@@ -755,6 +759,10 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
   }
   body:has(#inspector:not([hidden])) #stage { width: calc(100% - var(--sheet)); }
   #inspector { top: calc(var(--header) + var(--rounds)); height: auto; width: var(--sheet); border-left: 1px solid var(--line); }
+  body:has(#inspector:not([hidden])) #toast {
+    left: calc((100vw - var(--sheet)) / 2); bottom: calc(var(--footer) + 6px);
+    max-width: calc(100vw - var(--sheet) - 12px);
+  }
   footer { grid-template-columns: auto 1fr auto; grid-template-rows: 44px 44px; gap: 0; }
   .dock { grid-area: 2 / 3; gap: 0; }
   .dock button span { display: none; }
@@ -800,6 +808,19 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 @media (max-width: 499px) and (max-height: 572px) {
   :root:has(#inspector:not([hidden])) { --rounds: 0px; }
   body:has(#inspector:not([hidden])) .rounds { visibility: hidden; }
+  /* Keep the selector beside Close so the first filter fits without scrolling.
+     It is positioned against the fixed inspector, outside the scrolling content. */
+  #inspector:has(#review-panel:not([hidden]), #evidence-panel:not([hidden]) #evidence-body:not([hidden])) .panel-head {
+    min-height: 49px; justify-content: flex-end;
+  }
+  #inspector:has(#review-panel:not([hidden]), #evidence-panel:not([hidden]) #evidence-body:not([hidden])) h2 {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  #review-page, #evidence-body > #evidence-family {
+    position: absolute; left: 7px; top: 2px; width: calc(100% - 63px); margin: 0;
+  }
+  #inspector .analysis { padding-top: 2px; }
+  #review-caption { margin: 1px 0 3px; }
 }
 @media (max-width: 499px) and (max-height: 526px) {
   :root:has(#inspector:not([hidden])) { --footer: 136px; }
@@ -918,6 +939,13 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 }
 @container (max-height: 212px) and (min-width: 480px) and (max-width: 604px) {
   #spotlight { left: 5px; transform: none; max-width: 46%; }
+}
+@container (min-height: 102px) and (max-height: 212px) and (max-width: 435px) {
+  #tools[hidden] ~ #zoom:has(~ #spotlight[hidden]) {
+    display: grid; grid-template-columns: 44px 44px; padding: 1px;
+  }
+  #tools[hidden] ~ #zoom:has(~ #spotlight[hidden]) #reset { grid-area: 2 / 1 / 3 / 3; }
+  #heat-legend:has(~ #tools[hidden]):has(~ #spotlight[hidden]) { max-width: calc(100% - 110px); }
 }
 @media (prefers-reduced-motion: no-preference) {
   #round-banner, #spotlight, #following { animation: enter .16s ease-out; }

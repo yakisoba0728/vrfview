@@ -394,7 +394,7 @@ export const messages = {
   dropFiles: ['Drop a .vrf file, replay files or a map image here', '.vrf 파일, 리플레이 파일 또는 맵 이미지를 여기에 놓으세요'],
   reading: ['Reading replay on this device…', '이 기기에서 리플레이를 읽는 중…'],
   readingRows: ['Reading {0} rows…', '{0}개 행을 읽는 중…'], opening: ['Opening replay…', '리플레이를 여는 중…'],
-  loaded: ['Replay loaded · {0} players · {1} rounds', '리플레이 불러오기 완료 · {0}명 · {1}라운드'],
+  loaded: ['Replay loaded · Players {0} · Rounds {1}', '리플레이 불러오기 완료 · {0}명 · {1}라운드'],
   partialLoaded: ['Partial import. See More → Replay details for data coverage.', '일부 기록만 불러왔습니다. 설정·정보 → 데이터 정보에서 기록 범위를 확인하세요.'],
   imageLoaded: ['Image opened. Choose More → Custom map image → Start alignment.', '이미지를 열었습니다. 설정·정보 → 내 맵 이미지 → 맞춤 시작을 선택하세요.'],
   storageError: ['Storage unavailable. The image will only last for this session.', '저장할 수 없어 현재 세션에서만 이미지를 사용합니다.'],

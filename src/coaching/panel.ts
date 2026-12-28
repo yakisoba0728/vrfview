@@ -67,7 +67,12 @@ export class CoachingPanel {
       this.filter = { team, side, playerIds: individual ? [] : 'all' }
     }
     on('review-round', 'change', () => { el('review-range').hidden = select('review-round').value !== 'range' })
-    on('review-page', 'change', () => { this.page = 0; this.content(); this.showFight(true); this.ui.refresh() })
+    on('review-page', 'change', () => {
+      this.page = this.panel.scrollTop = 0
+      this.content()
+      this.showFight(true)
+      this.ui.refresh()
+    })
     on('review-clear', 'click', () => { this.reset(); this.apply() })
     on('review-apply', 'click', () => this.apply())
     on('review-panel', 'click', e => {

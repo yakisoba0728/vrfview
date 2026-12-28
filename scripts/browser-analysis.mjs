@@ -41,7 +41,9 @@ function layout() {
   const box = selector => $(selector).getBoundingClientRect()
   const faults = []
   for (const group of [['.identity', '.scoreboard', '.actions'], ['.score.attack', '.clock', '.score.defend'],
-    ['header', '#board', '#inspector', 'footer'], ['#transport', '.track-wrap', '#jump-controls', '.dock']]) {
+    ['header', '#board', '#inspector', 'footer'], ['#transport', '.track-wrap', '#jump-controls', '.dock'],
+    ['header', '#toast', '#inspector', 'footer'], ['#close', '#review-page', '#evidence-family'],
+    ['#zoom', '#following', '#heat-legend', '#spotlight', '#scale']]) {
     for (const [i, key] of group.entries()) {
       const r = box(key)
       if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) faults.push(key + ' bounds')
@@ -58,6 +60,17 @@ function layout() {
   for (const n of document.querySelectorAll('.analysis :is(button,select,summary)')) {
     const r = n.getBoundingClientRect()
     if (r.width && (r.width < 43.99 || r.height < 43.99)) faults.push('target ' + (n.id || n.tagName))
+  }
+  if (innerWidth <= 499 && innerHeight <= 572) {
+    for (const selector of ['#evidence-family', '#review-page']) {
+      const r = box(selector)
+      if (r.width && !$(selector).contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2))) {
+        faults.push('covered ' + selector)
+      }
+    }
+    if (!$('#review-panel').scrollTop && box('#review-round').bottom > box('#review-panel').bottom + 1) {
+      faults.push('clipped round selector')
+    }
   }
   return faults
 }
@@ -93,6 +106,11 @@ async function coaching(client, base, work, lang, prefix, data) {
       await select('#review-page', page)
       if (page==='output') await check('!!document.getElementById("view-preview")')
       await verify(page, w, h)
+      if (w === 320) {
+        assert.equal(await js('document.querySelector("#review-panel").scrollTop'), 0)
+        await js('document.querySelector("#review-panel").scrollTop = 99999')
+        await verify(page, w, h)
+      }
     }
   }
   await select('#review-page','economy')
@@ -225,6 +243,11 @@ async function evidence(client, work, lang) {
       await select(panel, family)
       const faults = await js('(' + layout.toString() + ')()')
       assert.deepEqual(faults, [], [lang,w,h,family,...faults].join(' '))
+      if (w === 320) {
+        assert.equal(await js('document.querySelector("#evidence-panel").scrollTop'), 0)
+        await js('document.querySelector("#evidence-panel").scrollTop = 99999')
+        assert.deepEqual(await js('(' + layout.toString() + ')()'), [])
+      }
     }
   }
   for (const [family, snippet] of [

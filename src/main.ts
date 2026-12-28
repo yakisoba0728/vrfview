@@ -133,6 +133,7 @@ function toggleHeat() {
 }
 
 function openPanel(which: Panel, trigger: HTMLElement) {
+  if (notice && ['loaded', 'rawLoaded', 'partialLoaded'].includes(notice.key)) message()
   if (!el('tools').hidden) drawing(false)
   pointer.hide()
   if (maps.calibrating) { maps.cancel(false); syncLayers() }

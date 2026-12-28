@@ -44,7 +44,7 @@ export class EvidencePanel {
       }, { signal })
     }
     select('evidence-family').addEventListener('change', () => {
-      this.page = 0
+      this.page = this.panel.scrollTop = 0
       this.clear()
       this.refresh()
     }, { signal })
