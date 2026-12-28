@@ -65,6 +65,8 @@ def write_bundle(bundle: dict, dest: Path) -> None:
                     else:
                         sink.write(_encode(value))
                 sink.write(b"}\n")
+        # Match native output permissions even if the ambient umask allows public files.
+        stage.chmod(0o600)
         os.replace(stage, dest)
 
 

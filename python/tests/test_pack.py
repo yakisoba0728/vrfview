@@ -2,6 +2,7 @@ import gzip
 import io
 import json
 import math
+import os
 import sys
 import unittest
 from collections import Counter
@@ -301,6 +302,25 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
         with self.assertRaises(ValueError):
             write_bundle({"bad": math.inf}, target)
         self.assertEqual(target.read_bytes(), data)
+
+    def test_atomic_publish_keeps_plain_and_gzip_bundles_private(self):
+        before = os.umask(0)
+        try:
+            for name in ("view.json", "view.json.gz"):
+                target = self.folder / name
+                target.write_bytes(b"old")
+                write_bundle({"version": 1}, target)
+                if os.name == "posix":
+                    self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+                prior = target.read_bytes()
+                with (
+                    patch("pathlib.Path.chmod", side_effect=PermissionError),
+                    self.assertRaises(PermissionError),
+                ):
+                    write_bundle({"version": 2}, target)
+                self.assertEqual(target.read_bytes(), prior)
+        finally:
+            os.umask(before)
 
     def test_cli_creates_plain_json(self):
         dest = self.folder / "view.json"

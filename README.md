@@ -72,7 +72,7 @@ vrfview-pack --vrf "$WORK/input.vrf" --vrfkit "$VRFKIT/target/release/vrfkit" \
 
 For the most complete review, use checkpoints, `--tools` and `--review`. This adds engagement and assist evidence, map targeting, blinds, ground geometry and other recorded details. **More → Replay details** shows layer coverage, extractor status and source counters. To prepare a new export separately, run `vrfkit export "$WORK/input.vrf" --out "$WORK/export" --checkpoints`.
 
-**Keep replay material private.** With redaction on, the packer excludes replay filenames, local paths, match and account identifiers, wire payloads and manifest free text. Gzip headers omit filenames and timestamps. Movement and match details can still identify a match.
+**Keep replay material private.** The packer publishes plain and compressed outputs with owner-only permissions on POSIX systems. With redaction on, the packer excludes replay filenames, local paths, match and account identifiers, wire payloads and manifest free text. Gzip headers omit filenames and timestamps. Movement and match details can still identify a match.
 
 ## Browser imports
 
