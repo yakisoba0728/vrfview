@@ -8,13 +8,18 @@ const team = (v: unknown) => token(v, 'Red', 'Blue')
 const tally = (v: unknown) => integer(v, 10)
 
 export function transitions(c: Context, value: unknown) {
-  const seen = new Set<string>()
+  const seen = new Map<string, number>()
   return c.ordered<Transition>(value, row => {
     strict(row, 't r phase')
     const t = integer(row.t), r = integer(row.r), phase = token(row.phase, 'reset', 'buy', 'live', 'post', 'switch', 'result')
     const round = c.bundle.rounds[r - 1], key = r + '/' + phase
-    check(round && !seen.has(key))
-    seen.add(key)
+    check(round)
+    const prior = seen.get(key)
+    // Overtime can write the previous switch after reset and the next one before
+    // the following reset. Require two distinct, observed phase boundaries.
+    if (prior !== undefined) check(phase === 'switch' && r > 1 && round.live !== undefined &&
+      round.post !== undefined && prior <= round.live && round.live < round.post && round.post <= t)
+    seen.set(key, t)
     if (phase === 'result') check(t >= round.start && (round.winner || round.result || round.hasPlayedResult))
     else check(c.segment(t) === round)
     if (phase === 'live' || phase === 'post') check(t === round[phase])

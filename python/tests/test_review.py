@@ -638,6 +638,37 @@ class EvidenceProjectionTests(unittest.TestCase):
         self.assertIn({"t": 1001, "r": 2, "phase": "switch"}, data["review"]["transitions"])
         self.assertNotIn("attack", data["rounds"][1])
 
+    def test_two_overtime_switches_require_separate_live_and_post_boundaries(self):
+        for live, post, end, accepted in (
+            (1100, 1900, 1900, True),
+            (1100, 1900, 1990, True),
+            (1100, 1900, 1000, False),
+            (1100, 1900, 1899, False),
+            (1100, 1100, 1900, False),
+            (None, 1900, 1900, False),
+            (1100, None, 1900, False),
+        ):
+            with self.subTest(live=live, post=post, end=end):
+                data, core = scene()
+                segment = {"number": 2, "sourceNumber": 1, "start": 1000, "end": 2000}
+                if live is not None:
+                    segment["live"] = live
+                if post is not None:
+                    segment["post"] = post
+                data["rounds"].append(segment)
+                records = [
+                    {"round_number": 0, "side_switch_ms": 1000},
+                    {"round_number": 1, "reset_ms": 1000, "side_switch_ms": end},
+                ]
+                attach_review(data, core, {"rounds": records, "match_observations": {"round_results": []}})
+                rows = data["review"]["transitions"]
+                self.assertIn({"t": 1000, "r": 2, "phase": "reset"}, rows)
+                times = [row["t"] for row in rows if row["phase"] == "switch" and row["r"] == 2]
+                self.assertEqual(times, [1000, end] if accepted else [])
+                self.assertNotIn("attack", segment)
+                diagnostics = data["provenance"]["diagnostics"]
+                self.assertEqual(diagnostics.get("review_transitions_Conflict", 0), 0 if accepted else 2)
+
     def _skill_scene(self):
         from vrfview_bridge.observations import CHECKSUMS
 

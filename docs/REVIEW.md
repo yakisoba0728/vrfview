@@ -87,6 +87,10 @@ Add this top-level member to the [minimal v1 example](BUNDLE_SCHEMA.md#minimal-w
 | `matchEnd` | Played totals and outcome basis with separate score awards and an optional vote link. · 진행한 라운드의 점수와 별도로 부여된 점수를 구분합니다. |
 | `spikeClocks` | One plant link, sample counts, unreadable values, increases and optional verified terminal. · 설치별 시계 표본, 판독 불가 및 증가 횟수와 검증된 종료입니다. |
 
+Overtime can record two side switches in the same round segment. The earlier write must fall at or before the live start and the later one at or after the post-round start. Both boundaries must be present and distinct. Switches do not assign a team's role.
+
+연장전에서는 한 라운드 구간에 진영 교대가 두 번 기록될 수 있습니다. 첫 기록은 전투 시작 시점까지, 두 번째 기록은 전투 종료 시점부터 인정합니다. 두 경계 시각이 모두 기록되어 있고 서로 달라야 합니다. 교대 기록만으로 팀의 공격·수비 진영을 결정하지 않습니다.
+
 Validate the core first. Ignore unknown review revisions. Quarantine a malformed family as a unit and remove unavailable cross-family links. Coverage conflicts produce a diagnostic. Before secondary indexing, the limits are 65,536 records including nested rows and links, 262,144 spatial samples and 8,192 points per piece. These bounds apply after JSON parsing. They do not limit parsing memory.
 
 기본 자료를 먼저 검사합니다. 모르는 버전은 건너뛰고 형식이 잘못된 기록 종류는 통째로 제외합니다. 사용할 수 없는 연결은 제거하고 집계와 기록 범위가 어긋나면 알려 줍니다. 색인을 만들기 전 한도는 하위 행과 연결을 포함해 65,536행, 공간 표본 262,144개, 연속 경로 하나당 8,192개 지점입니다. 이 한도는 JSON을 읽은 뒤에 적용되므로 파싱 메모리까지 제한할 수는 없습니다.

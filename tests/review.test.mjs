@@ -77,6 +77,36 @@ for (const [family,mutations] of Object.entries({
   }
 })
 
+test('two overtime switch writes straddling the live interval appear independently',()=>{
+  const d=synthetic()
+  d.rounds.push({number:2,start:5000,live:5100,post:9900,end:10000})
+  d.review={revision:1,transitions:[
+    {r:2,phase:'switch',t:5000},{r:2,phase:'live',t:5100},
+    {r:2,phase:'post',t:9900},{r:2,phase:'switch',t:9901}]}
+  const {review,warnings}=readReview(validate(d))
+  assert.deepEqual(warnings,[])
+  assert.deepEqual(review.transitions,d.review.transitions)
+  const group=new Observations(d,review).groups.get('transitions')
+  for(const [t,count] of [[4999,0],[5000,1],[9900,3],[9901,4],[5099,1]]) assert.equal(group.visible(t).count,count)
+  assert.equal(d.rounds[1].attack,undefined)
+})
+
+test('duplicate, ambiguous or extra switch writes quarantine only transitions',()=>{
+  for(const [r,live,post,signals] of [
+    [1,100,4900,[0,4900]],[2,5100,9900,[5000,5000]],[2,5100,9900,[5001,5010]],
+    [2,5100,9900,[5000,9899]],[2,5100,9900,[5101,9900]],[2,5100,9900,[9900,9901]],
+    [2,5100,9900,[5000,9900,9901]],[2,undefined,9900,[5000,9900]],
+    [2,5100,undefined,[5000,9900]],[2,6000,6000,[5000,9900]]]){
+    const d=synthetic()
+    if(r===2) d.rounds.push({number:2,start:5000,live,post,end:10000})
+    d.review={revision:1,transitions:signals.map(t=>({r,t,phase:'switch'})),orbPickups:d.review.orbPickups}
+    const {review,warnings}=readReview(validate(d))
+    assert.deepEqual(warnings,[{family:'transitions',reason:'invalid'}])
+    assert.equal(review.transitions,undefined)
+    assert.deepEqual(review.orbPickups,d.review.orbPickups)
+  }
+})
+
 test('quarantining a referenced family never shifts indices or fabricates links',()=>{
   const doc=synthetic()
   doc.review.gunRequests[0].p=0

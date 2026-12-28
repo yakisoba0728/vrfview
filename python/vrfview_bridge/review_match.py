@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 
 from .observations import WEAPONS, weapon
 from .review_receipts import integer, require, rows
@@ -279,6 +279,7 @@ def transitions(c):
     )
     by_native = {r.get("sourceNumber"): r for r in c.rounds if timestamp(r.get("sourceNumber"))}
     frequencies = Counter(r.get("round_number") for r in records)
+    switches = defaultdict(list)
     output = []
     for entry in records:
         native = entry.get("round_number")
@@ -292,10 +293,13 @@ def transitions(c):
             if t is None:
                 continue
             at = c.segment(t)
-            if phase == "switch" and at and at["number"] == r + 1 and t <= at.get("live", at["end"]):
+            if phase == "switch":
                 # The side-switch write can follow the next reset, even though
                 # the producer associates it with the preceding result.
-                output.append({"t": t, "r": at["number"], "phase": phase})
+                if at is segment or (at and at["number"] == r + 1 and t <= at.get("live", at["end"])):
+                    switches[at["number"]].append(t)
+                else:
+                    c.lose("Conflict")
                 continue
             if (
                 at is not segment
@@ -326,6 +330,21 @@ def transitions(c):
             c.lose("Conflict")
             continue
         output.append({"t": result["time_ms"], "r": r, "phase": "result"})
+    for r, times in switches.items():
+        # In overtime both the incoming and outgoing writes can land in this
+        # segment. Keep both only when the observed live interval separates them.
+        segment = c.rounds[r - 1]
+        live, post = segment.get("live"), segment.get("post")
+        if len(times) > 1 and not (
+            r > 1
+            and len(times) == 2
+            and live is not None
+            and post is not None
+            and min(times) <= live < post <= max(times)
+        ):
+            c.lose("Conflict", len(times))
+            continue
+        output.extend({"t": t, "r": r, "phase": "switch"} for t in times)
     return sorted(output, key=lambda row: row["t"])
 
 
