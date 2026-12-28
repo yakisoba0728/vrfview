@@ -89,6 +89,20 @@ def project(report=None, status="ok", change=None, build=BUILD):
 
 
 class PhaseReceiptTests(unittest.TestCase):
+    def test_phase_probe_excludes_unrelated_timer_and_trap_programs_when_available(self):
+        baseline = reported()
+        calls = []
+
+        def build(root, *, with_blinds=True, with_effects=True, with_programs=True):
+            calls.append((root, with_blinds, with_effects, with_programs))
+            history = signals()
+            history.programs = object() if with_programs else None
+            return history
+
+        with patch.dict(sys.modules, {"extract_effect_phases": Obj(build=build)}):
+            self.assertEqual(phases("inert"), baseline)
+        self.assertEqual(calls, [("inert", False, False, False)])
+
     def test_unsupported_burrowed_layout_cannot_cross_regional_branches(self):
         china = BUILD.replace("13.11", "china-13.11")
         data = project(reported(), build=china)

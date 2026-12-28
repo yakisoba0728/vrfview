@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
+from inspect import signature
 from pathlib import Path
 
 
@@ -218,7 +219,14 @@ def phase_endpoint(life, signal, role, on):
 def phases(root):
     import extract_effect_phases
 
-    history = extract_effect_phases.build(root, with_blinds=False, with_effects=False)
+    # Newer producers also decode timer settings and trap programs by default.
+    # They are independent of these activation receipts. Select once before reading
+    # so a producer failure never causes a retry with weaker validation.
+    build = extract_effect_phases.build
+    options = {"with_blinds": False, "with_effects": False}
+    if "with_programs" in signature(build).parameters:
+        options["with_programs"] = False
+    history = build(root, **options)
     check(history.blinds is None and history.effects is None)
     receipts, unmatched = [], 0
     for span in history.spans:
