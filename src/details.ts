@@ -1,6 +1,7 @@
+import type { Origin } from './wasm-drop/types.js'
 import { nativeDiagnostics, number, t } from './i18n.js'
 import type { MessageKey } from './i18n.js'
-import { families } from './review/index.js'
+import { families } from './review/types.js'
 import { layerKeys } from './coverage.js'
 import { record, timestamp } from './model.js'
 import type { Provenance, Status } from './model.js'
@@ -24,7 +25,7 @@ const statuses: Record<string, MessageKey> = {
 
 const observations: Record<string, MessageKey> = {
   projectiles: 'recordedProjectiles', ultimateMarkers: 'ultimateMarkers', verifiedKillCredit: 'verifiedKillCredit',
-  unplayedAwards: 'unplayedAwards', estimatedCastTime: 'estimatedCastTime',
+  resetCorrections: 'resetCorrections', unplayedAwards: 'unplayedAwards', estimatedCastTime: 'estimatedCastTime',
 }
 
 function source(p: Provenance) {
@@ -44,14 +45,15 @@ function source(p: Provenance) {
   return 'vrfkit'
 }
 
-export function details(p: Provenance, simultaneous = 0, hideResults = false) {
+export function details(p: Provenance, simultaneous = 0, hideResults = false, origin?: Origin) {
   const metric = (key: string, value: string, style = '') =>
     `<div class="metric"><span>${esc(key)}</span><b class="${style}">${esc(value)}</b></div>`
   const heading = (key: MessageKey) => '<h3>' + t(key) + '</h3>'
   const build = p.build?.replace(/^\+\+Ares-Core\+release-/, '')
   const data = [
     heading('dataTitle'),
-    metric(t('source'), source(p)),
+    metric(t('source'), origin === 'direct-vrf' ? t('rawSource') : source(p)),
+    origin === 'direct-vrf' ? '<p>' + t('rawScope') + '</p><p>' + t('rawTools') + '</p>' : '',
     metric(t('build'), build?.startsWith('china-') ? t('chinaBuild', build.slice(6)) : build || t('unavailable')),
     metric('vrfkit', p.vrfkitVersion ?? t('unavailable')),
     metric(t('identity'), t(p.redacted ? 'anonymous' : 'private')),
@@ -110,7 +112,7 @@ export function details(p: Provenance, simultaneous = 0, hideResults = false) {
   if (simultaneous) data.push(metric(t('simultaneousLife'), number(simultaneous)))
   let shown = findings
   for (const [key, count] of Object.entries(p.diagnostics)) {
-    if (!count) continue
+    if (!count || Object.hasOwn(observations, key)) continue
     if (Object.hasOwn(diagnostics, key)) data.push(metric(t(diagnostics[key]), number(count)))
     else if (Object.hasOwn(nativeDiagnostics, key)) data.push(metric(t(key as keyof typeof nativeDiagnostics), number(count)))
     else continue

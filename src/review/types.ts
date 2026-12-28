@@ -65,3 +65,9 @@ export type Review = {
 }
 export type Family = Exclude<keyof Review, 'revision'>
 export type Warning = { family?: Family, reason: 'revision' | 'invalid' | 'limit' | 'coverage' | 'link' }
+
+/** Fixed order for the importer and inspector. Links only target earlier, accepted records. */
+export const families = [
+  'wallPaths', 'gunRequests', 'weaponDrops', 'weaponPickups', 'transfers', 'ultSteps', 'ultUses', 'orbPickups',
+  'skillLineage', 'activeEffects', 'transitions', 'votes', 'timeouts', 'timerPauses', 'matchEnd', 'spikeClocks',
+] as const satisfies readonly Family[]

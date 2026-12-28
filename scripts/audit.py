@@ -42,8 +42,8 @@ CHECKS = {
     ),
 }
 ORIGINS = {"https://valorant-api.com", "https://media.valorant-api.com", "https://www.riotgames.com"}
-# Public media and validated same-origin replay downloads have separate owners.
-FETCH_SOURCES = {"src/assets.ts", "src/reader.ts"}
+# Artwork, same-origin JSON downloads and the fixed optional decoder have separate owners.
+FETCH_SOURCES = {"src/assets.ts", "src/reader.ts", "src/wasm-drop/module.ts"}
 LINK = re.compile(r"https?://[a-z0-9.-]+(?::\d+)?", re.IGNORECASE)
 
 

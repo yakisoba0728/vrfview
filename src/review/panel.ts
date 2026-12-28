@@ -5,7 +5,7 @@ import type { Frame } from '../playback.js'
 import { preciseTime } from '../time.js'
 import type { Transport } from '../transport.js'
 import { button, el, input, select, setDisabled, setText } from '../ui.js'
-import { families } from './index.js'
+import { families } from './types.js'
 import type { Group, Observation } from './observations.js'
 import { describe, warning } from './view.js'
 

@@ -13,9 +13,9 @@ import { Hud } from './hud.js'
 import { active, button, el, input, select, setDisabled } from './ui.js'
 import { errorNotice, initialLanguage, language, number, setLanguage, t as tr } from './i18n.js'
 import type { InlineValue, MessageKey, Notice } from './i18n.js'
-import { fileControls } from './file-controls.js'
+import { fileControls, ImportStrip } from './file-controls.js'
 import { MapControls } from './map-controls.js'
-import type { Bundle } from './model.js'
+import type { Origin } from './wasm-drop/types.js'
 import { ReplayReader } from './reader.js'
 import { clearGuide, guide } from './reference.js'
 import { Transport } from './transport.js'
@@ -162,6 +162,7 @@ function switchLanguage() {
     history.replaceState(null, '', '?' + query + location.hash)
   }
   translateControls()
+  strip.localize()
   hud.localize()
   coaching.localize()
   evidence.localize()
@@ -188,8 +189,10 @@ function loadAssets(defer = false) {
   changed()
 }
 
-function install(data: Bundle, synthetic = false, deferImagery = false) {
-  const next = new Board(canvas, new Replay(data))
+function install(replay: Replay, synthetic = false, deferImagery = false, origin?: Origin) {
+  // Finish all data-dependent preparation before changing the shared canvas or the active controls.
+  const { data } = replay
+  const next = new Board(canvas, replay)
   const carry = coaching?.dispose(!synthetic)
   const installed = ++generation
   evidence?.dispose()
@@ -198,9 +201,10 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   pointer?.dispose()
   board?.dispose()
   board = next
+  board.resize()
   const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : roundEntry(data.rounds[0])
   board.hideResults = input('hide-results').checked
-  hud = new Hud(board)
+  hud = new Hud(board, origin)
   transport = new Transport(board, hud, {
     refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open,
     seek: time => { coaching.seek(time); evidence.clear() },
@@ -225,7 +229,8 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   if (!deferImagery) document.body.classList.remove('pending')
   if (!synthetic) {
     const partial = ['valplay', 'jsonl'].includes(data.provenance.source)
-    if (partial) message('partialLoaded')
+    if (origin === 'direct-vrf') message('rawLoaded')
+    else if (partial) message('partialLoaded')
     else if (initialURL) message()
     else message('loaded', false, data.players.length, data.rounds.length)
   }
@@ -238,9 +243,20 @@ function showAfterLoadError() {
   }
 }
 
+const strip = new ImportStrip(() => void reader.confirm(), cancelled => {
+  reader.cancel()
+  showAfterLoadError()
+  if (cancelled) message('rawCancelled')
+})
 const reader = new ReplayReader({
+  raw: state => {
+    strip.show(state)
+    workspace.ariaBusy = String(!!state && state.stage !== 'error')
+    if (state?.stage === 'error') showAfterLoadError()
+    if (state && notice) message(undefined, true)
+  },
   loading: step => { transport.play(false); workspace.ariaBusy = 'true'; message(step, true) },
-  ready: bundle => { workspace.ariaBusy = 'false'; install(bundle) },
+  ready: (bundle, origin) => { workspace.ariaBusy = 'false'; install(new Replay(bundle), false, false, origin) },
   progress: rows => message('readingRows', true, number(rows)),
   fail: notice => { workspace.ariaBusy = 'false'; showAfterLoadError(); message(notice.key, false, ...notice.values) },
 })
@@ -257,7 +273,7 @@ function showDemo(map: typeof demoMap) {
   workspace.ariaBusy = 'false'
   message()
   demoMap = map
-  install(demo(demoMap), true)
+  install(new Replay(demo(demoMap)), true)
 }
 button('demo').onclick = () => showDemo('Bind')
 button('foundry').onclick = () => showDemo('Foundry')
@@ -370,6 +386,7 @@ window.onkeydown = e => {
   if (dialog.open || e.defaultPrevented || e.isComposing) return
   if (e.repeat && /^(?:Escape|\?|h|\d)$/i.test(e.key)) return
   if (e.key === 'Escape') {
+    if (strip.escape()) { e.preventDefault(); return }
     if (pointer.dismiss()) return
     if (maps.calibrating) maps.cancel()
     else if (inspector.open) inspector.close()
@@ -412,8 +429,10 @@ window.onkeydown = e => {
 
 // A URL-selected match should not trigger any requests for the demo's portraits.
 document.body.classList.toggle('pending', !!requested)
-install(demo(demoMap), true, !!requested)
+install(new Replay(demo(demoMap)), true, !!requested)
 document.addEventListener('visibilitychange', () => transport.resumeClock())
+window.addEventListener('pagehide', () => reader.cancel())
+window.addEventListener('pageshow', e => { if (e.persisted) showAfterLoadError() })
 window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })

@@ -8,6 +8,7 @@ import {
 import { defaultLayers } from '../dist/board.js'
 import classes from '../dist/classes.js'
 import { layerKeys } from '../dist/coverage.js'
+import { rawMessages } from '../dist/wasm-drop/messages.js'
 import { details } from '../dist/details.js'
 import { headshot, hitDetails } from '../dist/descriptions.js'
 import { Camera, imageBounds } from '../dist/geometry.js'
@@ -35,7 +36,7 @@ test('every control, tooltip, event, status and layer has matching English and K
     assert.doesNotMatch(en, /[가-힣]/, key)
     assert.deepEqual(placeholders(ko), placeholders(en), key)
   }
-  for (const group of [messages, phases, results, outcomes, eventNames, assistNames]) {
+  for (const group of [messages, rawMessages, phases, results, outcomes, eventNames, assistNames]) {
     for (const [key, translations] of Object.entries(group)) pair(key, translations)
   }
   for (const [key, [label, hint]] of Object.entries(displayOptions)) {

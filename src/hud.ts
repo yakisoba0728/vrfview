@@ -1,3 +1,4 @@
+import type { Origin } from './wasm-drop/types.js'
 import { coachingAria, coachingCaption, heatLabels } from './coaching/strings.js'
 import type { CoachingSnapshot } from './coaching/index.js'
 import type { Board } from './board.js'
@@ -30,7 +31,7 @@ export class Hud {
   private reviewPlayer?: number
   private quick = false
 
-  constructor(private board: Board) {
+  constructor(private board: Board, private origin?: Origin) {
     this.roster = new Roster(board)
     this.log = new EventLog(board)
     this.timeline = new Timeline(board)
@@ -40,7 +41,7 @@ export class Hud {
 
   localize() {
     const { data } = this.board.replay, p = data.provenance
-    const partial = ['valplay', 'jsonl'].includes(p.source)
+    const partial = this.origin === 'direct-vrf' || ['valplay', 'jsonl'].includes(p.source)
     setText('source', partial ? t('partialReplay') : p.source === 'synthetic' ? t('demo') : p.build?.split('-').at(-1) ?? '')
     el('source').classList.toggle('demo', p.source === 'synthetic')
     this.strip.build()
@@ -56,7 +57,7 @@ export class Hud {
 
   provenance() {
     const { data, lives } = this.board.replay
-    el('provenance').innerHTML = details(data.provenance, lives.simultaneous, this.board.hideResults)
+    el('provenance').innerHTML = details(data.provenance, lives.simultaneous, this.board.hideResults, this.origin)
   }
 
   invalidate() {

@@ -1,3 +1,4 @@
+import { gzip, rawCandidate } from './file-format.js'
 import { withReview } from './review/index.js'
 import { ViewerError } from './i18n.js'
 import { record, timestamp, validate } from './model.js'
@@ -12,7 +13,7 @@ type Progress = (rows: number) => void
 
 async function stream(blob: Blob) {
   const signature = new Uint8Array(await blob.slice(0, 2).arrayBuffer())
-  if (signature[0] !== 31 || signature[1] !== 139) return blob.stream()
+  if (!gzip(signature)) return blob.stream()
   if (!globalThis.DecompressionStream) throw new ViewerError('gzipError')
   return blob.stream().pipeThrough(new DecompressionStream('gzip'))
 }
@@ -140,7 +141,7 @@ function header(row: Row) {
 }
 
 export async function loadFiles(files: File[], progress: Progress = () => {}): Promise<Bundle> {
-  if (!files.length) throw new ViewerError('filesError')
+  if (!files.length || files.some(f => rawCandidate(f.name))) throw new ViewerError('filesError')
   const name = (f: File) => f.name.toLowerCase().replace(/\.gz$/, '')
   if (files.length === 1 && !/\.(ndjson|jsonl)$/.test(name(files[0]))) return parseBundle(files[0])
   const manifest = files.find(f => name(f) === 'manifest.json')

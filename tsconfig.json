@@ -16,6 +16,7 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
     "noEmitOnError": true,
+    "removeComments": true,
     "verbatimModuleSyntax": true
   },
   "include": ["src"]

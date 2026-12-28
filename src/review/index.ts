@@ -5,6 +5,7 @@ import { activeEffects, skillLineage, wallPaths } from './geometry.js'
 import { gunRequests, transfers, weaponDrops, weaponPickups } from './items.js'
 import { matchEnd, spikeClocks, timeouts, timerPauses, transitions, votes } from './match.js'
 import { orbPickups, ultSteps, ultUses } from './ultimate.js'
+import { families } from './types.js'
 import type { Family, Review, Warning } from './types.js'
 export type * from './types.js'
 
@@ -13,7 +14,7 @@ const readers = { wallPaths, gunRequests, weaponDrops, weaponPickups, transfers,
   skillLineage, activeEffects, transitions, votes, timeouts, timerPauses, matchEnd, spikeClocks } satisfies {
   [K in Family]: (context: Context, value: unknown) => NonNullable<Review[K]>
 }
-export const families = Object.keys(readers) as Family[]
+export { families }
 
 export function readReview(bundle: Bundle, input: unknown = bundle.review): { review?: Review, warnings: Warning[] } {
   if (input === undefined) return { warnings: [] }

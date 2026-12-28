@@ -918,3 +918,25 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }
 }
+
+/* Local import remains usable while playback and the Open button stay available. */
+#raw-import {
+  position: fixed; z-index: 8; bottom: calc(var(--footer) + 8px + env(safe-area-inset-bottom));
+  left: 50%; transform: translateX(-50%); width: min(500px, 100vw - 16px);
+  max-height: calc(100dvh - var(--footer) - var(--header) - 16px - env(safe-area-inset-bottom));
+  display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; padding: 12px;
+  border: 1px solid var(--mint); background: var(--surface); color: var(--text);
+  border-radius: 12px; box-shadow: 0 8px 28px #0009; overflow-wrap: anywhere;
+}
+#raw-import[data-stage=error] { border-color: var(--gold); }
+.raw-copy { overflow-y: auto; overscroll-behavior: contain; }
+#raw-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#raw-progress { display: block; width: 100%; margin: 8px 0; height: 7px; accent-color: var(--mint); }
+.raw-copy p { color: var(--muted); margin-top: 5px; font-size: .91rem; }
+#raw-fallback code { display: block; padding: 7px; margin-top: 6px; color: var(--mint); background: var(--bg); user-select: all; }
+.raw-actions { display: flex; gap: 10px; justify-content: end; }
+.raw-actions button { min-height: 40px; min-width: 76px; }
+@media (max-width: 440px), (max-height: 500px) {
+  #raw-import { padding: 9px; gap: 6px; font-size: 13px; }
+  .raw-actions button { min-height: 36px; }
+}

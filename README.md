@@ -19,7 +19,7 @@ Open [the viewer on localhost](http://127.0.0.1:4173/). **한국어 / EN** chang
 
 For **zero external requests from the first page load**, use [the offline view](http://127.0.0.1:4173/?assets=off). Otherwise the viewer loads game artwork by default. Toggle it in **More → Game artwork**. The setting persists in this browser, with `?assets=on` or `?assets=off` taking priority at page load.
 
-For a standalone build, run `npm run build`. Serve the whole `dist/` directory over HTTP, including `LICENSE` and `NOTICE.md` linked from **More → About vrfview**. Both scenarios work offline. TypeScript is the only npm development dependency.
+For a standalone build, run `npm run build`. Serve the whole `dist/` directory over HTTP, including `LICENSE` and `NOTICE.md` linked from **More → About vrfview**. Both scenarios work offline. The viewer has no runtime npm dependencies. The [optional local decoder](docs/LOCAL_IMPORT.md) is a separately verified build input.
 
 ```sh
 python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
@@ -69,13 +69,16 @@ For the most complete review, use checkpoints and `--tools`. This adds engagemen
 
 | Select together | What the viewer can recover |
 | --- | --- |
+| One local `*.vrf` | [Optional browser decoder](docs/LOCAL_IMPORT.md). Confirm at 48 MiB, use native conversion above 64 MiB. No raw URLs or outer gzip wrappers. |
 | `*.vrfview.json` or `*.vrfview.json.gz` | The [v1 contract](docs/BUNDLE_SCHEMA.md), validated in a worker before playback. Gzip is detected by its magic bytes. |
 | Valplay `manifest.json`, `events.ndjson` and `movement.ndjson` | Ownership, movement, server events and supported property and combat records. Include the matching `net_guids.jsonl` for equipment class lookups. Include both `net_guids.jsonl` and `fields.jsonl` for typed changes such as shield balances and repeated same-tick writes. |
 | `movement.jsonl` with optional `events.jsonl`, `actors.jsonl`, `fields.jsonl`, `net_guids.jsonl` and export `manifest.json` | Streamed vrfkit tables. Supply all five tables for the most coverage. Without player ownership, moving actors appear as independent anonymous paths. |
 
 Older v1 files still open. Files with explicit Spike timer or checkpoint clears need reader `0d446a8` or later. See [reader compatibility](docs/BUNDLE_SCHEMA.md#vrfview-replay-bundle-v1).
 
-The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Raw `.vrf` and `.parquet` files need the Python packer.
+The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Use the Python packer for Parquet. Direct `.vrf` import also shows partial coverage. The optional module uses the native main stream and skips checkpoints. **Cancel** keeps the current replay and drawings. The source-only build shows a local CLI command when the decoder is absent.
+
+**브라우저에서 직접 열기** · [선택 디코더](docs/LOCAL_IMPORT.md)를 포함한 빌드에서 원본 `.vrf` 하나를 여세요. 48 MiB부터 확인이 필요하며 64 MiB를 넘으면 로컬 명령으로 변환하세요. **취소**하면 기존 경기와 그림이 유지됩니다. 체크포인트와 일부 효과는 직접 열기에 포함되지 않습니다. `?assets=off`로 열면 외부 요청이 없습니다.
 
 For typed Valplay imports, keep the Valplay manifest and use the complete registry and field schemas from the same export. The viewer checks column encodings, values and adapter row counts. It requires a matching nonzero player or equipment handoff, consistent final bindings and matching damage calls before replacing grouped records. If the companions fail these checks, open the three Valplay files alone for grouped playback. A verified registry can also be used without the fields table.
 

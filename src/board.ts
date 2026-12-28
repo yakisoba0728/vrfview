@@ -80,8 +80,9 @@ export class Board {
     const bounds = boundsOf(replay)
     this.camera = new Camera(bounds)
     this.terrain = new Terrain(replay, bounds)
-    this.ctx = canvas.getContext('2d', { alpha: false })!
-    this.resize()
+    const context = canvas.getContext('2d', { alpha: false })
+    if (!context) throw new Error('Canvas unavailable')
+    this.ctx = context
   }
 
   resize() {
