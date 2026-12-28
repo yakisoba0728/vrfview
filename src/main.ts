@@ -35,7 +35,7 @@ let animation = 0, toastTimeout = 0
 let imageryDirty = false
 let pointer: BoardInput
 const assetKey = 'vrfview:runtime-imagery'
-let assetsEnabled = query.get('assets') !== 'off'
+let assetsEnabled = !query.getAll('assets').includes('off')
 try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
 
 setLanguage(initialLanguage(query))
@@ -157,12 +157,17 @@ function help() {
   guide(board.art, board.info.players.get(board.follow ?? 0)?.agent)
   dialog.showModal()
 }
+function updateOverride(key: 'lang' | 'assets', value: string) {
+  if (!query.has(key)) return true
+  const next = new URL(location.href)
+  next.searchParams.set(key, value)
+  try { history.replaceState(history.state, '', next) } catch { return false }
+  query.set(key, value)
+  return true
+}
 function switchLanguage() {
   setLanguage(language === 'ko' ? 'en' : 'ko', true)
-  if (query.has('lang')) {
-    query.set('lang', language)
-    history.replaceState(null, '', '?' + query + location.hash)
-  }
+  updateOverride('lang', language)
   translateControls()
   strip.localize()
   hud.localize()
@@ -322,7 +327,10 @@ button('current-event').onclick = () => { hud.log.filter(undefined, transport.in
 button('close').onclick = () => inspector.close()
 button('heat').onclick = toggleHeat
 input('assets').onchange = () => {
-  assetsEnabled = input('assets').checked
+  const toggle = input('assets'), mode = toggle.checked ? 'on' : 'off'
+  // Never start a remote request while an explicit offline override is still in the URL.
+  assetsEnabled = updateOverride('assets', mode) && toggle.checked
+  toggle.checked = assetsEnabled
   try { localStorage.setItem(assetKey, assetsEnabled ? 'on' : 'off') } catch { /* session-only */ }
   loadAssets()
 }

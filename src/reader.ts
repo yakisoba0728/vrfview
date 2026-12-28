@@ -141,7 +141,7 @@ export class ReplayReader {
     try {
       const address = bundleUrl(raw, base)
       this.events.loading('opening')
-      const response = await fetch(address, { redirect: 'error', signal })
+      const response = await fetch(address, { redirect: 'error', referrerPolicy: 'no-referrer', signal })
       if (!response.ok) throw new ViewerError('serverError', response.status)
       const blob = await response.blob()
       if (!signal.aborted) this.read([new File([blob], 'replay.vrfview.json')])
