@@ -5,7 +5,7 @@ import type { Board } from './board.js'
 import { hitDetails, join } from './descriptions.js'
 import { details } from './details.js'
 import { EventLog } from './event-log.js'
-import { clamp } from './geometry.js'
+import { clamp, scaleBar } from './geometry.js'
 import { language, number, phaseName, t } from './i18n.js'
 import type { ReplayEvent } from './model.js'
 import { labelFor } from './names.js'
@@ -27,6 +27,7 @@ export class Hud {
   private spotlightEvent?: ReplayEvent
   private preview = ''
   private scale = 0
+  private scaleWidth = 0
   private review?: CoachingSnapshot
   private reviewPlayer?: number
   private quick = false
@@ -161,12 +162,13 @@ export class Hud {
       const who = typeof heat.who === 'number' ? this.board.info.name(heat.who) : heat.who === 'all' ? '' : t(heat.who)
       setText('heat-count', join(who, scope, count))
     }
-    if (this.scale !== camera.scale) {
+    if (this.scale !== camera.scale || this.scaleWidth !== camera.width) {
       this.scale = camera.scale
-      const length = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000].find(n => camera.scale * n >= 38) ?? 10000
+      this.scaleWidth = camera.width
+      const { pixels, metres } = scaleBar(this.scale, this.scaleWidth)
       const bar = el('scale')
-      bar.querySelector('span')!.style.width = (length * camera.scale).toFixed(1) + 'px'
-      bar.querySelector('b')!.textContent = length / 100 + ' m'
+      bar.querySelector('span')!.style.width = pixels.toFixed(1) + 'px'
+      bar.querySelector('b')!.textContent = metres + ' m'
     }
   }
 

@@ -12,6 +12,8 @@ import { Camera, boundsOf, apply } from '../dist/geometry.js'
 import { Replay } from '../dist/playback.js'
 import { computeCoachingSnapshot } from '../dist/coaching/index.js'
 
+const viewports = [[320,480,3],[390,844,2],[500,500,1],[844,390,1],[931,480,1],[1280,720,1.5],[1500,920,1]]
+
 function scenario() {
   const players = [1, 2, 3, 4].map(id => ({ id, agent: null, team: id < 3 ? 'Red' : 'Blue', label: 'Player ' + id }))
   const rounds = Array.from({ length: 18 }, (_, i) => {
@@ -100,8 +102,22 @@ async function coaching(client, base, work, lang, prefix, data) {
     const faults = await js('(' + layout.toString() + ')()')
     assert.deepEqual(faults, [], [lang, width, height, page, ...faults].join(' '))
   }
-  for (const [w, h, dpr] of [[320,480,3],[390,844,2],[844,390,1],[931,480,1],[1280,720,1.5],[1500,920,1]]) {
+  for (const [w, h, dpr] of viewports) {
     await resize(w, h, dpr)
+    if (w === 500) {
+      const camera = new Camera(boundsOf(new Replay(data)))
+      const { width, height } = await rect('#board')
+      camera.width = width
+      camera.height = height
+      for (const zoom of [1, 1.25, 1.5625]) {
+        if (zoom !== 1) await click('#zoom-in')
+        camera.zoom = zoom
+        const pixels = (await rect('#scale span')).width
+        assert.ok(pixels > 0 && Math.abs(parseFloat(await text('scale')) * 100 * camera.scale - pixels) < 0.1)
+        await verify('map scale', w, h)
+      }
+      await click('#reset')
+    }
     for (const page of ['scope','summary','economy','fights','output']) {
       await select('#review-page', page)
       if (page==='output') await check('!!document.getElementById("view-preview")')
@@ -362,7 +378,7 @@ async function evidence(client, work, lang) {
   assert.equal(await js('document.querySelectorAll("[data-record]").length'),16)
   await click('#evidence-next')
   await click('#evidence-prev')
-  for (const [w,h,dpr] of [[320,480,3],[390,844,2],[844,390,1],[931,480,1],[1280,720,1.5],[1500,920,1]]) {
+  for (const [w,h,dpr] of viewports) {
     await resize(w,h,dpr)
     for (const family of ['wallPaths','votes','gunRequests','spikeClocks']) {
       await select(panel, family)
@@ -636,7 +652,7 @@ try {
     await comparison(client, work, lang)
     await sharing(client, lang)
     assert.deepEqual(faults, [])
-    console.log(lang, 'coaching, evidence, 6 layouts, uneven and unassigned rosters, comparison, view code, frame export and spoiler limits passed')
+    console.log(lang, 'coaching, evidence, ' + viewports.length + ' layouts, uneven and unassigned rosters, comparison, view code, frame export and spoiler limits passed')
   }
 } finally {
   await client?.close()

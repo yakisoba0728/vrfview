@@ -892,6 +892,10 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
   #spotlight .weapon-image { width: 32px; }
   #heat-legend:has(~ #following:not([hidden])) { top: 76px; }
 }
+@container (max-width: 310px) {
+  /* A 235px map leaves 77px beside the zoom controls. Preserve the measured bar length. */
+  #scale { flex-direction: column-reverse; align-items: flex-start; gap: 3px; }
+}
 @media (max-width: 930px) {
   #spotlight { bottom: 62px; }
   #player-choices button { min-height: 44px; }

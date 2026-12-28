@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Camera, apply, calibration, compose, distance, inverse, twoPoint } from '../dist/geometry.js'
 import { Replay, angleDelta, interpolate, positionAt, sampleAfter, heatmap } from '../dist/playback.js'
-import { boundsOf } from '../dist/geometry.js'
+import { boundsOf, scaleBar } from '../dist/geometry.js'
 import { boundaries, density, landmarks } from '../dist/terrain.js'
 import { validate, side } from '../dist/model.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from '../dist/demo.js'
@@ -41,6 +41,21 @@ test('camera inverts all 16 orientations and preserves the world point under the
       close(apply(camera.matrix, 343, 261), [screen[0] + 15, screen[1] - 82])
     }
   }
+})
+
+test('map distance bars stay accurate and leave room for zoom even at extreme scales', () => {
+  for (const width of [235, 273, 310, 311, 440, 1500]) {
+    const target = width <= 310 ? 28 : 38
+    for (let i = -100; i <= 100; i++) {
+      const scale = 10 ** (i / 10)
+      const { metres, pixels } = scaleBar(scale, width)
+      assert.ok(pixels >= target - 1e-9 && pixels <= 2.5 * target + 1e-9)
+      assert.ok(Math.abs(metres * 100 * scale - pixels) < 1e-9)
+      assert.match(metres.toExponential(), /^[125]e/)
+    }
+  }
+  assert.equal(scaleBar(0.1789, 235).metres, 2)
+  assert.equal(scaleBar(0.1789, 311).metres, 5)
 })
 
 test('world Y is minimap U, world X is V, with signed scale and offset', () => {

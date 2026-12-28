@@ -103,6 +103,16 @@ export function imageBounds(transform: Matrix): Bounds {
   return { minX: Math.min(...x), maxX: Math.max(...x), minY: Math.min(...y), maxY: Math.max(...y) }
 }
 
+/** Pick a 1, 2 or 5 unit distance. Its rendered length stays below 2.5 times the target. */
+export function scaleBar(pixelsPerCm: number, width: number) {
+  const pixelsPerMetre = 100 * pixelsPerCm
+  const minimum = (width <= 310 ? 28 : 38) / pixelsPerMetre
+  const unit = 10 ** Math.floor(Math.log10(minimum))
+  const step = minimum <= unit ? 1 : minimum <= 2 * unit ? 2 : minimum <= 5 * unit ? 5 : 10
+  const metres = Number((unit * step).toPrecision(1))
+  return { metres, pixels: metres * pixelsPerMetre }
+}
+
 export class Camera {
   center: Point = [0, 0]
   width = 1
