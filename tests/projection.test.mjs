@@ -4,6 +4,7 @@ import { assertSeeks, player } from './seeks.mjs'
 import { readFileSync } from 'node:fs'
 import { loadFiles } from '../dist/importers.js'
 import { Replay } from '../dist/playback.js'
+import { CoachingEngine } from '../dist/coaching/index.js'
 import {
   actor, call, close, field, fieldSchema, fullRow, manifest, move, ndjson, property, registrySchema, rpc, spawn, table, valMove,
 } from './inputs.mjs'
@@ -1469,6 +1470,39 @@ test('Valplay fabricated origins suppress ambiguous zero points while preserving
     assert.deepEqual(doc.events.map(e => [e.at, e.ammo, e.vector]),
       [[count ? undefined : [0, 0, 0], 10, [1, 0, 0]], [[0, 0, 5], 10, [1, 0, 0]]])
     assert.equal(doc.provenance.diagnostics.ambiguousShotOrigin, count)
+  }
+})
+
+test('long single-interval tables preserve actors and unusual roster sizes without inventing sides', async () => {
+  for (const count of [1, 14, 20]) {
+    const roster = Array.from({ length: count }, (_, i) => ({
+      actor_net_guid: 2 * (i + 1), character_net_guid: 100 + 2 * (i + 1),
+    }))
+    const movement = [0, 719999].flatMap(t => roster.map((p, i) => move(p.character_net_guid, t, i * 100)))
+    for (const actors of [false, true]) {
+      const data = await loadFiles([manifest({ players: actors ? [] : roster.toReversed(), duration_ms: 720000 }),
+        table('movement', movement, true)])
+      assert.equal(data.players.length, count)
+      assert.equal(data.tracks.length, count)
+      assert.ok(data.players.every(p => p.team === null && p.agent === null))
+      assert.equal(data.provenance.roster, actors ? 'actors' : 'players')
+      assert.equal(data.provenance.diagnostics.unsegmented, 1)
+      assert.equal(data.rounds.length, 1)
+      assert.equal(data.rounds[0].start, 0)
+      assert.ok(data.rounds[0].end >= 719999)
+      for (const k of ['attack','winner','result','live','post','sourceNumber']) assert.ok(data.rounds[0][k] == null)
+      const replay = new Replay(data), engine = new CoachingEngine(replay)
+      for (const t of [0,719999,1,719999]) {
+        const frame = replay.frame(t)
+        assert.equal(frame.players.length, count)
+        assert.equal(frame.aliveKnown, false)
+      }
+      assert.equal(engine.compute({}, { mode: 'positions' }).grid.observations, 2 * count)
+      for (const side of ['attack', 'defense']) {
+        const { grid, scope, wins } = engine.compute({ side }, { mode: 'positions' })
+        assert.deepEqual([grid.observations,scope.selected,scope.unknown,wins.eligible], [0,0,1,0])
+      }
+    }
   }
 })
 
