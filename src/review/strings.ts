@@ -94,7 +94,7 @@ export const evidenceMessages = {
   skillOwner: ['Owner · {0}', '소유자 · {0}'], skillInstigator: ['Instigator · {0} ({1} links)', '스킬 유발자 · {0} (연결 {1}단계)'],
   eventRef: ['Event {0}', '이벤트 {0}'], evidenceEnd: ['Until {0}', '{0}까지'],
   timerStopped: ['Pause flag set', '일시 정지 상태 설정'], timerRunning: ['Pause flag cleared', '일시 정지 상태 해제'],
-  terminalUnknown: ['No confirmed defuse or detonation', '해체 또는 폭발 여부 미확인'],
+  terminalUnknown: ['Clock terminal unconfirmed', '타이머 종료 기록 미확인'],
   playedScore: ['Played rounds · Red {0} / Blue {1}', '치른 라운드 · 레드 {0} / 블루 {1}'],
   resultTie: ['Tied score', '동점'], recordedVote: ['Linked vote at {0}', '연결된 투표 시각 {0}'],
   reviewPoints: ['Recorded vertices', '기록된 꼭짓점'],

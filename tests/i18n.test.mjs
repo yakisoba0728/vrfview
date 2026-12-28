@@ -182,3 +182,18 @@ test('a late minimap fits its true world bounds without resetting a manual pan o
   camera.fit()
   assert.deepEqual(camera.center, [125, 175])
 })
+
+test('evidence counts, extractor status and withheld facts are localized without revealing hidden results', () => {
+  const source = { source:'vrfkit', layers:{wallPaths:'partial',matchEnd:'present'}, counts:{wallPaths:2,wallVertices:15,matchEnd:1},
+    diagnostics:{review_wallPaths_Conflict:2,review_matchEnd_NoLink:1},extractors:{wall_paths:{status:'ok',rows:15}} }
+  for (const lang of ['ko','en']) {
+    setLanguage(lang)
+    const html = details(source).split('<pre>')[0]
+    for (const key of ['reportWalls','wallPaths','reviewPoints','matchEnd']) assert.ok(html.includes(t(key)))
+    assert.ok(html.includes(t('reviewConflict',2)) && html.includes(t('reviewNoLink',1)))
+    assert.ok(!html.includes(t('otherIssues')))
+    assert.ok(!details(source,0,true).includes(t('matchEnd')))
+    assert.ok(!details(source,0,true).includes('<pre>'))
+  }
+  setLanguage('en')
+})

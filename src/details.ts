@@ -84,11 +84,19 @@ export function details(p: Provenance, simultaneous = 0, hideResults = false) {
   if (missing.length) data.push('<details><summary>' + t('unreported') + ' · ' + number(missing.length) +
     '</summary><p>' + esc(missing.join(', ')) + '</p></details>')
   const evidence = []
+  let findings = 0
   for (const key of families) {
     if (!Object.hasOwn(p.layers, key)) continue
     extra--
     const status = p.layers[key], amount = p.counts[key]
     evidence.push(metric(t(key), t(availability[status]) + (amount === undefined ? '' : ' · ' + number(amount)), status))
+    for (const reason of ['Rejected', 'Ambiguous', 'Conflict', 'NoLink', 'Unsupported'] as const) {
+      const n = p.diagnostics['review_' + key + '_' + reason]
+      if (n) {
+        evidence.push(metric(t(('review' + reason) as MessageKey, number(n)), t('limited'), 'partial'))
+        findings++
+      }
+    }
   }
   if (evidence.length) {
     data.push(heading('evidence'), ...evidence)
@@ -100,7 +108,7 @@ export function details(p: Provenance, simultaneous = 0, hideResults = false) {
   }
   data.push(heading('diagnostics'))
   if (simultaneous) data.push(metric(t('simultaneousLife'), number(simultaneous)))
-  let shown = 0
+  let shown = findings
   for (const [key, count] of Object.entries(p.diagnostics)) {
     if (!count) continue
     if (Object.hasOwn(diagnostics, key)) data.push(metric(t(diagnostics[key]), number(count)))

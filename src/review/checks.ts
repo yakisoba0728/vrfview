@@ -6,7 +6,7 @@ import type { Review } from './types.js'
 
 export type Row = Record<string, unknown>
 export const maxRows = 65536, maxSamples = 262144, maxPiece = 8192
-const guns = new Set(Object.values(classes.weapons).filter(name => name !== 'Melee' && name !== 'Spike'))
+const guns = new Set([...Object.values(classes.weapons).filter(name => name !== 'Melee' && name !== 'Spike'), 'Bandit'])
 
 export function check(ok: unknown): asserts ok {
   if (!ok) throw new TypeError('Invalid review evidence')
