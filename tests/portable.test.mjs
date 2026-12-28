@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parseComparison, importComparison, portableDelta, Imported } from '../dist/coaching/portable.js'
-import { CoachingEngine } from '../dist/coaching/index.js'
+import { CoachingEngine, difference, pinComparison } from '../dist/coaching/index.js'
 import { withReview } from '../dist/review/index.js'
 import { validate } from '../dist/model.js'
 
@@ -88,4 +88,24 @@ test('B minus A uses confirmed role wins only, with no disclosure while hidden',
     change(other)
     assert.equal(portableDelta(a,other,b,false),undefined)
   }
+})
+
+test('side switches with no recorded squad cannot silently narrow a role population',()=>{
+  const bundle=scene()
+  bundle.players.pop()
+  bundle.rounds[4].attack='Blue'
+  const engine=new CoachingEngine(bundle), a=parse(doc())
+  const prior=engine.compute({side:'attack'}, {hideWinners:true,playhead:3990})
+  assert.equal(prior.scope.unknown,0)
+  const asTeam=engine.compute({side:'attack',team:'Red'})
+  assert.equal(asTeam.scope.unknown,0)
+  assert.equal(portableDelta({...a,selectedTeam:true},bundle,asTeam,false),50)
+  const individual=engine.compute({side:'attack',playerIds:[1]})
+  assert.equal(individual.scope.unknown,0)
+  const all=engine.compute({side:'attack'})
+  assert.deepEqual(all.rounds,[1,2,3,4])
+  assert.equal(all.scope.unknown,1)
+  assert.equal(all.exportObject.scope.unknown,1)
+  assert.equal(portableDelta(a,bundle,all,false),undefined)
+  assert.equal(difference(pinComparison(prior),pinComparison(all),'wins'),undefined)
 })
