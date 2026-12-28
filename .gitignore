@@ -6,6 +6,11 @@ __pycache__/
 .DS_Store
 out/
 *.vrf
+*.wasm
+*.tgz
+vrfkit_wasm.js
+vrfkit_wasm.d.ts
+vrfkit_wasm_bg.wasm.d.ts
 *.vrfview.json
 *.vrfview.json.gz
 *.parquet
