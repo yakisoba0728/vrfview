@@ -9,11 +9,21 @@ from vrfview_bridge.inventory import Inventory, _resets
 from vrfview_bridge.lifetimes import ActorClasses, path_at
 from vrfview_bridge.observations import weapon
 from vrfview_bridge.rounds import Cast
-from vrfview_bridge.source import Export, public
+from vrfview_bridge.source import CLASSES, Export, public
 from vrfview_bridge.vitals import ShieldReadings, armor_changes
 
 
 class ProjectionTests(ExportCase):
+    def test_mode_and_training_levels_require_the_registered_root(self):
+        for level in CLASSES["mapLevels"]:
+            url = "/Game/Maps/" + level
+            name = level.rsplit("/", 1)[1]
+            with self.subTest(level=level):
+                _, matched = public({"level_names_and_times": [{"name": url.lower()}]})
+                self.assertEqual(matched, {"name": name, "url": url})
+                _, other = public({"level_names_and_times": [{"name": "/Game/Maps/Other/" + name}]})
+                self.assertEqual(other, {"name": "Unknown map"})
+
     def test_automatic_map_fit_requires_a_single_played_level(self):
         levels = self.manifest["level_names_and_times"] = [
             {"name": "/Game/Maps/Menu/MainMenu", "time_ms": 0},

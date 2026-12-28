@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { assertSeeks, player } from './seeks.mjs'
 import { readFileSync } from 'node:fs'
+import classes from '../dist/classes.js'
 import { loadFiles } from '../dist/importers.js'
+import { labelFor } from '../dist/names.js'
 import { Replay } from '../dist/playback.js'
 import { CoachingEngine } from '../dist/coaching/index.js'
 import {
@@ -1535,6 +1537,21 @@ test('a menu and repeated map root permit automatic alignment while two played m
   const doc = await project([...roots, '/Game/Maps/Duality/Duality'])
   assert.deepEqual(doc.map, { name: 'Unknown map' })
   assert.equal(doc.provenance.diagnostics.multipleMaps, 2)
+})
+
+test('nested mode and training maps have offline names in both languages without implying sides', async () => {
+  for (const level of classes.mapLevels) {
+    const url = '/Game/Maps/' + level, name = level.split('/').at(-1)
+    const doc = await loadFiles([manifest({ level_names_and_times: [{ name: url.toLowerCase() }] }),
+      table('movement', [move(10), move(20)])])
+    assert.deepEqual(doc.map, { name, url })
+    const en = labelFor('maps', name, 'en'), ko = labelFor('maps', name, 'ko')
+    assert.match(en, /[a-z]/i)
+    assert.match(ko, /[가-힣]/)
+    assert.equal(labelFor('maps', ko, 'en'), en)
+    assert.ok(doc.players.every(p => p.team === null))
+    assert.equal(doc.rounds[0].attack, undefined)
+  }
 })
 
 test('duplicate boundaries collapse and conflicting or repeated source numbers cannot seed round joins', async () => {
