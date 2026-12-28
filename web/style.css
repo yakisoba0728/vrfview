@@ -398,6 +398,15 @@ label.line:has(small) { padding: 9px 0; border-bottom: 1px solid var(--line); fo
 .analysis .review-result .attack, .analysis .review-result .defend { color: var(--team); }
 .analysis .pager { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 4px; text-align: center; }
 #review-legend:empty, #review-cell:empty { display: none; }
+[data-panel="evidence"] { min-height: 44px; white-space: normal; }
+#evidence-body > select { max-width: 100%; width: 100%; margin-bottom: 6px; }
+#evidence-issues, #evidence-limited { color: var(--gold); }
+#evidence-records button { display: block; width: 100%; text-align: left; margin-top: 6px; padding: 9px; line-height: 1.45; }
+#evidence-records strong { display: block; margin-bottom: 3px; color: var(--mint); }
+#evidence-records button:disabled { opacity: .8; }
+#evidence-records button[aria-pressed="true"] { border-color: var(--mint); }
+#evidence-selection { overflow-wrap: anywhere; }
+#evidence-position { font-variant-numeric: tabular-nums; }
 #heat-legend.review #heat-count { white-space: nowrap; }
 #events-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-bottom: 4px; }
 .filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 8px 0 4px; }

@@ -1,3 +1,4 @@
+import { evidenceMessages } from './review/strings.js'
 import { coachingMessages } from './coaching/strings.js'
 import type { AssistKind, Kind, ReplayEvent, Round } from './model.js'
 import type { Frame } from './playback.js'
@@ -97,6 +98,7 @@ export const nativeDiagnostics = {
 export const messages = {
   ...eventNames,
   ...coachingMessages,
+  ...evidenceMessages,
   ...nativeDiagnostics,
   open: ['Open replay', '리플레이 열기'], openHint: ['Open a local replay bundle or exported tables. Opening a file clears drawings.', '이 기기에서 리플레이 번들이나 내보낸 표를 엽니다. 파일을 열면 기존 그림이 지워집니다.'],
   demo: ['Demo', '데모'], demoHint: ['Start the fictional Bind drill', '바인드 연습 데모 시작'],

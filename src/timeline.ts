@@ -176,6 +176,7 @@ export class Timeline {
       }
       ctx.restore()
     }
+    this.board.evidence?.timeline(ctx, frame, h, x, this.board.hideResults)
     ctx.fillStyle = '#e7fff9'; ctx.fillRect(x(frame.t) - 1, mid - 15, 2, 30)
     ctx.beginPath(); ctx.arc(x(frame.t), mid, 5, 0, 2 * Math.PI); ctx.fill()
   }

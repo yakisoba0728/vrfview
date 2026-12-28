@@ -1,4 +1,6 @@
 import type { HeatGrid, Trade } from './coaching/index.js'
+import { Observations } from './review/observations.js'
+import { EvidenceLayer } from './review/overlay.js'
 import { Art } from './assets.js'
 import type { ImageLayer } from './assets.js'
 import { Descriptions, join, lifeStatus } from './descriptions.js'
@@ -43,6 +45,7 @@ export class Board {
   heat: Heat = { mode: 'positions', who: 'all', all: false }
   trail = 0
   readonly info: Descriptions
+  readonly evidence?: EvidenceLayer
   follow?: number
   selectedEvent?: ReplayEvent
   spotlight?: ReplayEvent
@@ -71,6 +74,7 @@ export class Board {
 
   constructor(readonly canvas: HTMLCanvasElement, readonly replay: Replay) {
     this.info = new Descriptions(this)
+    if (replay.data.review) this.evidence = new EvidenceLayer(new Observations(replay.data, replay.data.review))
     this.overlays = Array.from(canvas.parentElement!.querySelectorAll<HTMLElement>(
       '#zoom, #following, #scale, #tools, #heat-legend, #spotlight'))
     const bounds = boundsOf(replay)
@@ -94,6 +98,7 @@ export class Board {
   invalidate() { this.redraw = true }
   dispose() {
     this.art.dispose()
+    this.evidence?.clear()
     this.reviewGrid = this.fightGuide = undefined
     this.background.width = this.background.height = this.heatImage.width = this.heatImage.height = 0
     this.sketch.cancel()
@@ -198,6 +203,7 @@ export class Board {
     if (this.trail > 0 && layers.players) {
       for (const p of players) this.trace(frame, p, matrix)
     }
+    this.evidence?.draw(this, frame, matrix)
     drawEffects(this, frame, matrix)
     if (layers.players) {
       for (const p of players) if (p.id !== this.fightGuide?.event.p && p.deadAt === undefined && p.temporary !== 'down' &&

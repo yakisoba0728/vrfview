@@ -16,7 +16,7 @@ export async function viewerServer(packed, sparse) {
       res.end(packed)
     } else {
       const file = path === '/' ? 'index.html' : path.slice(1)
-      if (!/^(?:(?:coaching\/)?[a-z0-9-]+\.(?:html|js|css)|LICENSE|NOTICE\.md)$/.test(file) ||
+      if (!/^(?:(?:(?:coaching|review)\/)?[a-z0-9-]+\.(?:html|js|css)|LICENSE|NOTICE\.md)$/.test(file) ||
         !existsSync(join('dist', file))) { res.writeHead(404); res.end(); return }
       const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[file.split('.')[1]] ?? 'text/plain; charset=utf-8'
       res.setHeader('Content-Type', mime)
@@ -46,7 +46,7 @@ export function controls({ send, evaluate: js }) {
     ArrowUp: 38, ArrowDown: 40, PageUp: 33, PageDown: 34 }
   const key = async (key, modifiers = 0) => {
     const init = { key, modifiers, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key] }
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...init, text: key === ' ' ? key : undefined })
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...init, text: key === ' ' ? key : key === 'Enter' ? '\r' : undefined })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...init })
     await tick()
   }

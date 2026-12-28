@@ -1,5 +1,6 @@
 import { nativeDiagnostics, number, t } from './i18n.js'
 import type { MessageKey } from './i18n.js'
+import { families } from './review/index.js'
 import { layerKeys } from './coverage.js'
 import { record, timestamp } from './model.js'
 import type { Provenance, Status } from './model.js'
@@ -12,6 +13,8 @@ const reports: Record<string, MessageKey> = {
   rounds: 'rounds', engagements: 'reportEngagements', ability_resources: 'reportAbilities', map_targeting: 'reportTargeting',
   lives: 'reportLives', spike_carrier: 'reportCarrier', spike_interactions: 'reportAttempts', active_effects: 'reportEffects',
   armor: 'reportArmor', damage_events: 'reportDamage', firing: 'reportFiring', blinds: 'reportBlinds',
+  wall_paths: 'reportWalls', match_observations: 'reportMatch', ultimate_balance: 'reportBalance',
+  item_custody: 'reportCustody', ability_lineage: 'reportSkills', effect_phases: 'reportSkills', ultimate_evidence: 'reportOrbs',
   patch_geometry: 'reportGeometry', ground_volumes: 'reportGround', cellular_patches: 'reportCells',
 }
 const statuses: Record<string, MessageKey> = {
@@ -41,7 +44,7 @@ function source(p: Provenance) {
   return 'vrfkit'
 }
 
-export function details(p: Provenance, simultaneous = 0) {
+export function details(p: Provenance, simultaneous = 0, hideResults = false) {
   const metric = (key: string, value: string, style = '') =>
     `<div class="metric"><span>${esc(key)}</span><b class="${style}">${esc(value)}</b></div>`
   const heading = (key: MessageKey) => '<h3>' + t(key) + '</h3>'
@@ -56,6 +59,8 @@ export function details(p: Provenance, simultaneous = 0) {
     p.source === 'synthetic' ? '<p>' + t('syntheticHelp') + '</p>' : '',
     '<p>' + t('dataGuide') + '</p>',
   ]
+  // Full report counts, diagnostics and raw provenance can reveal outcomes ahead of the playhead.
+  if (hideResults) return data.join('') + '<p>' + t('evidenceHide') + '</p>'
   const rows = []
   for (const [key, report] of Object.entries(p.extractors ?? {})) {
     if (!Object.hasOwn(reports, key) || !record(report)) continue
@@ -78,6 +83,17 @@ export function details(p: Provenance, simultaneous = 0) {
   }
   if (missing.length) data.push('<details><summary>' + t('unreported') + ' · ' + number(missing.length) +
     '</summary><p>' + esc(missing.join(', ')) + '</p></details>')
+  const evidence = []
+  for (const key of families) {
+    if (!Object.hasOwn(p.layers, key)) continue
+    extra--
+    const status = p.layers[key], amount = p.counts[key]
+    evidence.push(metric(t(key), t(availability[status]) + (amount === undefined ? '' : ' · ' + number(amount)), status))
+  }
+  if (evidence.length) {
+    data.push(heading('evidence'), ...evidence)
+    if (p.counts.wallVertices !== undefined) data.push(metric(t('reviewPoints'), number(p.counts.wallVertices)))
+  }
   if (extra) data.push(metric(t('moreLayers'), number(extra)))
   for (const [key, message] of Object.entries(observations)) {
     if (p.diagnostics[key] > 0) data.push(metric(t(message), number(p.diagnostics[key])))

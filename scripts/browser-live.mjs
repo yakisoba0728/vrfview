@@ -323,9 +323,12 @@ async function verify({ name, replay }, lang, base, client) {
   assert.ok(await js('document.getElementById("tools").hidden'))
   await click('#heat')
   await click('#heat-settings')
+  // The heat query runs in cancellable tasks, independent of UI paints.
+  await check('!document.getElementById("heat-legend").hidden')
   assert.ok(await js('!document.getElementById("heat-panel").hidden && !document.getElementById("heat-legend").hidden'))
   await select('#measure', 'kills')
   await click('#heat-all')
+  await check('!document.getElementById("heat-legend").hidden')
   await capture('-heatmap')
   await click('#close')
   await click('#heat')

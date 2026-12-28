@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { gzipSync } from 'node:zlib'
 import { controls, viewerServer } from './browser-tools.mjs'
+import { synthetic as evidenceFixture } from '../tests/fixtures/review.mjs'
 import { chromium } from './chrome.mjs'
 import { format } from '../dist/i18n.js'
 import { Camera, boundsOf, apply } from '../dist/geometry.js'
@@ -51,10 +52,10 @@ function layout() {
       }
     }
   }
-  for (const s of ['body', '#review-panel', '#inspector', '.match', '.scoreboard', '.actions']) {
+  for (const s of ['body', '#review-panel', '#evidence-panel', '#inspector', '.match', '.scoreboard', '.actions']) {
     if ($(s).scrollWidth > $(s).clientWidth + 1) faults.push(s + ' overflow')
   }
-  for (const n of document.querySelectorAll('#review-panel :is(button,select,summary)')) {
+  for (const n of document.querySelectorAll('.analysis :is(button,select,summary)')) {
     const r = n.getBoundingClientRect()
     if (r.width && (r.width < 43.99 || r.height < 43.99)) faults.push('target ' + (n.id || n.tagName))
   }
@@ -182,6 +183,112 @@ async function coaching(client, base, work, lang, prefix, data) {
   assert.ok(await js('document.querySelector("#heat-legend").hidden'))
 }
 
+async function evidence(client, work, lang) {
+  const { evaluate: js } = client
+  const { check, tick, file, resize, pointerClick: click, select, key } = controls(client)
+  const text = id => js(`document.getElementById("${id}").textContent`)
+  const position = () => js('Number(document.querySelector("#seek").value)')
+  const data = evidenceFixture(), panel = '#evidence-family'
+  const load = async (doc, name) => {
+    doc.map.name = name
+    const path = join(work, name + '.json')
+    writeFileSync(path, JSON.stringify(doc))
+    await file('#file', [path])
+    await check(`document.getElementById('map-name').textContent === "${name}"`)
+    await click('#map-settings')
+    await click('#evidence')
+  }
+  const seek = async t => {
+    await js(`{const s=document.querySelector('#seek');s.value=${t};s.dispatchEvent(new Event('input'))}`)
+    await tick()
+  }
+  await js(`{
+    const box = document.getElementById('hide-results')
+    box.checked=false
+    box.dispatchEvent(new Event('change'))
+    const ctx = document.getElementById('board').getContext('2d'), stroke=ctx.stroke
+    window.pathInk=[]
+    ctx.stroke=function(...args) {
+      if(['#a7e7ff','#8cffaa'].includes(ctx.strokeStyle)) window.pathInk.push([ctx.strokeStyle,ctx.lineWidth])
+      return stroke.apply(this,args)
+    }
+  }`)
+  await load(data, 'Grid')
+  assert.equal(await text('panel-title'), format(lang, 'evidence'))
+  assert.equal(await js('document.querySelectorAll("[data-record]").length'),16)
+  await click('#evidence-next')
+  await click('#evidence-prev')
+  for (const [w,h,dpr] of [[320,480,3],[390,844,2],[844,390,1],[931,480,1],[1280,720,1.5],[1500,920,1]]) {
+    await resize(w,h,dpr)
+    for (const family of ['wallPaths','votes','gunRequests','spikeClocks']) {
+      await select(panel, family)
+      const faults = await js('(' + layout.toString() + ')()')
+      assert.deepEqual(faults, [], [lang,w,h,family,...faults].join(' '))
+    }
+  }
+  for (const [family, snippet] of [
+    ['wallPaths',format(lang,'pathMeasure',3)],['transfers','→'],['weaponPickups',format(lang,'selfPickup')],
+    ['ultSteps',format(lang,'ultBalance',2,1,2)],['ultUses',format(lang,'repeatMarker')],['orbPickups',format(lang,'orbPickups')],
+    ['skillLineage',format(lang,'eventRef',3)],['activeEffects',format(lang,'endUnknown')],['votes',format(lang,'voteTally',4,0,4)],
+    ['timerPauses',format(lang,'timerRunning')],['matchEnd',format(lang,'playedScore',1,0)],['spikeClocks',format(lang,'timerAudit',7,1,1)]
+  ]) {
+    await select(panel,family)
+    const contents=await text('evidence-records')
+    assert.ok(contents.includes(snippet), [lang,family,contents].join(' '))
+    assert.ok(await js('Array.from(document.querySelectorAll("[data-record]")).every(b=>b.getAttribute("aria-label")?.length>5)'))
+  }
+  await select(panel,'wallPaths')
+  await js('document.querySelector("[data-record]").focus()')
+  await key('Enter')
+  assert.ok(await js('!document.getElementById("evidence-selection").hidden'), 'Enter opens the measured record')
+  assert.equal(await position(),100)
+  await click('#point-next')
+  assert.equal(await position(),110)
+  await click('#point-next')
+  assert.equal(await position(),220)
+  assert.ok((await text('evidence-position')).includes('9 / 0 / 3'))
+  assert.ok(await js('window.pathInk.some(([color,w])=>color==="#8cffaa" && w===1.5)'))
+  await click('#point-previous')
+  assert.equal(await position(),110)
+  await click('#evidence-before')
+  await check('document.getElementById("seek").value === "110" && document.getElementById("evidence-selection").hidden')
+  await js('window.pathInk=[]')
+  await click('#evidence-paths')
+  await seek(299)
+  assert.equal(await js('window.pathInk.length'),0)
+  await click('#evidence-paths')
+  await click('[data-panel="layers"]')
+  await click('#hide-results')
+  await click('#layers-panel [data-panel="evidence"]')
+  await select(panel,'spikeClocks')
+  assert.equal(await text('evidence-records'),'')
+  await seek(4900)
+  assert.ok((await text('evidence-records')).includes(format(lang,'timerAudit',7,1,1)))
+  await select(panel,'matchEnd')
+  assert.equal(await text('evidence-records'),'')
+  await seek(5000)
+  assert.ok((await text('evidence-records')).includes(format(lang,'playedScore',1,0)))
+  assert.ok(await js(`(()=>{const s=document.querySelector('#seek');s.value=100;s.dispatchEvent(new Event('input'))
+    return !document.getElementById('evidence-records').childElementCount &&
+      !document.getElementById('evidence-caption').textContent && !document.querySelector('#provenance pre')})()`))
+  await tick()
+  await select(panel,'wallPaths')
+  assert.ok((await text('evidence-records')).includes(format(lang,'pathMeasure',1)))
+  await key('Escape')
+  assert.equal(await js('document.activeElement.dataset.panel'),'layers')
+  data.review.wallPaths[0].pieces[0][0][1]=null
+  await load(data, 'Partial')
+  assert.ok((await text('evidence-issues')).includes(format(lang,'reviewInvalid')))
+  await select(panel,'gunRequests')
+  assert.equal(await js('document.querySelectorAll("[data-record]").length'),3)
+  data.review.revision=8
+  await load(data, 'Unsupported')
+  assert.ok((await text('evidence-issues')).includes(format(lang,'reviewVersion')))
+  assert.ok(await js('document.getElementById("evidence-body").hidden'))
+  await seek(1600)
+  assert.equal(await position(),1600)
+}
+
 const work = mkdtempSync(join(tmpdir(), 'viewer-analysis-'))
 const { server, base } = await viewerServer()
 let client
@@ -197,8 +304,9 @@ try {
   for (const domain of ['Page','Runtime','Log','DOM','Network']) await client.send(domain + '.enable')
   for (const [lang,prefix] of [['en','/'], ['ko','/vrfview/']]) {
     await coaching(client,base,work,lang,prefix,scenario())
+    await evidence(client, work, lang)
     assert.deepEqual(faults, [])
-    console.log(lang, 'coaching, 6 layouts, generation, export, spoiler limits and private playback passed')
+    console.log(lang, 'coaching, evidence, 6 layouts, generation, export, spoiler limits and private playback passed')
   }
 } finally {
   await client?.close()

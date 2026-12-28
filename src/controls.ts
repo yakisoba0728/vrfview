@@ -49,7 +49,7 @@ export function translateControls() {
     `<dt>${t(key)}</dt><dd>${buttons.map(s => '<kbd>' + s + '</kbd>').join(' ')}</dd>`).join('')
 }
 
-const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings', review: 'review' } as const
+const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings', review: 'review', evidence: 'evidence' } as const
 export type Panel = keyof typeof panels
 
 export class Inspector {

@@ -50,7 +50,7 @@ function clip(a: Point, b: Point, width: number, height: number): [Point, Point]
  * the fraction up to the current clock, never another vertex or hover point. */
 function trail(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   const layer = trailLayer(e), a = e.motion
-  if (!layer || !board.layers[layer] || !a || frame.t < e.t) return
+  if (!layer || !board.layers[layer] || !a || frame.t < e.t || layer === 'wall' && board.evidence?.replaces(e)) return
   const { ctx, camera: { width, height } } = board
   const now = Math.min(frame.t, e.end ?? frame.t), age = frame.t - now
   if (age >= linger) return
@@ -189,7 +189,7 @@ function skillIcon(board: Board, event: ReplayEvent, frame: Frame, point: Point,
 }
 
 export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix, head?: Point) {
-  if (e.emptyPatch || frame.t < e.t) return
+  if (e.emptyPatch || frame.t < e.t || e.kind === 'wall' && board.evidence?.replaces(e)) return
   const { ctx, layers, camera } = board
   if (e.end !== undefined && frame.t >= e.end) {
     if (e.motion) trail(board, e, frame, m)

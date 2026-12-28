@@ -200,6 +200,7 @@
         <p id="review-legend"></p>
         <p data-i18n="reviewGuide"></p>
         <p id="review-cell" role="status"></p>
+        <button class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
       </div>
       <div id="review-summary" hidden>
         <div id="review-metrics"></div>
@@ -215,6 +216,34 @@
       </div>
       <div id="review-fight" hidden></div>
       <div id="review-series" hidden></div>
+    </section>
+    <section class="panel analysis" id="evidence-panel" hidden>
+      <p id="evidence-issues" role="status" hidden></p>
+      <div id="evidence-body">
+        <select id="evidence-family" data-label="evidenceFamily"></select>
+        <label class="line"><span data-i18n="pathButton"></span><input id="evidence-paths" type="checkbox"></label>
+        <label class="line"><span data-i18n="evidenceMap"></span><input id="evidence-points" type="checkbox"></label>
+        <label class="line"><span data-i18n="annotations"></span><input id="evidence-annotations" type="checkbox"></label>
+        <p id="evidence-guide"></p>
+        <p id="evidence-limited" data-i18n="evidenceLimited" hidden></p>
+        <div class="review-result" id="evidence-selection" hidden>
+          <strong id="evidence-chosen"></strong>
+          <div id="evidence-vertex" hidden>
+            <p id="evidence-position"></p>
+            <div class="presets">
+              <button id="point-previous" data-i18n="pathPrevious"></button>
+              <button id="point-next" data-i18n="pathNext"></button>
+            </div>
+          </div>
+          <button class="wide" id="evidence-before" data-i18n="leadIn" data-title="leadInHint"></button>
+        </div>
+        <div class="pager">
+          <button id="evidence-prev" data-title="reviewPrevious" data-label="reviewPrevious">‹</button>
+          <span id="evidence-caption" role="status" aria-atomic="true"></span>
+          <button id="evidence-next" data-title="reviewNext" data-label="reviewNext">›</button>
+        </div>
+        <div id="evidence-records" role="list" data-label="evidenceAll"></div>
+      </div>
     </section>
     <section class="panel" id="layers-panel" hidden>
       <div class="line"><span data-i18n="displayHint"></span><button id="defaults" data-title="defaultHint" data-i18n="defaults"></button></div>
@@ -232,10 +261,12 @@
       <label class="line"><span><span data-i18n="trail"></span><small data-i18n="trailHint"></small></span>
         <select id="trail"><option value="0" data-i18n="none"></option><option value="3"></option><option value="8"></option><option value="99999" data-i18n="fullRound"></option></select>
       </label>
+      <button class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
       <div id="layer-options"></div>
     </section>
     <section class="panel" id="map-panel" hidden>
       <button id="review" class="wide primary" data-panel="review" aria-controls="review-panel" data-i18n="review"></button>
+      <button id="evidence" class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
       <h3 data-i18n="assetTitle"></h3>
       <label class="line"><span data-i18n="assetToggle"></span><input id="assets" type="checkbox"></label>
       <p id="asset-state" role="status"></p>

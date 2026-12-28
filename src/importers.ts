@@ -1,3 +1,4 @@
+import { withReview } from './review/index.js'
 import { ViewerError } from './i18n.js'
 import { record, timestamp, validate } from './model.js'
 import type { Bundle } from './model.js'
@@ -23,7 +24,7 @@ export async function parseBundle(blob: Blob): Promise<Bundle> {
     if (error instanceof ViewerError || error instanceof DOMException && error.name === 'NotReadableError') throw error
     throw new ViewerError('jsonError')
   }
-  return validate(data)
+  return withReview(validate(data))
 }
 
 async function readLines(file: File, receive: (row: Row, index: number) => void, progress: Progress, limit = Infinity) {

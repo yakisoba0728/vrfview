@@ -1,3 +1,4 @@
+import { EvidencePanel } from './review/panel.js'
 import { CoachingPanel } from './coaching/panel.js'
 import { Art } from './assets.js'
 import { Board, defaultLayers } from './board.js'
@@ -28,7 +29,7 @@ const canvas = el<HTMLCanvasElement>('board')
 const inspector = new Inspector(refresh), dialog = el<HTMLDialogElement>('shortcuts')
 let resumeAfterHelp: Transport | undefined
 let board!: Board, hud: Hud, maps: MapControls
-let transport: Transport, coaching: CoachingPanel
+let transport: Transport, coaching: CoachingPanel, evidence: EvidencePanel
 let generation = 0
 let animation = 0, toastTimeout = 0
 let imageryDirty = false
@@ -74,6 +75,7 @@ function render(now: number) {
   }
   const frame = transport.tick(now)
   coaching.watch(frame)
+  evidence.watch(frame)
   const timeline = hud.timeline.measure()
   board.draw(frame, now)
   pointer.refreshHover()
@@ -162,6 +164,7 @@ function switchLanguage() {
   translateControls()
   hud.localize()
   coaching.localize()
+  evidence.localize()
   maps.localize()
   transport.localize()
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
@@ -189,6 +192,7 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   const next = new Board(canvas, new Replay(data))
   const carry = coaching?.dispose(!synthetic)
   const installed = ++generation
+  evidence?.dispose()
   transport?.dispose()
   maps?.dispose()
   pointer?.dispose()
@@ -197,7 +201,11 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : roundEntry(data.rounds[0])
   board.hideResults = input('hide-results').checked
   hud = new Hud(board)
-  transport = new Transport(board, hud, { refresh, showStage, cancel: () => pointer.cancel(), seek: time => coaching.seek(time), blocked: () => maps?.calibrating || dialog.open }, start)
+  transport = new Transport(board, hud, {
+    refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open,
+    seek: time => { coaching.seek(time); evidence.clear() },
+  }, start)
+  evidence = new EvidencePanel(board, transport, refresh)
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
@@ -281,7 +289,14 @@ dialog.onclose = () => {
   if (transport === resumeAfterHelp) transport.play(true)
   resumeAfterHelp = undefined
 }
-input('hide-results').onchange = () => { board.hideResults = input('hide-results').checked; coaching.changed(); hud.invalidate(); refresh() }
+input('hide-results').onchange = () => {
+  board.hideResults = input('hide-results').checked
+  evidence.clear()
+  coaching.changed()
+  hud.provenance()
+  hud.invalidate()
+  refresh()
+}
 button('current-event').onclick = () => { hud.log.filter(undefined, transport.index); refresh() }
 button('close').onclick = () => inspector.close()
 button('heat').onclick = toggleHeat
@@ -297,12 +312,15 @@ function preset(detail = false) {
   board.trail = detail ? 3 : 0
   board.heat = { mode: 'positions', who: 'all', all: false }
   coaching.defaults()
+  evidence.clear()
+  evidence.preset(detail)
   syncLayers()
 }
 button('watch').onclick = () => preset()
 button('analyze').onclick = () => preset(true)
 button('defaults').onclick = () => {
   board.hideResults = input('hide-results').checked = input('skip-buy').checked = false
+  hud.provenance()
   hud.invalidate()
   preset()
 }
