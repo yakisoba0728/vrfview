@@ -79,6 +79,24 @@ def _gun(c, row):
     return name if name in WEAPONS.values() and name not in ("Spike", "Melee") else None
 
 
+def _slot_time(c, row, *, outgoing=False):
+    t = integer(row["t"])
+    if "slotTime" not in row:
+        require("slotPacket" not in row)
+        return t
+    confirmed, packet = integer(row["slotTime"]), integer(row["slotPacket"])
+    require(confirmed > t and packet >= integer(row["packet"]))
+    if c.segment(confirmed) is not c.segment(t):
+        return None
+    # Confirm that the slot update still belongs to this body generation.
+    # An outgoing slot no longer contains the gun, which may already be gone.
+    for key in ("player", "body") if outgoing else ("player", "body", "actor"):
+        prior = c.life(row[key], t - 1 if outgoing else t, None if outgoing else row["packet"])
+        if not prior or c.life(row[key], confirmed, packet) is not prior:
+            return None
+    return confirmed
+
+
 def drops(c):
     data = c.reports["item_custody"]
     _gaps(c, data, calls=False)
@@ -90,7 +108,7 @@ def drops(c):
         prior, clock = ordinal, t
         # The sending slot and its owner are proven immediately *before* the write.
         p, gun = _identity(c, row, t - 1) if t else None, _gun(c, row)
-        if not p or not gun or not c.segment(t):
+        if not p or not gun or not c.segment(t) or _slot_time(c, row, outgoing=True) is None:
             c.lose("NoLink")
             continue
         item = {"t": t, "p": p, "gun": gun}
@@ -132,11 +150,13 @@ def pickups(c):
         require(not direct or source["next"] == row["body"] and t == before["t"])
         require(row["relation"] in (None, "self", "ally", "enemy"))
         require((row["relation"] == "self") == (before["p"] == p))
-        if not c.segment(t) or c.segment(before["t"]) is not c.segment(t):
+        confirmed = _slot_time(c, row)
+        if confirmed is None or not c.segment(t) or c.segment(before["t"]) is not c.segment(t):
             c.lose("NoLink")
             continue
-        output.append({"t": t, "p": p, "gun": gun, "drop": index})
-    return output
+        output.append({"t": confirmed, "p": p, "gun": gun, "drop": index})
+    # Late slots can confirm in a different order than the original pickup calls.
+    return sorted(output, key=lambda item: item["t"])
 
 
 def transfers(c):

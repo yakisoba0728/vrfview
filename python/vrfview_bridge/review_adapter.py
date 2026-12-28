@@ -55,6 +55,20 @@ def orbs(root):
     }
 
 
+def _slot_witness(owner, slot):
+    """The producer can verify a later write on the same bound inventory slot."""
+    binding, update = slot.binding, slot.contents
+    check(type(update.value) is int and update.value >= 0)
+    check(type(update.time_ms) is int and update.time_ms >= owner.time_ms)
+    if update.time_ms == owner.time_ms:
+        return {}
+    check(binding.actor == update.actor == slot.body and binding.time_ms <= owner.time_ms)
+    check(type(binding.value) is int and binding.value > 0 and binding.value == update.component)
+    check(update.key == "contents" and type(update.packet_id) is int)
+    check(binding.row < update.row and owner.row < update.row and owner.packet_id <= update.packet_id)
+    return {"slotTime": update.time_ms, "slotPacket": update.packet_id}
+
+
 def release_row(r, edges):
     item, sender, w = r.item, r.sender, r.owner
     check((item, w.row) in edges and w.actor == item.guid and w.key == "Owner")
@@ -62,7 +76,8 @@ def release_row(r, edges):
     check(r.restriction.actor == item.guid and r.restriction.value == sender.body)
     check(r.restriction.packet_id == w.packet_id and r.restriction.row > w.row)
     check(sender.slot.body == r.outgoing_slot.body == sender.body and sender.slot.contents.value == item.guid)
-    check(sender.slot.binding == r.outgoing_slot.binding and r.outgoing_slot.contents.time_ms == w.time_ms)
+    check(sender.slot.binding == r.outgoing_slot.binding and sender.slot.index == r.outgoing_slot.index)
+    check(sender.slot.contents.time_ms < w.time_ms)
     check(r.outgoing_slot.contents.value != item.guid)
     return {
         "t": w.time_ms,
@@ -74,6 +89,7 @@ def release_row(r, edges):
         "player": sender.player,
         "target": r.target,
         "next": w.value,
+        **_slot_witness(w, r.outgoing_slot),
     }
 
 
@@ -90,7 +106,8 @@ def pickup_row(r, edges):
         and holder.slot.body == holder.body
         and holder.slot.contents.value == item.guid
     )
-    check(call.first.value == item.guid and call.first.time_ms == w.time_ms == holder.slot.contents.time_ms)
+    check(call.first.value == item.guid and call.first.time_ms == w.time_ms)
+    check(r.confirmed_ms == holder.slot.contents.time_ms)
     check(call.last_row < min(w.row, holder.slot.contents.row))
     check(r.route in ("pull", "direct", "air", "reland", "ground"))
     check((r.route == "direct") == (not r.proxies) == (r.release.target == "body"))
@@ -109,6 +126,7 @@ def pickup_row(r, edges):
         "release": r.release.owner.row,
         "call": call.first.row,
         "relation": r.relation,
+        **_slot_witness(w, holder.slot),
     }
 
 

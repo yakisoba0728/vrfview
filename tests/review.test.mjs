@@ -229,6 +229,26 @@ test('outcome clocks, linked votes, transfers and unknown counts obey the reveal
   assert.ok(!describe(board,seen('activeEffects',300)[0],2300).includes(t('endUnknown')))
 })
 
+test('a later receiving slot reveals the correct pickup and transfer, including after a rewind', () => {
+  const data = synthetic()
+  const [handoff, recovery] = data.review.weaponPickups
+  data.review.weaponPickups = [recovery, { ...handoff, t: 80 }]
+  data.review.transfers[0] = { ...data.review.transfers[0], t: 80, pickup: 1 }
+  const { review, warnings } = readReview(validate(data))
+  assert.deepEqual(warnings, [])
+  const index = new Observations(data, review)
+  const board = { replay: { data }, info: { name: String }, art: { weapon: String } }
+  for (const tick of [79, 80, 50, 80]) {
+    const pickups = index.groups.get('weaponPickups').visible(tick)
+    const transfers = index.groups.get('transfers').visible(tick)
+    assert.equal(pickups.count, tick === 80 ? 2 : 1)
+    assert.equal(transfers.count, tick === 80 ? 1 : 0)
+    assert.ok(describe(board, pickups.items[0], tick).includes(t('selfPickup')))
+    const order = index.groups.get('gunRequests').visible(tick).items[2]
+    assert.ok(describe(board, order, tick).includes(t(tick === 80 ? 'receiptVerified' : 'receiptUnknown')))
+  }
+})
+
 test('wall paint suppresses only a displayed duplicate and bounds strokes and timeline marks',()=>{
   const d=synthetic(), lines=[], dots=[], ticks=[]
   d.review.timerPauses=Array.from({length:4000},(_,t)=>({t,paused:!!(t%2)}))

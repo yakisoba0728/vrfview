@@ -10,7 +10,7 @@ from test_review import gun_report, opening, scene
 from vrfview_bridge import pack
 from vrfview_bridge.lifetimes import ActorClasses
 from vrfview_bridge.review import attach_review
-from vrfview_bridge.review_adapter import orb_receipt
+from vrfview_bridge.review_adapter import orb_receipt, pickup_row, release_row
 from vrfview_bridge.review_custody import FLIGHT, ORB
 
 GUN = "/Game/Equippables/Guns/Rifles/AK/AssaultRifle_AK.AssaultRifle_AK_C"
@@ -82,6 +82,119 @@ def fixture():
 
 
 class TypedProjectionTests(unittest.TestCase):
+    def test_release_accepts_only_a_later_departure_from_the_same_bound_slot(self):
+        item = Obj(guid=50, opening=4)
+        owner = Obj(row=7, actor=50, key="Owner", value=70, time_ms=120, packet_id=3)
+        binding = Obj(actor=10, value=80, time_ms=15, row=2)
+        prior = Obj(body=10, index=1, binding=binding, contents=Obj(value=50, time_ms=55))
+        write = Obj(actor=10, component=80, key="contents", value=0, time_ms=200, packet_id=6, row=11)
+        outgoing = Obj(body=10, index=1, binding=binding, contents=write)
+        release = Obj(
+            item=item,
+            owner=owner,
+            target="flight",
+            sender=Obj(slot=prior, body=10, player=2),
+            outgoing_slot=outgoing,
+            restriction=Obj(actor=50, value=10, packet_id=3, row=8),
+        )
+        row = release_row(release, [(item, 7)])
+        self.assertEqual((row["t"], row["slotTime"], row["slotPacket"]), (120, 200, 6))
+        for change in (
+            {"time_ms": 119},
+            {"component": 81},
+            {"value": 50},
+            {"value": None},
+            {"value": False},
+            {"actor": 12},
+            {"packet_id": 2},
+            {"row": 7},
+            {"key": "Owner"},
+        ):
+            candidate = deepcopy(release)
+            vars(candidate.outgoing_slot.contents).update(change)
+            with self.assertRaises(ValueError):
+                release_row(candidate, [(item, 7)])
+        for change in ({"index": 0}, {"binding": Obj(actor=10, value=80, time_ms=85, row=6)}):
+            candidate = deepcopy(release)
+            vars(candidate.outgoing_slot).update(change)
+            with self.assertRaises(ValueError):
+                release_row(candidate, [(item, 7)])
+
+    def test_pickup_requires_the_producers_actual_slot_clock(self):
+        item = Obj(guid=50, opening=4)
+        owner = Obj(row=122, actor=50, key="Owner", value=12, time_ms=300, packet_id=22)
+        slot = Obj(
+            body=12,
+            binding=Obj(actor=12, value=82, time_ms=150, row=13),
+            contents=Obj(
+                actor=12, component=82, key="contents", value=50, time_ms=320, packet_id=23, row=125
+            ),
+        )
+        pickup = Obj(
+            item=item,
+            owner=owner,
+            confirmed_ms=320,
+            route="direct",
+            proxies=(),
+            relation="ally",
+            release=Obj(item=item, owner=owner, target="body", sender=Obj(player=2)),
+            holder=Obj(body=12, player=4, slot=slot),
+            source=Obj(actor=50, value=12, time_ms=300),
+            attachment=Obj(actor=50, value=12, time_ms=300),
+            pickup=Obj(first=Obj(actor=12, value=50, time_ms=300, row=118), player=4, last_row=121),
+        )
+        row = pickup_row(pickup, [(item, 122)])
+        self.assertEqual((row["t"], row["slotTime"]), (300, 320))
+        pickup.confirmed_ms = 300
+        with self.assertRaises(ValueError):
+            pickup_row(pickup, [(item, 122)])
+
+    def test_confirmed_slot_orders_pickups_and_transfer_links_without_backdating(self):
+        data, core, reports = fixture()
+        custody = reports["item_custody"]
+        for key in ("releases", "receipts"):
+            custody[key][1].update(actor=90, opening=len(core.source.actors))
+        core.source.actors.append(opening(90, GUN))
+        core.source.classes = ActorClasses(core.source.actors)
+        custody["releases"][0].update(slotTime=200, slotPacket=6)
+        custody["receipts"][0].update(slotTime=450, slotPacket=35)
+        attach_review(data, core, reports)
+        review = data["review"]
+        self.assertEqual([d["t"] for d in review["weaponDrops"]], [120, 400])
+        self.assertEqual([(r["t"], r["drop"]) for r in review["weaponPickups"]], [(415, 1), (450, 0)])
+        self.assertEqual(review["transfers"], [{"t": 450, "from": 1, "to": 2, "gun": "Vandal", "pickup": 1}])
+        self.assertNotIn("slotTime", json.dumps(review))
+        self.assertNotIn("slotPacket", json.dumps(review))
+
+    def test_late_slots_cannot_span_a_round_or_reused_actor(self):
+        for actor in (50, 12, 4, None):
+            data, core, reports = fixture()
+            receipts = reports["item_custody"]["receipts"]
+            receipts[0].update(slotTime=330, slotPacket=25)
+            if actor:
+                core.source.actors.extend(
+                    (opening(actor, "Old", 310) | {"event": "close"}, opening(actor, "New", 315))
+                )
+                core.source.classes = ActorClasses(core.source.actors)
+            else:
+                data["rounds"][0].update(post=310, end=320)
+                data["rounds"].append({"number": 2, "start": 320, "end": 1000})
+            attach_review(data, core, reports)
+            self.assertFalse(any(row["drop"] == 0 for row in data["review"]["weaponPickups"]))
+            self.assertFalse(data["review"]["transfers"])
+            self.assertEqual(data["provenance"]["layers"]["weaponPickups"], "partial")
+
+    def test_late_departure_needs_the_original_sender_and_does_not_renumber_a_link(self):
+        data, core, reports = fixture()
+        reports["item_custody"]["releases"][0].update(slotTime=210, slotPacket=9)
+        core.source.actors.extend((opening(10, "Body", 150) | {"event": "close"}, opening(10, "Body", 175)))
+        core.source.classes = ActorClasses(core.source.actors)
+        attach_review(data, core, reports)
+        self.assertEqual([row["t"] for row in data["review"]["weaponDrops"]], [400])
+        self.assertEqual(data["review"]["weaponPickups"], [{"t": 415, "p": 2, "gun": "Vandal", "drop": 0}])
+        self.assertEqual(data["review"]["transfers"], [])
+        self.assertEqual(data["provenance"]["layers"]["weaponDrops"], "partial")
+
     def test_only_a_different_recipient_is_a_transfer_and_zero_links_and_coordinates_survive(self):
         data, core, reports = fixture()
         reports.update(gun_report())

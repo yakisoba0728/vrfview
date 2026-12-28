@@ -87,6 +87,10 @@ Add this top-level member to the [minimal v1 example](BUNDLE_SCHEMA.md#minimal-w
 | `matchEnd` | Played totals and outcome basis with separate score awards and an optional vote link. · 진행한 라운드의 점수와 별도로 부여된 점수를 구분합니다. |
 | `spikeClocks` | One plant link, sample counts, unreadable values, increases and optional verified terminal. · 설치별 시계 표본, 판독 불가 및 증가 횟수와 검증된 종료입니다. |
 
+The bridge timestamps a release at the verified ownership change. The original holder's inventory slot may clear later. Pickups and transfers use the time the receiving slot confirms the item. A later slot update must still refer to the same binding and actor lifetime within the round.
+
+브리지는 무기 소유권이 바뀐 시각을 놓은 시각으로 기록합니다. 원래 소유자의 인벤토리 슬롯은 나중에 비워질 수 있습니다. 줍기와 전달 시각은 받은 사람의 슬롯에서 무기가 확인된 시점입니다. 늦게 도착한 슬롯 기록은 같은 라운드 안에서 같은 슬롯 연결과 액터 수명에 속해야 합니다.
+
 Overtime can record two side switches in the same round segment. The earlier write must fall at or before the live start and the later one at or after the post-round start. Both boundaries must be present and distinct. Switches do not assign a team's role.
 
 연장전에서는 한 라운드 구간에 진영 교대가 두 번 기록될 수 있습니다. 첫 기록은 전투 시작 시점까지, 두 번째 기록은 전투 종료 시점부터 인정합니다. 두 경계 시각이 모두 기록되어 있고 서로 달라야 합니다. 교대 기록만으로 팀의 공격·수비 진영을 결정하지 않습니다.
