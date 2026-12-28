@@ -1,6 +1,7 @@
 import { clamp, radians } from '../geometry.js'
 import type { Point, Vec } from '../model.js'
 import type { PlayerFrame } from '../playback.js'
+import type { Shot } from '../tactical3d/director.js'
 import { add, center, corners, cross, direction, dot, multiply, position, scale, sub, uePoint, ueToGltf, unit } from './coords3d.js'
 import type { Bounds3, Mat4 } from './coords3d.js'
 
@@ -94,6 +95,7 @@ export class Camera3D {
   private pristine = true
   private flight?: { eye: Vec, yaw: number, pitch: number }
   private focus?: { id: number, start: number, from: Vec, distance: number }
+  private transition?: { start: number, from: Vec, distance: number, yaw: number, pitch: number, shot: Shot }
   private span: number
 
   constructor(private bounds: Bounds3, readonly matrix = ueToGltf, readonly originCm = 0) {
@@ -132,7 +134,7 @@ export class Camera3D {
   reset() {
     this.mode = 'orbit'
     this.shoulder = false
-    this.flight = this.focus = undefined
+    this.flight = this.focus = this.transition = undefined
     this.yaw = radians(113)
     this.pitch = radians(-54)
     this.target = center(this.bounds)
@@ -153,11 +155,30 @@ export class Camera3D {
       this.flight = { eye, yaw: Math.atan2(forward[0], -forward[2]), pitch: Math.asin(clamp(forward[1], -1, 1)) }
     }
     this.mode = mode
-    this.focus = undefined
+    this.focus = this.transition = undefined
     this.flight = mode === 'free' ? this.flight : undefined
   }
 
+  /** Store a director shot as a real orbit, so manual control can take over
+   * without a jump. Only an explicit preset change needs a wall-clock tween. */
+  frameShot(shot: Shot, start?: number) {
+    const animate = start !== undefined && this.mode === 'orbit'
+    this.switch('orbit')
+    this.pristine = this.shoulder = false
+    if (animate) {
+      this.transition = { start, shot, from: this.target, distance: this.distance, yaw: this.yaw, pitch: this.pitch }
+    } else this.place(shot)
+  }
+
+  private place({ target, eye, forward }: Shot) {
+    this.target = target
+    this.distance = Math.hypot(...sub(eye, target))
+    this.yaw = Math.atan2(forward[0], -forward[2])
+    this.pitch = Math.asin(clamp(forward[1], -1, 1))
+  }
+
   rotate(dx: number, dy: number) {
+    this.transition = undefined
     const limit = radians(88)
     if (this.flight) {
       this.flight.yaw += dx * 0.005
@@ -172,7 +193,7 @@ export class Camera3D {
   pan(dx: number, dy: number) {
     if (this.mode !== 'orbit') return
     this.pristine = false
-    this.focus = undefined
+    this.focus = this.transition = undefined
     const { up, right, focal } = this.orbit()
     this.target = add(this.target, scale(sub(scale(up, dy), scale(right, dx)), this.distance / focal))
   }
@@ -180,7 +201,7 @@ export class Camera3D {
   zoom(delta: number) {
     if (this.mode !== 'orbit') return
     this.pristine = false
-    this.focus = undefined
+    this.focus = this.transition = undefined
     this.distance = clamp(this.distance * Math.exp(delta * 0.0012), 1.4, this.span * 6 * Math.max(1, this.height / this.width))
   }
 
@@ -188,10 +209,11 @@ export class Camera3D {
     if (this.mode === 'pov') return
     if (this.mode === 'free') this.switch('orbit')
     this.pristine = false
+    this.transition = undefined
     this.focus = { id, start: instant ? -Infinity : now, from: this.target, distance: this.distance }
   }
 
-  get animating() { return !!this.focus }
+  get animating() { return !!this.focus || !!this.transition }
 
   move(keys: ReadonlySet<string>, seconds: number) {
     const flight = this.flight
@@ -221,6 +243,19 @@ export class Camera3D {
         return viewFor(this.shoulder ? add(eye, offset) : eye, forward, this.width, this.height, up, 0.65)
       }
       this.switch('orbit')
+    }
+    const move = this.transition
+    if (move) {
+      const u = 1 - (1 - clamp((now - move.start) / 320, 0, 1)) ** 3
+      this.place(move.shot)
+      if (u === 1) this.transition = undefined
+      else {
+        this.target = add(move.from, scale(sub(this.target, move.from), u))
+        this.distance = move.distance + (this.distance - move.distance) * u
+        this.pitch = move.pitch + (this.pitch - move.pitch) * u
+        const angle = this.yaw - move.yaw
+        this.yaw = move.yaw + Math.atan2(Math.sin(angle), Math.cos(angle)) * u
+      }
     }
     const at = player?.deathPosition ?? (player?.pose && position(player.pose, 85 - this.originCm))
     if (at) {

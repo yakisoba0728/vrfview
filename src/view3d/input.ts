@@ -9,6 +9,8 @@ type Actions = {
   click: (point: Point, double: boolean) => boolean
   mode: (mode: Mode) => void
   shoulder: () => void
+  director: () => void
+  manual: () => void
 }
 
 export class CameraInput {
@@ -41,6 +43,7 @@ export class CameraInput {
       if (!this.drag.moved && distance(next, this.drag.start) < 4) return
       this.drag.moved = true
       this.lastClick = undefined
+      actions.manual()
       const dx = next[0] - previous[0], dy = next[1] - previous[1]
       if (pointers.size === 2) {
         const other = [...pointers.values()].find(p => p !== previous)!
@@ -70,6 +73,7 @@ export class CameraInput {
     canvas.addEventListener('wheel', e => {
       if (actions.camera().mode !== 'orbit') return
       e.preventDefault()
+      actions.manual()
       actions.camera().zoom(e.deltaY * (e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 400 : 1))
       actions.refresh()
     }, { passive: false, signal })
@@ -95,6 +99,8 @@ export class CameraInput {
       if (!e.repeat) this.actions.mode(mode)
     } else if (key === 't' && this.actions.camera().mode === 'pov') {
       if (!e.repeat) this.actions.shoulder()
+    } else if (key === 'd' && this.actions.camera().mode !== 'free') {
+      if (!e.repeat) this.actions.director()
     } else if (this.actions.camera().mode === 'free' && ['w', 'a', 's', 'd', 'q', 'c', 'e', ' ', 'shift'].includes(key)) {
       if (!this.moving) this.last = performance.now()
       this.keys.add(key)

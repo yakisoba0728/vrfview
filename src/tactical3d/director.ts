@@ -67,9 +67,10 @@ export function buildCameraPresets(bundle: Bundle, options: DirectorOptions = {}
   }
   if (!points.length && map) points.push(gltfPoint(map.ueBoundsCm.min), gltfPoint(map.ueBoundsCm.max))
   if (!points.length) points.push([0, 0, 0])
-  // Even a recording without a catalog may supply multiple observed plant locations.
-  if (!map) for (const e of bundle.events) {
-    if (e.kind !== 'plant' || !e.at || (e.site !== 'A' && e.site !== 'B' && e.site !== 'C')) continue
+  // A recording can fill gaps in a partial catalogue. Never shift a calibrated site.
+  const calibrated = new Set(sites.keys())
+  for (const e of bundle.events) {
+    if (e.kind !== 'plant' || !e.at || (e.site !== 'A' && e.site !== 'B' && e.site !== 'C') || calibrated.has(e.site)) continue
     const site = sites.get(e.site) ?? []
     site.push(gltfPoint(e.at))
     sites.set(e.site, site)

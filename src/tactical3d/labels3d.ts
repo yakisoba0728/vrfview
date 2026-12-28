@@ -21,7 +21,7 @@ export type View = {
 export type LabelData =
   | { type: 'player', id: number, team: Team | null, agent?: string, hp?: number, weapon?: string,
       carrier: boolean, flashed: boolean, dead: boolean, down: boolean }
-  | { type: 'ability', kind: EffectAnchor['kind'], remainingMs: number, source: EffectAnchor['radiusSource'] }
+  | { type: 'ability', kind: EffectAnchor['kind'], remainingMs: number, source: EffectAnchor['radiusSource'], index: number }
   | { type: 'site', site: SiteBeacon['site'] }
   | { type: 'spike', status: Spike['status'], remainingMs?: number }
 export type LabelAnchor = Rect & {
@@ -39,6 +39,8 @@ export type LabelOptions = {
   reserved?: readonly Rect[]
   lang?: 'en' | 'ko'
   showDead?: boolean
+  compact?: boolean
+  siteReferences?: readonly SiteBeacon[]
 }
 type Candidates = { beacons?: SiteBeacon[], anchors?: EffectAnchor[], spike?: { core: Vec, status: Spike['status'] } }
 type Pending = LabelAnchor & { priority: number }
@@ -92,19 +94,25 @@ export function layoutLabels(view: View, frame: Frame, candidates: Candidates = 
       agent: publicName('agents', p.agent, options.lang), weapon: publicName('weapons', p.weapon, options.lang),
       dead, down, flashed: p.blind, carrier: p.carrier }
     const priority = p.id === options.selected ? 100 : p.carrier ? 90 : dead ? 10 : 70
-    queue(data, at, teamColor(p.team, frame), priority, dead ? 88 : 124, dead ? 22 : 36)
+    const compact = options.compact && p.id !== options.selected
+    queue(data, at, teamColor(p.team, frame), priority, compact ? 34 : dead ? 88 : 124, compact ? 34 : dead ? 24 : 36)
   }
   for (const site of candidates.beacons ?? []) {
     queue({ type: 'site', site: site.site }, site.at, site.color, 60, 34, 30)
+  }
+  for (const site of options.siteReferences ?? []) {
+    if (!candidates.beacons?.some(b => b.site === site.site)) {
+      queue({ type: 'site', site: site.site }, site.at, site.color, 60, 34, 30)
+    }
   }
   if (candidates.spike && candidates.spike.status !== 'carried') {
     const remainingMs = frame.phase === 'POST-PLANT' && frame.spike?.seconds !== undefined ? frame.clock : undefined
     queue({ type: 'spike', status: candidates.spike.status, remainingMs }, candidates.spike.core, tint(0xffcd65), 95, 90, 25)
   }
-  for (const effect of candidates.anchors ?? []) {
+  for (const [index, effect] of (candidates.anchors ?? []).entries()) {
     const { remainingMs, kind, radiusSource: source } = effect
     if (remainingMs === undefined || remainingMs <= 0) continue
-    queue({ type: 'ability', kind, remainingMs, source }, effect.at, effect.color, 40, 106, 24)
+    queue({ type: 'ability', kind, remainingMs, source, index }, effect.at, effect.color, 40, 106, 24)
   }
   // Stable ties prevent neighboring badges from swapping as players move through each other.
   pending.sort((a, b) => b.priority - a.priority)

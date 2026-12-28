@@ -1,4 +1,5 @@
 /** Build tactical geometry from the very same Frame as the HUD, including on reverse seeks. */
+import { eventReference } from '../calibration/ability-specs.js'
 import { headshot } from '../descriptions.js'
 import { clamp } from '../geometry.js'
 import { side } from '../model.js'
@@ -7,6 +8,8 @@ import { positionAt } from '../motion.js'
 import { color } from '../paint.js'
 import type { Frame, PlayerFrame, Replay } from '../playback.js'
 import { defuseFraction } from '../spike.js'
+import { lineInstances } from '../tactical3d/mesh.js'
+import type { TacticalFrame } from '../tactical3d/index.js'
 import type { Capsule } from './camera.js'
 import { add, axes, cross, multiply, position, scale, sub, transform, ueForward, uePoint, ueToGltf, unit } from './coords3d.js'
 import type { Mat4 } from './coords3d.js'
@@ -26,6 +29,7 @@ export type SceneOptions = {
   sightlines: boolean
   reducedMotion?: boolean
   spotlight?: ReplayEvent
+  tactical?: TacticalFrame
 }
 const raise = ([x, y, z]: Vec, height: number): Vec => [x, y, z + height]
 const rgb = (hex: string, alpha = 1): Rgba => {
@@ -45,6 +49,7 @@ export class TacticalScene {
   readonly players: Capsule[] = []
   readonly effects: { event: ReplayEvent, at: Vec }[] = []
   spike?: Vec
+  tactical?: TacticalFrame
   // Two world points, color and width in CSS pixels per screen-space line instance.
   lines = new Float32Array(11 * 1024)
   lineCount = 0
@@ -54,7 +59,18 @@ export class TacticalScene {
     this.matrix = options.matrix ?? ueToGltf
     this.objects.length = this.badges.length = this.players.length = this.effects.length = this.lineCount = 0
     this.spike = undefined
+    this.tactical = options.tactical
     for (const player of frame.players) this.player(player, frame, options)
+    if (this.tactical) {
+      // Keep the capsule rings and death markers. All other geometry and HUD
+      // anchors share a single tactical build of the unmodified playback frame.
+      const { lines } = this.tactical
+      const count = lines.indices.length / 2
+      this.reserveLines(this.lineCount + count)
+      lineInstances(lines, this.lines.subarray(this.lineCount * 11))
+      this.lineCount += count
+      return this
+    }
     this.objective(frame, options)
     for (const e of frame.flashes) this.combat(replay, frame, e, options)
     for (const e of frame.effects) this.effect(e, frame, options.floor)
@@ -74,14 +90,17 @@ export class TacticalScene {
     this.mesh('triangle', axes(x, y, unit(cross(x, y)), a), tint)
   }
 
+  private reserveLines(count: number) {
+    if (count * 11 <= this.lines.length) return
+    const old = this.lines
+    this.lines = new Float32Array(Math.max(count * 11, old.length * 2))
+    this.lines.set(old)
+  }
+
   private line(from: Vec, to: Vec, tint: Rgba, width = 1.6) {
     if (this.lineCount >= 32768) return
+    this.reserveLines(this.lineCount + 1)
     const at = this.lineCount++ * 11
-    if (at === this.lines.length) {
-      const old = this.lines
-      this.lines = new Float32Array(at * 2)
-      this.lines.set(old)
-    }
     this.lines.set(uePoint(from, this.matrix), at)
     this.lines.set(uePoint(to, this.matrix), at + 3)
     this.lines.set(tint, at + 6)
@@ -127,7 +146,7 @@ export class TacticalScene {
       this.line(below, at, faded(team, 0.8), 2)
       this.ring(below, 52, faded(team, 0.65))
     }
-    if (p.temporary === 'down' || !options.sightlines) return
+    if (p.temporary === 'down' || !options.sightlines || this.tactical) return
     const { yaw, pitch } = p.pose, eye = position(p.pose, 165 - pivot)
     const length = selected ? 1700 : 1000
     const aim = add(eye, scale(ueForward(yaw, pitch), length))
@@ -144,7 +163,8 @@ export class TacticalScene {
     const at = positionAt(e, frame.t)
     const z = at?.[2] ?? floor
     const point = ([x, y]: Point): Vec => [x, y, z]
-    const radius = e.radius ?? e.referenceRadius
+    const radius = e.radius ?? e.referenceRadius ??
+      eventReference(e, e.effectAgent ?? frame.players.find(p => p.id === e.p)?.agent ?? undefined)?.radiusCm
     const fade = e.fadeAt !== undefined && e.end !== undefined ?
       clamp((e.end - frame.t) / Math.max(1, e.end - e.fadeAt), 0, 1) : 1
     if (e.kind === 'wall') {

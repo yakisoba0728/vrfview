@@ -1,4 +1,6 @@
 import classes from '../classes.js'
+import { finite, record } from '../model.js'
+import type { ReplayEvent } from '../model.js'
 import { byInventory, labelFor } from '../names.js'
 import type { AbilitySlot } from '../names.js'
 import { check, documentRoot, list, name, numberIn, object, readCalibration } from './read.js'
@@ -114,6 +116,27 @@ export function parseAbilitySpecs(input: unknown): AbilitySpecs {
 
 export function loadAbilitySpecs(source?: CalibrationSource) {
   return readCalibration(source, parseAbilitySpecs)
+}
+
+/** A v1 specKey is an opaque key into the bundled catalogue, never a class path
+ * or a number supplied by the replay. Older bundles and catalogues omit it. */
+export function eventReference(event: ReplayEvent, agent?: string) {
+  const key = 'specKey' in event && event.specKey
+  const catalog: unknown = 'reference' in classes && classes.reference
+  if (typeof key !== 'string' || key.length > 24 || !record(catalog) || catalog.schemaVersion !== 1 ||
+      catalog.status !== 'reviewed' || !record(catalog.classKeys) ||
+      !Object.hasOwn(catalog.classKeys, key)) return
+  const binding = catalog.classKeys[key]
+  if (!Array.isArray(binding)) return
+  const [code, , className, slot, kind] = binding
+  if (typeof className !== 'string' || typeof code !== 'string' || kind !== event.kind ||
+      event.slot !== undefined && byInventory[event.slot] !== slot ||
+      agent && labelFor('agents', agent) !== labelFor('agents', code)) return
+  // The existing placement catalogue gives a display radius for keyed smokes
+  // even without a sidecar. Do not turn timing or maximum-distance rows into areas.
+  const placement = classes.placements[className]
+  const radius = kind === 'smoke' && placement?.[0] === code && placement[1] === kind ? placement[3] : undefined
+  return { className, agent: labelFor('agents', code), radiusCm: finite(radius) && radius > 0 ? radius : undefined }
 }
 
 // Display sizes in metres for unknown dimensions. A zero duration means no clock was observed.

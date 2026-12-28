@@ -14,6 +14,24 @@ void main() {
   gl_Position = view * vec4(position, 1.0);
 }`
 
+// Mesh colors are straight-alpha display values. Keep both sides of translucent
+// shells visible, including the inner surface in a first-person view.
+export const tacticalFragment = `#version 300 es
+precision highp float;
+in vec3 point;
+in vec3 axis;
+in vec4 vertexColor;
+uniform vec3 eye;
+out vec4 result;
+void main() {
+  vec3 normal = normalize(axis);
+  float rim = max(0.0, 1.0 - abs(dot(normal, normalize(eye - point))));
+  rim *= rim;
+  float direct = max(0.0, dot(normal, normalize(vec3(0.65, 1.0, 0.38))));
+  vec3 lit = vertexColor.rgb * (0.74 + 0.34 * direct) + 0.15 * rim;
+  result = vec4(lit, vertexColor.a * (0.92 + 0.28 * rim));
+}`
+
 const material = `
 precision highp float;
 in vec4 vertexColor;

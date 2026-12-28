@@ -1,5 +1,7 @@
 import { findMapCalibration } from '../calibration/map-calibration.js'
 import type { MapCalibration, MapCalibrationPack } from '../calibration/map-calibration.js'
+import type { ReplayEvent } from '../model.js'
+import { utility } from '../playback.js'
 import type { Frame, Replay } from '../playback.js'
 import { writeAbilityGeometry } from './abilities3d.js'
 import type { AbilityOptions } from './abilities3d.js'
@@ -34,12 +36,17 @@ export type FrameOptions = Omit<AbilityOptions, keyof TacticalConfig> & Omit<Lab
 export class Tactical3DLayer {
   private readonly batches = new Batches()
   private readonly originCm: number
+  private readonly otherMotion: ReplayEvent[][]
   readonly map?: MapCalibration
   readonly director: BroadcastDirector
 
   constructor(private readonly replay: Replay, private readonly config: TacticalConfig = {}) {
     this.map = config.map ?? findMapCalibration(config.calibration, replay.data.map)
     this.originCm = config.originCm ?? (replay.data.provenance.source === 'synthetic' ? 0 : 100)
+    // The playback frame already indexes utility. A dropped Spike or a
+    // proxy carrier can have motion too, outside that list of effects.
+    this.otherMotion = replay.events.map(events => events.filter(e => e.motion && !e.targeting &&
+      !e.emptyPatch && !utility.has(e.kind) && e.kind !== 'ability' && e.kind !== 'ultimate'))
     this.director = new BroadcastDirector(replay, { map: this.map, originCm: this.originCm, aspect: config.aspect })
   }
 
@@ -52,7 +59,7 @@ export class Tactical3DLayer {
     batches.reset()
     const volumes = this.map ? writeMapVolumes(batches, this.map, { ...options, timeMs: frame.t, round: frame.round }) :
       { beacons: [], barrierOpacity: 0, clipY: undefined }
-    const { anchors, spike, insideSmoke } = writeAbilityGeometry(batches, this.replay, frame, opts)
+    const { anchors, spike, insideSmoke } = writeAbilityGeometry(batches, this.replay, frame, opts, this.otherMotion[frame.index])
     const labels = view && options.labels !== false ?
       layoutLabels(view, frame, { anchors, spike, beacons: volumes.beacons }, opts) : []
     return { ...batches.view(), ...volumes, labels, effects: anchors, spike, insideSmoke,

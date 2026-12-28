@@ -21,7 +21,7 @@ import { roundEntry } from './time.js'
 import { Replay } from './playback.js'
 import type { Heat } from './playback.js'
 import type { Viewer3D } from './view3d/index.js'
-import type { MapSource } from './view3d/map-loader.js'
+import type { MapSelection } from './view3d/map-loader.js'
 
 const query = new URL(location.href).searchParams
 const requested = query.get('bundle')
@@ -34,7 +34,7 @@ let animation = 0, toastTimeout = 0
 let imageryDirty = false
 let pointer: BoardInput
 let viewer: Viewer3D | undefined
-let map3d: MapSource | null | undefined
+let map3d: MapSelection | null | undefined
 let want3d = query.get('view') === '3d', viewRequest = 0
 const assetKey = 'vrfview:runtime-imagery'
 let assetsEnabled = query.get('assets') !== 'off'
@@ -109,7 +109,7 @@ async function switchView(show: boolean, files?: File[]) {
     showStage()
     const pack = query.get('maps3d')
     // Local map packs stay on the viewer origin even when external imagery is off.
-    viewer.start(pack === 'off' ? null : pack ?? '', map3d, files)
+    viewer.start(pack === 'off' ? null : pack ?? '', map3d, files, query.get('cal'))
   } catch (reason) { if (request === viewRequest) viewFailed(reason) }
 }
 
@@ -126,9 +126,7 @@ function render(now: number) {
   }
   const frame = transport.tick(now)
   const timeline = hud.timeline.measure()
-  if (viewer) {
-    try { viewer.draw(frame, now) } catch (reason) { viewFailed(reason) }
-  } else {
+  if (!viewer) {
     board.draw(frame, now)
     pointer.refreshHover()
     maps.annotate()
@@ -137,7 +135,11 @@ function render(now: number) {
     setDisabled('undo', empty)
     setDisabled('clear', empty)
   }
+  // The 3D label layout reserves the current follow and event cards.
   hud.update(frame, timeline)
+  if (viewer) {
+    try { viewer.draw(frame, now) } catch (reason) { viewFailed(reason) }
+  }
   if (transport.running || (viewer ? viewer.animating : board.animating)) refresh()
 }
 function setTool(tool: Tool) {
@@ -252,7 +254,7 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   board.hideResults = input('hide-results').checked
   hud = new Hud(board)
   transport = new Transport(board, hud, {
-    refresh, showStage, cancel: () => { pointer.cancel(); viewer?.cancel() },
+    refresh, showStage, cancel: () => { pointer.cancel(); viewer?.seek() },
     blocked: () => maps?.calibrating || dialog.open,
   }, start)
   maps = new MapControls(board, {
@@ -294,7 +296,11 @@ const reader = new ReplayReader({
 })
 
 fileControls({
-  replay: files => reader.read(files),
+  replay: files => {
+    // A drop with only 3D sidecars has no GLB or manifest for fileControls to identify.
+    if (files.every(f => /^(?:map-calibration|ability-specs)\.json$/i.test(f.name))) void switchView(true, files)
+    else reader.read(files)
+  },
   map3d: files => void switchView(true, files),
   image: file => { if (want3d) void switchView(false); return maps.open(file).then(syncLayers) },
   calibration: file => maps.import(file),
