@@ -339,6 +339,7 @@ async function evidence(client, work, lang) {
     await select(panel,family)
     const contents=await text('evidence-records')
     assert.ok(contents.includes(snippet), [lang,family,contents].join(' '))
+    if (family === 'activeEffects') assert.ok(contents.includes(format(lang,'effectCloud')))
     assert.ok(await js('Array.from(document.querySelectorAll("[data-record]")).every(b=>b.getAttribute("aria-label")?.length>5)'))
   }
   await select(panel,'wallPaths')

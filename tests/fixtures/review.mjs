@@ -24,7 +24,7 @@ export function synthetic() {
       ultUses:[{t:195,p:1},{t:195,p:1,repeatOf:0},{t:201}],
       orbPickups:[{t:195,p:2,at:[250,100,50]}],
       skillLineage:[{t:300,event:2,instigator:2,owner:1,hops:2}],
-      activeEffects:[{t:300,end:2300,event:2,p:2},{t:2400,event:2,p:2}],
+      activeEffects:[{t:300,end:2300,event:2,p:2,signal:'cloud'},{t:2400,event:2,p:2}],
       transitions:[{t:0,r:1,phase:'buy'},{t:100,r:1,phase:'live'},{t:4900,r:1,phase:'post'},
         {t:5000,r:1,phase:'result'}],
       votes:[{t:0,kind:'timeout',team:'Red',states:[{t:0,code:1},{t:20,code:3}],yes:4,no:0,needed:4,thresholdMet:true},

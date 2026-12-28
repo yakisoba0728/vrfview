@@ -66,7 +66,11 @@ export function describe(board: Board, item: Observation, through: number) {
       const { owner, instigator, hops } = item.row
       return join(event(item.row.event), owner && t('skillOwner', who(owner)), instigator && t('skillInstigator', who(instigator), tally(hops)))
     }
-    case 'activeEffects': return join(event(item.row.event), item.row.p && who(item.row.p), end)
+    case 'activeEffects': {
+      const { signal, p } = item.row
+      const label = signal && t(({ screen: 'effectScreen', cloud: 'effectCloud', burrowed: 'effectBurrowed' } as const)[signal])
+      return join(event(item.row.event), label, p && who(p), end)
+    }
     case 'transitions': {
       const { phase } = item.row
       if (phase === 'buy') return phaseName('BUY')

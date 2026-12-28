@@ -21,6 +21,7 @@ APIS = {
     "item_custody": "extract_item_custody.py",
     "ultimate_evidence": "ultimate_evidence.py",
     "ability_lineage": "ability_lineage.py",
+    "effect_phases": "extract_effect_phases.py",
 }
 FAILURES = (
     ValueError,

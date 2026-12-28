@@ -186,10 +186,82 @@ def lineage(root):
     return {"receipts": receipts, "unmatched": unmatched, "refused": len(history.refused)}
 
 
+def phase_endpoint(life, signal, role, on):
+    point = signal.at
+    check(signal.role == role and signal.on is on)
+    check(point.actor == life.actor and point.channel == life.channel and life.includes(point))
+    result = {"t": point.time_ms, "packet": point.packet_id, "row": point.row}
+    if role == "screen":
+        # WallActivated must precede the matching component state in one packet.
+        second = signal.component
+        check(second and second.component and second.actor == life.actor and second.channel == life.channel)
+        check(second.row > point.row and second.clock() == point.clock() and life.includes(second))
+        result.update(component=second.component, pair=second.row)
+    elif role == "cloud":
+        # Count a continuous command only on this receiver, never from its duration setting.
+        loop = signal.loop
+        if on:
+            check(loop and loop.anchor == point)
+        elif loop:
+            stop = loop.stop
+            check(
+                stop
+                and stop.actor == life.actor
+                and stop.channel == life.channel
+                and stop.time_ms == point.time_ms
+            )
+            check(stop.row > point.row and stop.packet_id >= point.packet_id and life.includes(stop))
+            result["stop"] = stop.row
+    return result
+
+
+def phases(root):
+    import extract_effect_phases
+
+    history = extract_effect_phases.build(root, with_blinds=False, with_effects=False)
+    check(history.blinds is None and history.effects is None)
+    receipts, unmatched = [], 0
+    for span in history.spans:
+        role, life = span.role, span.lifetime
+        if role == "draining":
+            continue  # Fuel consumption cannot establish an effect area.
+        check(role in ("screen", "cloud", "burrowed"))
+        start = phase_endpoint(life, span.first, role, True)
+        end = None
+        if span.end:
+            check(span.censored is None)
+            closed = phase_endpoint(life, span.end, role, False)
+            check(closed["row"] > start["row"] and closed["packet"] >= start["packet"])
+            if closed["t"] <= start["t"]:
+                # Millisecond timestamps cannot resolve a zero-length pair.
+                unmatched += 1
+                continue
+            if role != "cloud" or span.first.loop == span.end.loop:
+                end = closed
+        else:
+            check(span.censored in ("closed", "stream_end", "invalidated", "clock"))
+        receipts.append(
+            {
+                "signal": role,
+                "actor": life.actor,
+                "opening": life.opening,
+                "channel": life.channel,
+                "start": start,
+                "end": end,
+            }
+        )
+    return {"receipts": receipts, "unmatched": unmatched, "refused": len(history.refused)}
+
+
 if __name__ == "__main__":
     name, tools, folder, destination = sys.argv[1:]
     sys.path.insert(0, tools)
-    producers = {"item_custody": custody, "ultimate_evidence": orbs, "ability_lineage": lineage}
+    producers = {
+        "item_custody": custody,
+        "ultimate_evidence": orbs,
+        "ability_lineage": lineage,
+        "effect_phases": phases,
+    }
     result = producers[name](Path(folder))
     with Path(destination).open("x", encoding="utf-8") as output:
         json.dump(dict(schema_version=1, producer=name, **result), output, allow_nan=False)

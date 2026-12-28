@@ -15,7 +15,7 @@ const reports: Record<string, MessageKey> = {
   lives: 'reportLives', spike_carrier: 'reportCarrier', spike_interactions: 'reportAttempts', active_effects: 'reportEffects',
   armor: 'reportArmor', damage_events: 'reportDamage', firing: 'reportFiring', blinds: 'reportBlinds',
   wall_paths: 'reportWalls', match_observations: 'reportMatch', ultimate_balance: 'reportBalance',
-  item_custody: 'reportCustody', ability_lineage: 'reportSkills', effect_phases: 'reportSkills', ultimate_evidence: 'reportOrbs',
+  item_custody: 'reportCustody', ability_lineage: 'reportSkills', effect_phases: 'reportPhases', ultimate_evidence: 'reportOrbs',
   patch_geometry: 'reportGeometry', ground_volumes: 'reportGround', cellular_patches: 'reportCells',
 }
 const statuses: Record<string, MessageKey> = {

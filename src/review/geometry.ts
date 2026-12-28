@@ -70,10 +70,16 @@ export function skillLineage(c: Context, value: unknown) {
 export function activeEffects(c: Context, value: unknown) {
   const ends = new Map<number, number>()
   return c.ordered<ActiveEffect>(value, r => {
-    strict(r, 't end event p')
+    strict(r, 't end event p signal')
     const t = c.clock(r.t), event = effect(c, t, r.event), end = c.interval(t, r.end)
+    const signal = optional(r.signal, v => token(v, 'screen', 'cloud', 'burrowed'))
+    if (signal) {
+      const e = c.bundle.events[event]
+      check(e.kind === { screen: 'wall', cloud: 'smoke', burrowed: 'trap' }[signal] &&
+        (end === undefined || e.end === undefined || end <= e.end))
+    }
     check((ends.get(event) ?? -1) <= t)
     ends.set(event, end ?? Infinity)
-    return { t, end, event, p: optional(r.p, c.player) }
+    return { t, end, event, signal, p: optional(r.p, c.player) }
   })
 }

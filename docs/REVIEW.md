@@ -47,6 +47,10 @@ Check **More → Replay details** for extractor and layer coverage. Solid dots a
 
 **설정·정보 → 데이터 정보**에서 도구별 상태와 기록 범위를 확인하세요. 장벽의 점과 실선은 실측 위치이며 파선은 예정 또는 추정 경로입니다. 지점만으로 폭이나 지속 시간을 알 수 없습니다. 무기 전달과 자신이 떨어뜨린 무기의 회수는 따로 셉니다. 구슬 획득만으로 포인트 증가량을 알 수 없습니다. 소유자와 스킬 유발자는 서로 다를 수 있습니다.
 
+When the trusted tools include `extract_effect_phases.py`, **Active effect windows** identifies paired screen flags, the smoke loop and the burrowed state as separate signals. A closed window needs both endpoints on the same actor. An open start remains a tick. Actor removal, fuel use and configured duration cannot establish a stop, visibility, contact or damage.
+
+신뢰하는 도구에 `extract_effect_phases.py`가 있으면 **효과 활성 구간**에 장막 활성 신호 쌍, 연막 효과 반복 재생, 잠복 상태를 구분해 표시합니다. 같은 객체에서 시작과 종료가 모두 확인되어야 구간으로 그립니다. 종료 시점을 모르면 시작점만 표시합니다. 객체 제거, 연료 소모량이나 설정된 지속 시간만으로 종료 시점, 시야, 접촉 또는 피해를 판단할 수 없습니다.
+
 ## Extension contract · 확장 형식
 
 Add this top-level member to the [minimal v1 example](BUNDLE_SCHEMA.md#minimal-working-example). The rest of the document stays unchanged.
@@ -78,7 +82,7 @@ Add this top-level member to the [minimal v1 example](BUNDLE_SCHEMA.md#minimal-w
 | `gunRequests` | Make, cancel and fulfill calls. Only an exact purchase link identifies a buyer. · 요청, 취소, 처리와 검증된 대리 구매입니다. |
 | `weaponDrops`, `weaponPickups`, `transfers` | Optional `drop`, `pickup` and `request` links. Transfers require different holders. · 무기 놓기와 줍기를 연결하며 소유자가 바뀌어야 전달입니다. |
 | `ultSteps`, `ultUses`, `orbPickups` | Held and acquired writes, interrupted sequences, server markers including repeats, and reciprocal orb receipts. · 포인트 기록, 끊긴 구간, 반복을 포함한 사용 신호, 구슬 획득입니다. |
-| `skillLineage`, `activeEffects` | A core event with an observed Owner or a one- or two-link Instigator chain. Only observed activation signals support windows. · 소유자와 한두 단계의 유발자 연결을 구분합니다. 활성 구간은 실제 신호로만 확인합니다. |
+| `skillLineage`, `activeEffects` | An observed Owner or a one- or two-link Instigator chain. Windows link a core event and may identify a `signal` of `screen`, `cloud` or `burrowed`. · 소유자와 한두 단계의 유발자 연결을 구분합니다. 활성 구간은 기본 이벤트에 연결하며 장막, 연막 또는 잠복 신호를 기록할 수 있습니다. |
 | `transitions`, `votes`, `timeouts`, `timerPauses` | Phase and vote history, timeout intervals and clock pause writes. · 단계 변경, 투표 과정, 타임아웃과 타이머 정지 기록입니다. |
 | `matchEnd` | Played totals and outcome basis with separate score awards and an optional vote link. · 진행한 라운드의 점수와 별도로 부여된 점수를 구분합니다. |
 | `spikeClocks` | One plant link, sample counts, unreadable values, increases and optional verified terminal. · 설치별 시계 표본, 판독 불가 및 증가 횟수와 검증된 종료입니다. |

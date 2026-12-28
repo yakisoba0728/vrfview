@@ -68,6 +68,14 @@ def _vertex(row, route, function):
 
 
 def _activation(c, actor, life, start, round_):
+    if c.phases is not None:
+        result = []
+        for span in c.phases.get((actor, life.opening), ()):
+            if span["signal"] == "screen" and span["t"] >= start and c.segment(span["t"]) is round_:
+                result.append({k: v for k, v in span.items() if k != "signal"})
+        if not result and c.bindings and c.bindings.values(life, "WallActivated"):
+            c.lose("NoLink")
+        return result
     on = None
     intervals = []
     if not c.bindings:

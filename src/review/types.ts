@@ -25,7 +25,7 @@ export type PointStep =
 export type Use = { t: number, p?: number, repeatOf?: number }
 export type Pickup = { t: number, p: number, at?: Vec }
 export type Lineage = { t: number, event: number, owner?: number, instigator?: number, hops?: 1 | 2 }
-export type ActiveEffect = Window & { event: number, p?: number }
+export type ActiveEffect = Window & { event: number, p?: number, signal?: 'screen' | 'cloud' | 'burrowed' }
 export type Transition = { t: number, r: number, phase: 'reset' | 'buy' | 'live' | 'post' | 'switch' | 'result' }
 export type Vote = {
   t: number, kind: 'timeout' | 'draw' | 'surrender', stage?: 1 | 2 | 3

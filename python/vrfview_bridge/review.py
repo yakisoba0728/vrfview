@@ -9,9 +9,10 @@ import pyarrow as pa
 
 from .review_custody import drops, orbs, pickups, transfers
 from .review_match import completion, pauses, requests, timeouts, transitions, votes
+from .review_phases import collect_phases, windows
 from .review_points import steps, uses
 from .review_receipts import FAILURES, MAX_ROWS, MAX_SAMPLES, integer, require, rows
-from .review_skills import collect_skills, lineages, windows
+from .review_skills import collect_skills, lineages
 from .review_walls import paths
 from .source import finite, timestamp
 
@@ -51,6 +52,8 @@ class Projection:
         self.loss = Counter()
         self.votes, self.purchases, self.releases = {}, {}, {}
         self.bindings = None
+        self.phases = None
+        self.phase_loss = Counter()
 
     def segment(self, t):
         i = bisect_right(self.starts, integer(t)) - 1
@@ -253,12 +256,14 @@ def attach_review(bundle, core, reports):
     if (
         "active_effects" in core.views
         or "ability_lineage" in reports
+        or "effect_phases" in reports
         or reports.get("wall_paths", {}).get("points")
     ):
         try:
             c.bindings = collect_skills(c)
         except (*FAILURES, pa.ArrowException):
             c.provenance["diagnostics"]["review_skillLineage_Rejected"] = 1
+    collect_phases(c)
     source = {
         "wallPaths": (paths, "wall_paths" in reports),
         "gunRequests": (requests, match.get("gun_requests") is not None),
@@ -269,7 +274,7 @@ def attach_review(bundle, core, reports):
         "ultSteps": (steps, balance),
         "ultUses": (uses, balance),
         "skillLineage": (lineages, c.bindings is not None),
-        "activeEffects": (windows, c.bindings is not None),
+        "activeEffects": (windows, c.phases is not None or c.bindings is not None),
         "transitions": (transitions, bool(match) or "rounds" in core.views),
         "votes": (votes, match.get("voting") is not None),
         "timeouts": (timeouts, match.get("voting") is not None),

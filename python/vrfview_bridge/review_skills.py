@@ -251,22 +251,3 @@ def lineages(c):
             else:
                 c.lose("NoLink")
     return sorted(output, key=lambda item: (item["t"], item["event"]))
-
-
-def windows(c):
-    output = []
-    for path in c.review.get("wallPaths", ()):
-        for active in path.get("active", ()):
-            same = [i for i in path.get("baseEvents", ()) if c.data["events"][i]["t"] == active["t"]]
-            if len(same) != 1:
-                c.lose("NoLink")
-                continue
-            row = {"event": same[0], **active}
-            if "end" not in active:
-                c.lose("NoLink")
-            output.append(row)
-    # Wall writes describe only this screen route. Do not treat other actor lifetimes as activation.
-    if not output:
-        return None
-    c.lose("Unsupported")
-    return sorted(output, key=lambda item: (item["t"], item["event"]))

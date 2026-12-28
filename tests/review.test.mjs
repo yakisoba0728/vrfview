@@ -56,7 +56,8 @@ for (const [family,mutations] of Object.entries({
   ultUses:[u=>u[1].repeatOf=1,u=>u[1].p=2,u=>u[0].payload='opaque',u=>u[1].t++],
   orbPickups:[p=>p[0].at=[1,2],p=>p[0].p=0,p=>p[0].amount=1],
   skillLineage:[s=>s[0].event=1,s=>s[0].hops=3,s=>delete s[0].instigator,s=>s[0].t=299,s=>s[0].t=2700],
-  activeEffects:[a=>a[0].end=2500,a=>a[0].event=10,a=>a[0].end=300,a=>a[0].t=299,a=>a[1].t=2700],
+  activeEffects:[a=>a[0].end=2500,a=>a[0].event=10,a=>a[0].end=300,a=>a[0].t=299,a=>a[1].t=2700,
+    a=>a[0].signal='screen',a=>a[0].signal='burrowed',a=>a[0].signal='draining',a=>Object.assign(a[1],{signal:'cloud',end:2800})],
   transitions:[t=>t[0].r=0,t=>t[1].t=101,t=>t[2].t=4899,t=>t.push({...t[3]})],
   votes:[v=>v[0].states[1].code=1,v=>v[0].states[0].t=1,v=>v[0].no=11,v=>v[0].thresholdMet=false,
     v=>v[1].thresholdMet=false,v=>v[0].stage=1],
@@ -149,6 +150,28 @@ test('first write accounting never assumes a starting zero, a use or a point cos
   assert.deepEqual(rows.map(r=>r?.removed),[undefined,undefined,2,undefined,undefined])
   assert.equal(rows[0].held,0)
   assert.equal(rows[4].held,undefined)
+})
+
+test('screen, smoke loop and burrowed state observations require corresponding core kinds and bounded times',()=>{
+  const doc = synthetic()
+  doc.events.push({ t:4901, kind:'trap', end:4999 })
+  doc.review.activeEffects = [
+    { t:110, event:0, signal:'screen' },
+    { t:300, event:2, signal:'cloud', end:2700 },
+    { t:4902, event:4, signal:'burrowed', end:4999 },
+  ]
+  assert.deepEqual(readReview(validate(doc)).warnings,[])
+  const observed = new Observations(doc,doc.review).groups.get('activeEffects').items
+  const board = { replay:{data:doc} }
+  for (const [i,key] of ['effectScreen','effectCloud','effectBurrowed'].entries()) {
+    assert.ok(describe(board,observed[i],observed[i].t).includes(t(key)))
+    assert.ok(describe(board,observed[i],observed[i].t).includes(t('endUnknown')))
+  }
+  doc.review.activeEffects[2].end = 5000
+  const bad=readReview(validate(doc))
+  assert.deepEqual(bad.warnings,[{family:'activeEffects',reason:'invalid'}])
+  assert.equal(bad.review.activeEffects,undefined)
+  assert.ok(bad.review.wallPaths)
 })
 
 test('outcome clocks, linked votes, transfers and unknown counts obey the reveal boundary',()=>{
