@@ -105,6 +105,74 @@ async function measure() {
   return {mounted,samples,tests,followFrames:times.draw.length-before,times}
 }
 
+// Supersede a query after it posts a continuation but before the next task runs.
+// Count both ends of every real channel, including the cancelled job.
+async function querySlices() {
+  const { CoachingEngine } = await import('./coaching/index.js')
+  const select = id => document.getElementById('review-' + id)
+  const open = document.getElementById('review')
+  if (select('panel').hidden) open.click()
+  const apply = mode => {
+    select('mode').value = mode
+    select('apply').click()
+  }
+  const run = mode => new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error('Coaching query did not settle')), 30000)
+    const observer = new MutationObserver(() => {
+      if (select('export').disabled) return
+      clearTimeout(timeout)
+      observer.disconnect()
+      resolve()
+    })
+    observer.observe(select('export'), { attributes: true, attributeFilter: ['disabled'] })
+    apply(mode)
+  })
+  const start = CoachingEngine.prototype.start, channel = window.MessageChannel
+  const finished = [], live = new Set()
+  let cancelled = 0, stale = 0, steps = 0, ports = 0, replace = true
+  window.MessageChannel = class extends channel {
+    constructor() {
+      super()
+      for (const port of [this.port1,this.port2]) {
+        ports++
+        live.add(port)
+        const close = port.close.bind(port)
+        port.close = () => { live.delete(port); close() }
+      }
+    }
+  }
+  CoachingEngine.prototype.start = function(...args) {
+    const job = start.apply(this,args)
+    let stopped = false
+    return {
+      cancel() { stopped = true; cancelled++; job.cancel() },
+      step(budget) {
+        steps++
+        if (stopped) stale++
+        const result = job.step(budget)
+        if (result) finished.push(result.grid.mode)
+        else if (replace) {
+          replace = false
+          queueMicrotask(() => apply('coverage'))
+        }
+        return result
+      },
+    }
+  }
+  try {
+    await run('positions')
+    const afterCancel = live.size
+    await run('positions')
+    const afterSuccess = live.size
+    window.MessageChannel = undefined
+    await run('firstloss')
+    return { cancelled, stale, steps, ports, afterCancel, afterSuccess, finished }
+  } finally {
+    window.MessageChannel = channel
+    CoachingEngine.prototype.start = start
+  }
+}
+
 const directory=mkdtempSync(join(tmpdir(),'viewer-perf-'))
 const data=workload(true)
 const {server,base}=await viewerServer(gzipSync(JSON.stringify(data)))
@@ -127,7 +195,13 @@ try {
     values.sort((a,b)=>a-b)
     stats[key]=[values.length,...[values[Math.floor(values.length*.95)],values.at(-1)].map(n=>Math.round(n*100)/100)]
   }
-  console.log(JSON.stringify({mounted,samples,tests,followFrames,stats}))
+  const slices=await js('('+querySlices.toString()+')()')
+  console.log(JSON.stringify({mounted,samples,tests,followFrames,stats,slices}))
+  assert.deepEqual(slices.finished,['coverage','positions','firstloss'])
+  assert.equal(slices.cancelled,1)
+  assert.equal(slices.stale + slices.afterCancel + slices.afterSuccess,0)
+  assert.equal(slices.ports,6)
+  assert.ok(slices.steps>4)
   assert.ok(mounted<=64)
   for(const [key,pass] of Object.entries(tests)) assert.ok(pass,key)
   assert.deepEqual(faults,[])

@@ -28,6 +28,7 @@ export class CoachingPanel {
   private quick = false
   private applied = false
   private timer = 0
+  private continuation?: MessageChannel
   private job?: CoachingJob
   private snapshot?: CoachingSnapshot
   private prior?: Sample
@@ -293,10 +294,19 @@ export class CoachingPanel {
     if (this.panel.hidden && this.board.fightGuide) this.showFight(true)
   }
 
+  private finishSlices() {
+    if (!this.continuation) return
+    this.continuation.port1.onmessage = null
+    this.continuation.port1.close()
+    this.continuation.port2.close()
+    this.continuation = undefined
+  }
+
   private discard() {
     this.output?.release()
     this.request++
     clearTimeout(this.timer)
+    this.finishSlices()
     this.job?.cancel()
     this.job = this.snapshot = this.warning = this.cell = undefined
     this.pendingCell = undefined
@@ -315,7 +325,20 @@ export class CoachingPanel {
         this.job ??= this.engine.start(this.filter, { playhead, hideWinners: board.hideResults, generation,
           weapons, gear, bounds: board.camera.bounds, mode: this.mode, raster: true })
         const result = this.job.step(0.75)
-        if (!result) { this.timer = window.setTimeout(step, 0); return }
+        if (!result) {
+          // A chain of nested timers incurs a 4 ms delay on every subsequent slice.
+          // Queue one ordinary task at a time so input and paints can still run.
+          if (typeof MessageChannel !== 'function') this.timer = window.setTimeout(step, 0)
+          else {
+            if (!this.continuation) {
+              this.continuation = new MessageChannel()
+              this.continuation.port1.onmessage = step
+            }
+            this.continuation.port2.postMessage(null)
+          }
+          return
+        }
+        this.finishSlices()
         this.job = undefined
         const a = this.baseline?.scope, b = result.scope
         if (a && (a.team !== b.team || a.side !== b.side || a.individual !== b.individual)) this.clearBaseline()
