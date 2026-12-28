@@ -33,16 +33,23 @@ function resetAt(rounds: Round[], i: number, events: ReplayEvent[][], credits: S
   return false
 }
 
-export function indexLives({ players, rounds, events, states }: Pick<Bundle, 'players' | 'rounds' | 'events' | 'states'>) {
+type Source = Pick<Bundle, 'players' | 'rounds' | 'events' | 'states'> & Partial<Pick<Bundle, 'provenance'>>
+
+export function indexLives({ players, rounds, events, states, provenance }: Source) {
   const byRound: ReplayEvent[][] = rounds.map(() => [])
   const uncertainAt = rounds.map(() => Infinity)
+  let unplaced = provenance?.diagnostics.unknownRevive ?? 0
   for (const e of events) {
     if (e.estimate && (e.kind === 'kill' || e.kind === 'revive')) continue
     const i = roundIndex(rounds, e.t)
     if (!inRound(rounds, i, e.t)) continue
     byRound[i].push(e)
+    if (e.kind === 'revive' && !e.p) unplaced--
     if (e.kind === 'kill' && !e.target || e.kind === 'revive' && !e.p) uncertainAt[i] = Math.min(uncertainAt[i], e.t)
   }
+  // Older producers can report an unresolved target without a timed marker.
+  // A missing caster (unknownReviver) does not invalidate the target.
+  if (unplaced > 0) uncertainAt.fill(0)
   const teams = new Map(players.map(p => [p.id, p.team]))
   const stats = new Map(players.map(p => [p.id, [] as Stats[]]))
   const returns = new Map(players.map(p => [p.id, [] as ReplayEvent[]]))

@@ -157,6 +157,29 @@ class ProjectionTests(ExportCase):
         revive = next(e for e in doc["events"] if e["kind"] == "revive")
         self.assertEqual(revive, {"kind": "revive", "t": 1000, "p": 2, "caster": 1})
 
+    def test_mismatched_reported_revival_binding_keeps_anonymous_timestamp(self):
+        extractor(
+            self.root,
+            "lives",
+            {
+                "calls.ndjson": [
+                    {
+                        "status": "decoded",
+                        "time_ms": 1000,
+                        "function": "MulticastReceivePlayerResurrectEvent",
+                        "target": {"player_state_net_guid": 2, "character_net_guid": 12},
+                        "caster": {"player_state_net_guid": 8},
+                    }
+                ]
+            },
+        )
+        data = pack(self.root, tools=self.root)
+        self.assertEqual(
+            [e for e in data["events"] if e["kind"] == "revive"], [{"kind": "revive", "t": 1000}]
+        )
+        self.assertEqual(data["provenance"]["diagnostics"]["unknownRevive"], 1)
+        self.assertEqual(data["provenance"]["layers"]["revive"], "partial")
+
     def test_reported_life_transitions_keep_adjacent_movement_before_sampling(self):
         point = self.read("movement")[1]
         times = [930, 941, 951, 956, 960, 965, 970, 990, 995, 999, 1000, 1005, 1010]
@@ -741,10 +764,10 @@ class ProjectionTests(ExportCase):
 
     def test_switch_at_entry_resets_one_boundary_with_paired_grants(self):
         rounds = [
-            dict(sourceNumber=i, start=100 * i, end=100 * i + 100, live=100 * i + 10, attack=side)
+            {"sourceNumber": i, "start": 100 * i, "end": 100 * i + 100, "live": 100 * i + 10, "attack": side}
             for i, side in enumerate(("Red", "Red", "Blue", "Red"))
         ]
-        grants = [dict(t=t, p=p, credits=800) for t in (200, 300) for p in (1, 2)]
+        grants = [{"t": t, "p": p, "credits": 800} for t in (200, 300) for p in (1, 2)]
         switch = [{"t": 200, "kind": "switch"}]
         self.assertEqual(
             list(_resets(rounds, switch, [1, 2], grants)), [(200, 1, "reset"), (200, 2, "reset")]

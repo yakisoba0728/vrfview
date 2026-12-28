@@ -116,6 +116,7 @@ function* tradeIndex(replay: Replay, scope: SelectedRound, killObservedThrough =
   const temporary = new Map<number, number>()
   const breaks = new Map<number, number>()
   const events = replay.events[index]
+  const uncertain = replay.lives.uncertainAt[index]
   let state = upperBound(states, round.start - 1)
   function interrupt(id: number | undefined, t: number, death = false) {
     if (id === undefined) {
@@ -179,7 +180,7 @@ function* tradeIndex(replay: Replay, scope: SelectedRound, killObservedThrough =
       yield
       const p = e.p!, target = e.target!
       const death = lastAt(replay.lives.stats.get(p)!, t)?.death
-      const ambiguous = dying.has(p) || death && death.t >= round.start ||
+      const ambiguous = t >= uncertain || dying.has(p) || death && death.t >= round.start ||
         conflicts.has(target) || breaks.get(p) === t || breaks.get(target) === t
       const chain = recent.get(target)
       // A verified interval can identify an earlier loss even if a later one exists.
@@ -194,7 +195,7 @@ function* tradeIndex(replay: Replay, scope: SelectedRound, killObservedThrough =
       } else if (round.tactics && e.tradeMs) {
         result.reportedWithoutLink.push({ round: round.number, t, responder: p, delayMs: e.tradeMs })
       }
-      const eligible = complete && end - t >= tradeWindowMs
+      const eligible = complete && end - t >= tradeWindowMs && t + tradeWindowMs < uncertain
       const loss: Loss = { row: { round: round.number, lossAt: t, killer: p, victim: target,
         fight: fight(replay, e, scope.through), status: 'missingObservationWindow', eligible },
         blocked: !!ambiguous || interrupted || count.get(p)! > 1 }

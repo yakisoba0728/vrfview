@@ -12,6 +12,19 @@ from vrfview_bridge.source import Export, sample_frames
 
 
 class DirectTests(FieldCase):
+    def test_missing_revive_target_preserves_time_separately_from_a_missing_caster(self):
+        self.rpc(600, 12, "MulticastReceivePlayerResurrectEvent", ResurrectedPlayer=999, ResurrectorPlayer=8)
+        self.rpc(900, 12, "MulticastReceivePlayerResurrectEvent", ResurrectedPlayer=8)
+        doc = self.project()
+        self.assertEqual(
+            [e for e in doc["events"] if e["kind"] == "revive"],
+            [{"kind": "revive", "t": 600}, {"kind": "revive", "t": 900, "p": 2}],
+        )
+        provenance = doc["provenance"]
+        self.assertEqual(provenance["diagnostics"]["unknownRevive"], 1)
+        self.assertEqual(provenance["diagnostics"]["unknownReviver"], 1)
+        self.assertEqual(provenance["layers"]["revive"], "partial")
+
     def test_round_result_resends_are_checked_by_index_actor_and_packet(self):
         first = {
             "RoundNumber": 0,

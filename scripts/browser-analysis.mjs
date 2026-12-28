@@ -222,6 +222,10 @@ async function longMatch(client, work, lang) {
   const { evaluate: js } = client
   const { check, click, file, key, resize, tick } = controls(client)
   const fixture = scenario()
+  for (let id=5; id<=9; id++) {
+    fixture.players.push({id, agent:null, team:id<8?'Red':'Blue', label:'Player '+id})
+    fixture.tracks.push({p:id, samples:[0,id*200,0,0,0,0]})
+  }
   fixture.map.name = 'Extended'
   fixture.rounds = Array.from({length:40}, (_,i) => {
     const start = i * 10000
@@ -233,6 +237,8 @@ async function longMatch(client, work, lang) {
   writeFileSync(path, JSON.stringify(fixture))
   await file('#file', [path])
   await check('document.getElementById("map-name").textContent === "Extended"')
+  const counts = () => js('["attack-count","defend-count"].map(id=>document.getElementById(id).textContent)')
+  assert.deepEqual(await counts(), ['5/5','4/4'])
   await js(`{const box=document.getElementById('hide-results')
     box.checked=true;box.dispatchEvent(new Event('change'))}`)
   const headings = () => js('Array.from(document.querySelectorAll("#strip span"),n=>n.textContent || n.title).filter(Boolean)')
@@ -258,6 +264,21 @@ async function longMatch(client, work, lang) {
     assert.equal(await js('document.activeElement.dataset.round'), '38')
     await click('[data-round="6"]')
     assert.deepEqual(await headings(), [])
+  }
+  fixture.map.name = 'Late arrival'
+  fixture.players.push({id:10,agent:null,team:'Blue',label:'Player 10'})
+  fixture.tracks.push({p:10,samples:[500,2000,0,0,0,0]})
+  fixture.events = [{t:650,kind:'revive'}]
+  fixture.provenance.diagnostics.unknownRevive=1
+  writeFileSync(path, JSON.stringify(fixture))
+  await file('#file',[path])
+  await check('document.getElementById("map-name").textContent === "Late arrival"')
+  assert.deepEqual(await counts(), ['—','—'])
+  assert.equal(await js('document.querySelector("#defend-count").title.includes('+JSON.stringify(format(lang,'aliveUnknown'))+')'), true)
+  for (const t of [500,650,510,200]) {
+    await js(`{const s=document.querySelector('#seek');s.value=${t};s.dispatchEvent(new Event('input'))}`)
+    await tick()
+    assert.deepEqual(await counts(), t>=500 && t<650 ? ['5/5','5/5'] : ['—','—'])
   }
 }
 

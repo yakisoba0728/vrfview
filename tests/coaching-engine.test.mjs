@@ -278,6 +278,21 @@ test('unknown coverage, censored streams and round ends never turn into failed r
   assert.equal(trades({ killObservedThrough: 1999 }).replies, 0)
 })
 
+test('a partial life stream blocks derived replies from the first unresolved return', () => {
+  const data = bundle([kill(1000),kill(1200,4,1)])
+  data.provenance.diagnostics.unknownRevive = 1
+  const missing = query(data).trades
+  assert.equal(missing.replies,0)
+  assert.equal(missing.rate.eligible,0)
+  data.events.push({ t:1600, kind:'revive' })
+  assert.equal(query(data).trades.replies,1)
+  data.events = [{ t:900, kind:'revive' },...data.events.slice(0,-1)]
+  assert.equal(query(data).trades.replies,0)
+  data.events[0].p=2
+  data.provenance.diagnostics = { unknownReviver:1 }
+  assert.equal(query(data).trades.replies,1)
+})
+
 test('life breaks, self, friendly, estimated, ambiguous and cross-round chains fail closed', () => {
   const a = kill(1000), b = kill(1400, 4, 1)
   for (const events of [

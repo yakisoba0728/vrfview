@@ -148,6 +148,8 @@ class Projection:
         for row in self.views.get("lives", ()):
             p = self.states.get(row["state"])
             if not p or p != self.pawns.get(row["body"]):
+                if row["function"] == "MulticastReceivePlayerResurrectEvent":
+                    self.revive(row["time_ms"], None, None)
                 continue
             if "instant" in row:
                 self.temporary(row["time_ms"], p, row["instant"])
@@ -164,8 +166,15 @@ class Projection:
                 self.diag["conflictingTeam"] += 1
 
     def revive(self, t, p, caster):
-        if p:
-            self.events.append(item(t=t, kind="revive", p=p, caster=self.states.get(caster)))
+        if not p:
+            # A timed, anonymous marker suspends exact life counts until the next setup.
+            self.diag["unknownRevive"] += 1
+            self.events.append({"t": t, "kind": "revive"})
+            return
+        source = self.states.get(caster)
+        if not source:
+            self.diag["unknownReviver"] += 1
+        self.events.append(item(t=t, kind="revive", p=p, caster=source))
 
     def temporary(self, t, p, instant):
         if instant is True:

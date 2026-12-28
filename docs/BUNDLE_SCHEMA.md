@@ -106,7 +106,7 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `kind` | Additional members and interpretation |
 | --- | --- |
 | `kill` | `p?`, `target?`, `at?`, `weapon?`, `head?`, `wallbang?`, `assists?`, `postPlant?` and `tradeMs?` (1–5000). A missing or self killer earns no kill. A self-attributed Spike death ends the life without adding a scoreboard death. |
-| `revive` | `p?` is the revived player and `caster?` identifies the rescuer. A new round also clears the death marker. |
+| `revive` | `p?` is the revived player and `caster?` identifies the rescuer. An unresolved target keeps the event time without assigning a player. A new round also clears the death marker. |
 | `damage` | `p?` dealt `amount?` to `target?`, who lost `taken?`. A separate `credit?` can identify the credited killer. Also `at?`, `lethal?`, `head?`, `wallbang?`, `weapon?` and `estimate?`. Never derive health by subtraction. |
 | `shot` | `p?`, `at?`, `vector?`, `extraVectors?`, `projectileCount?`, `weapon?`, `ammo?` and `burst?`. Among the first 15 numbered slots, `vector` holds the first valid direction and `extraVectors` the remaining valid directions in slot order. The independent nonnegative `projectileCount` can be zero or absent. Drawing a ray requires a recorded origin. One firing record stays one event. |
 | `smoke`, `ground`, `trap` | `at?`, `motion?`, `radius?`, `referenceRadius?`, `fadeAt?` and `end?`. Paired wire anchors can supply `points`. A ground radius is an outer extent. A verified zero scale with zero final count and no cells gives `emptyPatch: true` on a ground event. It stays in the log without a coverage shape. |
@@ -120,6 +120,8 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `fuse`, `progress` | `seconds?` records remaining fuse or measured defuse progress. Zero is a measurement. An explicit `null` clears it. An omitted fuse value preserves the last reading. A progress `section` of 0 resets the checkpoint and older progress, 1 records half, 2 marks completion and `null` clears the checkpoint. Omitting `section` preserves the last checkpoint. |
 | `defuse`, `explode` | `p?` and `at?`. These terminate the objective state. |
 | `switch` | An observed team switch marker. The round's `attack` field controls side assignment. |
+
+Exact alive counts require a current body observation or a recorded death for every listed participant. A death with no victim or a revival with no target suspends exact counts and clutch inference at its timestamp. An unplaced `unknownRevive` diagnostic with no matching marker leaves the timing uncertain throughout the recording. A missing caster alone (`unknownReviver`) preserves a verified target.
 
 Custody and attempts have independent lifetimes. At equal times the viewer applies custody, attempts and measured updates before terminal markers. An open plant has an unknown end and lasts at most until the known custody end, another objective transition or the end of the segment. Only a unique completed defuse ending exactly at the terminal marker can supply a missing operator. The gold ring uses measured fuse time. The teal arc uses recorded progress against seven seconds and honors the checkpoint. A dashed ring marks an attempt without measured progress.
 
