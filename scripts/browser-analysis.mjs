@@ -218,6 +218,49 @@ async function coaching(client, base, work, lang, prefix, data) {
   assert.ok(await js('document.querySelector("#heat-legend").hidden'))
 }
 
+async function longMatch(client, work, lang) {
+  const { evaluate: js } = client
+  const { check, click, file, key, resize, tick } = controls(client)
+  const fixture = scenario()
+  fixture.map.name = 'Extended'
+  fixture.rounds = Array.from({length:40}, (_,i) => {
+    const start = i * 10000
+    return { ...fixture.rounds[0], number:i+1, sourceNumber:i, start, live:start+100,
+      post:start+9000, end:start+10000, winner:i%2?'Blue':'Red',
+      attack:i<12 || i>=24 && i%2===0 ? 'Red':'Blue' }
+  })
+  const path = join(work,'extended.json')
+  writeFileSync(path, JSON.stringify(fixture))
+  await file('#file', [path])
+  await check('document.getElementById("map-name").textContent === "Extended"')
+  await js(`{const box=document.getElementById('hide-results')
+    box.checked=true;box.dispatchEvent(new Event('change'))}`)
+  const headings = () => js('Array.from(document.querySelectorAll("#strip span"),n=>n.textContent || n.title).filter(Boolean)')
+  for (const [width,height] of [[320,480],[931,480],[1500,920]]) {
+    await resize(width,height)
+    await click('[data-round="0"]')
+    assert.deepEqual(await headings(), [])
+    await click('[data-round="23"]')
+    assert.deepEqual(await headings(), [format(lang,'switch')])
+    await click('[data-round="38"]')
+    assert.deepEqual(await headings(), [format(lang,'halfLabel'), format(lang,'overtime')])
+    await js('document.querySelector("#strip .current").focus()')
+    await key('ArrowRight')
+    assert.equal(await js('document.activeElement.dataset.round'), '39')
+    assert.equal(await js('document.getElementById("round-number").textContent'), 'R40')
+    assert.ok(await js(`(()=>{const a=document.activeElement.getBoundingClientRect()
+      const s=document.querySelector('#strip').getBoundingClientRect()
+      return a.left>=s.left-1&&a.right<=s.right+1})()`))
+    await js(`{const s=document.getElementById('seek');s.value=s.max;s.dispatchEvent(new Event('input'))}`)
+    await tick()
+    assert.equal(await js('Number(document.querySelector("#seek").value)'), 400000)
+    await key('ArrowLeft')
+    assert.equal(await js('document.activeElement.dataset.round'), '38')
+    await click('[data-round="6"]')
+    assert.deepEqual(await headings(), [])
+  }
+}
+
 async function evidence(client, work, lang) {
   const { evaluate: js } = client
   const { check, tick, file, resize, pointerClick: click, select, key } = controls(client)
@@ -520,6 +563,7 @@ try {
   for (const domain of ['Page','Runtime','Log','DOM','Network']) await client.send(domain + '.enable')
   for (const [lang,prefix] of [['en','/'], ['ko','/vrfview/']]) {
     await coaching(client,base,work,lang,prefix,scenario())
+    await longMatch(client, work, lang)
     await evidence(client, work, lang)
     await comparison(client, work, lang)
     await sharing(client, lang)

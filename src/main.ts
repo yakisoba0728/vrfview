@@ -423,7 +423,11 @@ window.onkeydown = e => {
   }
   const key = e.key.toLowerCase()
   if (key === 'arrowleft' || key === 'arrowright') {
+    e.preventDefault()
     transport.round(transport.index + (key === 'arrowleft' ? -1 : 1))
+    if (e.target instanceof Element && e.target.closest('#strip')) {
+      el('strip').querySelector<HTMLElement>('[data-round="' + transport.index + '"]')?.focus({ preventScroll: true })
+    }
   } else if (key === 'j' || key === 'l') transport.skip(key === 'j' ? -5000 : 5000)
   else if (key === 'v') button('live').click()
   else if (key === 'k') button('next-kill').click()

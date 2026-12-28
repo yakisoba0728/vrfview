@@ -29,7 +29,8 @@ def _resets(rounds, events, players, states):
         if i < 0 or not _in_round(rounds, i, event["t"]):
             continue
         if kind == "switch":
-            swaps.add(i)
+            # A switch on the first tick of a segment belongs to that entry boundary.
+            swaps.add(i - 1 if event["t"] == starts[i] else i)
             continue
         p = event.get("target" if kind == "kill" else "p")
         if p:

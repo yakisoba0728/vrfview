@@ -46,6 +46,26 @@ test('scope resolves display numbers and player identities at each half and over
   assert.equal(query(data, { side: 'attack', playerIds: [1] }).scope.unknown, 7)
 })
 
+test('halftime waits for independent grants or two revealed halves, including long overtime and partial clips', () => {
+  for (const half of [4, 12]) {
+    const data = bundle([], Array.from({ length: 40 }, (_, i) =>
+      i < half || i >= 2 * half && i % 2 === 0 ? 'Red' : 'Blue'))
+    const hidden = i => query(data, {}, { hideWinners:true, playhead: data.rounds[i].post })
+    assert.equal(hidden(half).economy[half].reset, undefined)
+    assert.equal(hidden(2 * half - 1).economy[half].reset, undefined)
+    const full = query(data)
+    assert.equal(full.economy[half].reset, 'halftime')
+    assert.ok(full.economy.slice(2 * half).every(entry => entry.reset === 'overtime'))
+    assert.equal(new Replay(data).rounds.filter(r => r.divider === 'overtime').length, 1)
+    data.events = [{ t: data.rounds[half].start, kind: 'switch' }]
+    data.states = [1,2].map(p => ({ t: data.rounds[half].live, p, credits: 800 }))
+    assert.equal(hidden(half).economy[half].reset, 'halftime')
+    data.rounds.forEach(r => r.sourceNumber += 6)
+    assert.equal(hidden(half).economy[half].reset, 'confirmed')
+    assert.ok(new Replay(data).rounds.every(r => !r.opener && (!r.divider || r.divider === 'switch')))
+  }
+})
+
 test('only a current-round filter needs a fresh unrestricted grid on a forward round change', () => {
   const engine = new CoachingEngine(validate(bundle([kill(1000), kill(11000)], ['Red', 'Blue'])))
   for (const rounds of ['all', [1, 2]]) {

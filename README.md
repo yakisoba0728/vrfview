@@ -138,6 +138,8 @@ Playback supports 0.25×, 0.5×, 1×, 2×, 4× and 8×. Playback continues acros
 
 ### Reading the numbers
 
+The round strip treats a side change as a switch. It labels a first half of at least two rounds when a continuous scoring history also shows a shared balance reset or a later tie after two equal halves and another switch. Hiding winners delays those labels until the supporting rounds end. Explicit score awards have no buy classification.
+
 **Loadout** totals a team's observed primary, sidearm and shield at the end of buying using current public shop prices. This measures replacement value, including retained items. It excludes abilities and does not establish purchases or historical patch prices. Older files may show **Equipped** for the currently held firearm and shield only. Missing player observations, unidentified slots or missing prices suppress the affected total. The separate card balance is the recorded player's credits.
 
 The four buy labels are viewer classifications. A team with only sidearms is **Pistol** at a recorded half opening and **Eco** otherwise. A **Full** buy requires every player to have a primary and shield, with their average combined price at least that of the current Vandal plus Light Shields. Spare pistols do not raise that average. Other priced combinations with a primary are **Half**. A missing benchmark leaves the classification blank when it is needed.

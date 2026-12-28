@@ -15,6 +15,7 @@ export class RoundStrip {
   private weapons?: AssetRecord[]
   private gear?: AssetRecord[]
   private prices: Economy[] = []
+  private through = Infinity
   private last = ''
   private nodes: HTMLButtonElement[] = []
   private previewed?: HTMLElement
@@ -27,13 +28,7 @@ export class RoundStrip {
     strip.replaceChildren()
     this.nodes = data.rounds.map((round, i) => {
       const { divider } = rounds[i]
-      if (divider) {
-        const line = document.createElement('span')
-        line.className = divider === 'switch' ? 'break' : 'overtime'
-        line.title = t(divider)
-        if (divider !== 'switch') line.textContent = t(divider === 'halftime' ? 'halfLabel' : 'overtime')
-        strip.append(line)
-      }
+      if (divider) strip.append(document.createElement('span'))
       const node = document.createElement('button')
       node.dataset.round = String(i)
       node.textContent = String(round.number)
@@ -70,11 +65,17 @@ export class RoundStrip {
     if (r.left < rail.left || r.right > rail.right) strip.scrollLeft += r.left + (r.width - rail.width) / 2 - rail.left
   }
 
+  private price(i: number, team: Team): TeamBuy | undefined {
+    const price = this.prices[i][team]
+    return price?.buy === 'pistol' && (this.board.replay.rounds[i].confirmedAt ?? 0) > this.through
+      ? { ...price, buy: 'eco' } : price
+  }
+
   private summary(i: number) {
     const { replay, info } = this.board, r = replay.data.rounds[i]
     const { score } = replay.rounds[i]
     const value = (team: Team) => {
-      const price = this.prices[i][team]
+      const price = this.price(i, team)
       const role = side(team, r)
       return t(role === 'unknown' ? team : role) + ' ' + (price ? join(price.buy && t(price.buy), number(price.total)) : '—')
     }
@@ -100,17 +101,28 @@ export class RoundStrip {
 
   update(frame: Frame) {
     const { replay, art, hideResults } = this.board, { index, round } = frame
-    const key = [index, hideResults, hideResults && frame.phase === 'POST-ROUND'].join()
+    this.through = hideResults ? index - Number(frame.phase !== 'POST-ROUND') : Infinity
+    const buying = hideResults && round.live !== undefined && frame.t < round.live
+    const key = [index, this.through, buying].join()
     if (this.last === key) return
     this.last = key
     if (this.weapons !== art.weaponCatalog || this.gear !== art.gearCatalog) {
       this.weapons = art.weaponCatalog
       this.gear = art.gearCatalog
-      this.prices = matchEconomy(replay.data, this.weapons, this.gear)
+      this.prices = matchEconomy(replay.data, this.weapons, this.gear, replay.rounds)
     }
     for (const [i, node] of this.nodes.entries()) {
       const r = replay.data.rounds[i], current = i === index
-      const hidden = hideResults && (i > index || current && frame.phase !== 'POST-ROUND')
+      const hidden = i > this.through
+      const { divider, confirmedAt } = replay.rounds[i]
+      if (divider) {
+        const line = node.previousElementSibling as HTMLElement
+        const label = (confirmedAt ?? 0) > this.through ? 'switch' : divider
+        line.hidden = hidden
+        line.className = hidden ? '' : label === 'switch' ? 'break' : 'overtime'
+        line.title = hidden ? '' : t(label)
+        line.textContent = hidden || label === 'switch' ? '' : t(label === 'halftime' ? 'halfLabel' : 'overtime')
+      }
       const caption = hidden ? t('round', r.number) : this.summary(i)
       node.className = 'round ' + (hidden ? 'unknown' : side(r.winner, r)) + (current ? ' current' : '')
       node.dataset.winner = hidden ? '' : r.winner ?? ''
@@ -118,10 +130,10 @@ export class RoundStrip {
       node.title = join(caption, t('jumpRound'))
       node.setAttribute('aria-current', String(current))
     }
-    const data = this.prices[index]
-    const red = round.attack !== 'Blue', show = !!(data.Red || data.Blue)
-    this.budget('attack-buy', red ? data.Red : data.Blue, show)
-    this.budget('defend-buy', red ? data.Blue : data.Red, show)
+    const a = this.price(index, 'Red'), b = this.price(index, 'Blue')
+    const red = round.attack !== 'Blue', show = !buying && !!(a || b)
+    this.budget('attack-buy', red ? a : b, show)
+    this.budget('defend-buy', red ? b : a, show)
     button('previous').disabled = index === 0
     button('next').disabled = index + 1 === this.nodes.length
     this.reveal()

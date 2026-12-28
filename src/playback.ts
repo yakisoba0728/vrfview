@@ -96,9 +96,9 @@ export class Replay {
     this.flashes = rounds.map(() => new ActiveEvents())
     this.plants = rounds.map(() => undefined)
     this.firstHits = rounds.map(() => undefined)
-    this.rounds = roundInfo(rounds)
     const teams = new Map(players.map(p => [p.id, p.team]))
     this.lives = indexLives(data)
+    this.rounds = roundInfo(rounds, this.lives.economyStarts)
     this.events = this.lives.byRound
     this.stats = this.lives.stats
     this.vitals = indexVitals(data, this.lives)

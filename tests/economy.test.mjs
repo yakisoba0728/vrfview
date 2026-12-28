@@ -59,6 +59,35 @@ test('buy-end inventories sum known slots and classify sidearms only at observed
   assert.equal(calculate({ rounds: [{ ...rounds[0], sourceNumber: 9 }] })[0].Red.buy, 'eco')
 })
 
+test('a manual reversal has no half label and a score-only start has no buy classification', () => {
+  for (const index of [1, 2, 4, 12]) {
+    const rows = Array.from({ length: index + 1 }, (_, i) => ({ ...rounds[0], number: i + 1,
+      sourceNumber: i, attack: i === index ? 'Blue' : 'Red', start: i * 10, live: i * 10 + 1, end: i * 10 + 10 }))
+    assert.equal(roundInfo(rows)[index].divider, 'switch')
+    assert.equal(calculate({ rounds: rows })[index].Red.buy, 'eco')
+    for (const award of [{ scoreAward: true }, { result: 'surrendered' }, { hasPlayedResult: false }]) {
+      assert.deepEqual(calculate({ rounds: [{ ...rounds[0], ...award }] }), [{}])
+      const last = [...rows.slice(0, -1), { ...rows[index], ...award }]
+      assert.equal(roundInfo(last, new Set([index * 10]))[index].divider, 'switch')
+      assert.equal(roundInfo(last)[index].opener, false)
+      assert.deepEqual(calculate({ rounds: last })[index], {})
+    }
+  }
+})
+
+test('a switch at the exact boundary can reset one entry only, with independent balance evidence', () => {
+  const rows = rounds.slice(0, 4).map((r, i) => i === 3 ? { ...r, attack: 'Red' } : r)
+  const events = [{ t: 20000, kind: 'switch' }]
+  const states = [20000, 30000].flatMap(t => [1, 2].map(p => ({ t, p, credits: 800 })))
+  const { resets } = indexLives({ players, rounds: rows, states, events })
+  assert.deepEqual(resets.get(1).filter(r => r.economy).map(r => r.t), [20000])
+  const dividers = roundInfo(rows, new Set([20000])).map(r => r.divider)
+  assert.deepEqual(dividers, [undefined, undefined, 'halftime', 'switch'])
+  for (const sparse of [[], states.slice(1), [{ ...states[0],credits:0 }, ...states.slice(1)]]) {
+    assert.equal(indexLives({ players, rounds: rows, states: sparse, events }).resets.get(1).some(r => r.economy), false)
+  }
+})
+
 test('partial and one-based recordings need a documented origin and continuous scores for named halves', () => {
   for (const base of [undefined, 1]) {
     const shifted = rounds.map((r, i) => ({ ...r, sourceNumber: base && base + i }))

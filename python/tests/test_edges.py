@@ -739,6 +739,19 @@ class ProjectionTests(ExportCase):
                 resets = list(_resets(rounds, [{"t": 49, "kind": "switch"}], [1, 2], states))
                 self.assertEqual((50, 1, "reset") in resets, t == 99 or start is None)
 
+    def test_switch_at_entry_resets_one_boundary_with_paired_grants(self):
+        rounds = [
+            dict(sourceNumber=i, start=100 * i, end=100 * i + 100, live=100 * i + 10, attack=side)
+            for i, side in enumerate(("Red", "Red", "Blue", "Red"))
+        ]
+        grants = [dict(t=t, p=p, credits=800) for t in (200, 300) for p in (1, 2)]
+        switch = [{"t": 200, "kind": "switch"}]
+        self.assertEqual(
+            list(_resets(rounds, switch, [1, 2], grants)), [(200, 1, "reset"), (200, 2, "reset")]
+        )
+        self.assertEqual(list(_resets(rounds, switch, [1, 2], grants[1:])), [])
+        self.assertEqual(list(_resets(rounds, [], [1, 2], grants)), [])
+
     def test_equipment_cuts_require_a_new_hand_and_current_slot_evidence(self):
         inv = Inventory()
         classes = {

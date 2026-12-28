@@ -57,7 +57,6 @@ export function* economySeries(replay: Replay, boundary: Boundary, catalogs: Cat
   const rounds = replay.data.rounds.slice(0, boundary.last + 1)
   const known = players.every(p => p.team) && provenance.roster !== 'actors' &&
     !['partial', 'unavailable'].includes(provenance.layers.players)
-  const resets = new Set(replay.lives.resets.get(players[0].id)?.filter(r => r.economy).map(r => r.t))
   const balances = new Map<number, Balance>()
   const series: EconomyRound[] = []
   let cursor = 0, run = 0, phase = 0, winner: Team | undefined
@@ -68,12 +67,13 @@ export function* economySeries(replay: Replay, boundary: Boundary, catalogs: Cat
     yield
     const r = rounds[i], prior = rounds[i - 1]
     const gap = discontinuity(r, prior)
-    const divider = replay.rounds[i].divider
+    const info = replay.rounds[i]
+    const divider = (info.confirmedAt ?? 0) > boundary.last ? 'switch' : info.divider
     if (gap || divider === 'switch') overtime = false
     if (divider === 'overtime') overtime = true
     const reset = divider === 'halftime' ? divider :
       overtime && prior?.attack && r.attack && r.attack !== prior.attack ? 'overtime' :
-      resets.has(r.start) ? 'confirmed' : undefined
+      replay.lives.economyStarts.has(r.start) ? 'confirmed' : undefined
     const expired = gap || !!reset || !!prior && r.attack !== prior.attack
     if (expired) {
       balances.clear()
@@ -120,7 +120,7 @@ export function* economySeries(replay: Replay, boundary: Boundary, catalogs: Cat
       catalogs.weapons, catalogs.gear ?? [])
     for (const code of ['Red', 'Blue'] as const) {
       const own = pair[code], other = pair[opponent(code)]
-      if (own?.buy === 'pistol' || own?.buy === 'eco') own.buy = replay.rounds[i].opener ? 'pistol' : 'eco'
+      if (own?.buy === 'pistol' || own?.buy === 'eco') own.buy = info.opener && divider !== 'switch' ? 'pistol' : 'eco'
       series[i][code].equipment = own
       if (own) series[i][code].equipmentStatus = 'known'
       if (own && other && own.basis === other.basis) series[i][code].gap = own.total - other.total
