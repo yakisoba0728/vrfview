@@ -217,6 +217,8 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   })
   coaching = new CoachingPanel(board, hud, transport, installed, {
     refresh, syncLayers, current: () => installed === generation && board === next,
+    canApply: () => !synthetic && !maps.calibrating && !dialog.open &&
+      el('workspace').ariaBusy !== 'true' && el('raw-import').hidden,
   }, carry)
   pointer = new BoardInput(board, maps, transport, { refresh, follow, inspect: world => coaching.inspect(world) })
   showStage()

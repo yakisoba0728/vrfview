@@ -10,10 +10,12 @@ import type { Transport } from '../transport.js'
 import { button, el, input, select, setText } from '../ui.js'
 import { CoachingEngine, fight, heatLabels, inspectCell, pinComparison } from './index.js'
 import type { CoachingDigest, CoachingFilter, CoachingJob, CoachingSnapshot, HeatMode } from './index.js'
+import type { Output } from './output.js'
+import type { View } from './view-code.js'
 import type { Imported } from './portable.js'
 import { economy, fightDetails, pageSize, summary, trades } from './view.js'
 
-type UI = { refresh(): void, syncLayers(): void, current(): boolean }
+type UI = { refresh(): void, syncLayers(): void, current(): boolean, canApply(): boolean }
 type Sample = { index: number, post: boolean, hide: boolean, t: number, running: boolean }
 
 // One installation owns the engine, its borrowed grid and its DOM listeners.
@@ -39,6 +41,10 @@ export class CoachingPanel {
   private imported?: Imported
   private importing?: MessageKey
   private importId = 0
+  private output?: Output
+  private opening = false
+  private shared?: number[]
+  private viewHeat = false
   private readonly panel = el('review-panel')
 
   constructor(private board: Board, private hud: Hud, private transport: Transport, private generation: number,
@@ -99,6 +105,7 @@ export class CoachingPanel {
 
   dispose(carry = false) {
     const next = carry && input('review-carry').checked ? this.baseline : undefined
+    this.output = undefined
     this.events.abort()
     this.discard()
     this.engine.clear()
@@ -132,7 +139,45 @@ export class CoachingPanel {
     input('review-carry').checked = false
   }
 
+  private async openOutput() {
+    if (this.output || this.opening || this.events.signal.aborted) return
+    this.opening = true
+    try {
+      const { Output } = await import('./output.js')
+      if (this.ui.current() && !this.events.signal.aborted) {
+        this.output = new Output(this.board, this.transport, {
+          signal: this.events.signal, current: this.ui.current, allowed: this.ui.canApply, refresh: this.ui.refresh,
+          state: () => ({ filter: this.filter, mode: this.board.layers.heat ? this.mode : 'off', rounds: this.snapshot?.rounds }),
+          restore: (view, id) => this.restore(view, id),
+        })
+      }
+    } catch {
+      if (this.ui.current()) setText('review-output', t('reviewFailed'))
+    } finally { this.opening = false }
+  }
+
+  private restore(view: View, player?: number) {
+    this.transport.jump(view.t)
+    this.reset()
+    const rounds = select('review-round')
+    if (typeof view.rounds === 'string') rounds.value = view.rounds
+    else {
+      this.shared = [...view.rounds]
+      const option = new Option('R' + view.rounds.join(', '), 'selection')
+      rounds.add(option)
+      rounds.value = 'selection'
+    }
+    select('review-side').value = view.side
+    select('review-team').value = view.team || 'all'
+    select('review-player').value = player ? String(player) : 'all'
+    if (view.mode !== 'off') select('review-mode').value = view.mode
+    this.apply(false, view.mode !== 'off')
+    this.viewHeat = view.mode !== 'off'
+  }
+
   private reset() {
+    this.shared = undefined
+    select('review-round').querySelector('option[value="selection"]')?.remove()
     for (const id of ['round', 'team', 'side', 'player']) select('review-' + id).value = 'all'
     select('review-from').selectedIndex = 0
     select('review-to').value = String(this.board.replay.data.rounds.length)
@@ -141,6 +186,7 @@ export class CoachingPanel {
   }
 
   localize() {
+    this.output?.localize()
     const who = select('review-player'), player = who.value, mode = select('review-mode'), chosen = mode.value
     who.replaceChildren(new Option(t('allPlayers'), 'all'), ...this.board.replay.data.players.map(p =>
       new Option(this.board.info.name(p.id), String(p.id))))
@@ -170,12 +216,13 @@ export class CoachingPanel {
     this.apply(true)
   }
 
-  private apply(quick = false) {
+  private apply(quick = false, heat = true) {
+    this.viewHeat = false
     const rounds = select('review-round').value
     const from = Number(select('review-from').value), to = Number(select('review-to').value)
     const p = Number(select('review-player').value)
     this.filter = {
-      rounds: rounds === 'all' || rounds === 'current' ? rounds :
+      rounds: rounds === 'selection' ? this.shared ?? [] : rounds === 'all' || rounds === 'current' ? rounds :
         this.board.replay.data.rounds.slice(Math.min(from, to) - 1, Math.max(from, to)).map(r => r.number),
       side: select('review-side').value as CoachingFilter['side'],
       team: select('review-team').value as CoachingFilter['team'], playerIds: p ? [p] : 'all',
@@ -184,7 +231,7 @@ export class CoachingPanel {
     this.page = 0
     this.applied = true
     this.quick = quick
-    this.board.layers.heat = true
+    this.board.layers.heat = heat
     this.schedule(this.transport.frame().t)
     this.ui.syncLayers()
   }
@@ -193,13 +240,14 @@ export class CoachingPanel {
     this.reset()
     this.filter = {}
     this.mode = 'first'
-    this.quick = this.applied = false
+    this.quick = this.applied = this.viewHeat = false
     this.clearBaseline()
     this.changed()
   }
 
   /** Clear immediately on a seek, including multiple input events before the next paint. */
   seek(time: number) {
+    this.output?.release()
     const rewind = time < this.lastSeek
     this.lastSeek = time
     this.inspected = this.board.fightGuide = undefined
@@ -226,6 +274,7 @@ export class CoachingPanel {
 
   /** Only boundary detection runs during playback. No scan, raster or query in the frame callback. */
   watch({ t: time, index, phase }: Frame) {
+    this.output?.watch(time)
     const post = phase === 'POST-ROUND', running = this.transport.running, hide = this.board.hideResults
     const p = this.prior, rewind = p && time < p.t
     this.lastSeek = time
@@ -238,6 +287,7 @@ export class CoachingPanel {
   }
 
   private discard() {
+    this.output?.release()
     this.request++
     clearTimeout(this.timer)
     this.job?.cancel()
@@ -262,6 +312,12 @@ export class CoachingPanel {
         const a = this.baseline?.scope, b = result.scope
         if (a && (a.team !== b.team || a.side !== b.side || a.individual !== b.individual)) this.clearBaseline()
         this.snapshot = result
+        if (this.viewHeat && !result.grid.observations) {
+          board.layers.heat = false
+          this.ui.syncLayers()
+          this.output?.heatOff()
+        }
+        this.viewHeat = false
         board.setReview(result.grid)
         const ids = this.filter.playerIds
         this.hud.setReview(result, ids && ids !== 'all' ? ids[0] : undefined, this.quick)
@@ -311,6 +367,9 @@ export class CoachingPanel {
     const page = select('review-page').value, s = this.snapshot
     const series = el('review-series'), metrics = el('review-metrics')
     el('review-scope').hidden = page !== 'scope'
+    el('review-output').hidden = page !== 'output'
+    if (page === 'output') void this.openOutput()
+    else this.output?.release()
     el('review-summary').hidden = page !== 'summary' || !s
     el('review-fight').hidden = page !== 'fights'
     series.hidden = !s || page !== 'economy' && page !== 'fights'

@@ -396,6 +396,13 @@ label.line:has(small) { padding: 9px 0; border-bottom: 1px solid var(--line); fo
 .analysis .review-result { margin-block: 5px; padding: 9px; background: var(--card); border-radius: 8px; }
 .analysis .review-result strong, #review-caption, #review-cell { color: var(--mint); }
 .analysis .review-result .attack, .analysis .review-result .defend { color: var(--team); }
+#review-output { overflow-wrap: anywhere; }
+#review-output canvas { width: 100%; height: auto; background: #101c27; }
+#review-output textarea {
+  width: 100%; padding: 8px; resize: vertical; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--mint); background: #0d1620; border: 1px solid var(--line); border-radius: 6px;
+}
+#review-output :is(textarea, p, button) { margin-block: 4px; }
 #review-imported { white-space: pre-line; overflow-wrap: anywhere; }
 .analysis .pager { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 4px; text-align: center; }
 #review-legend:empty, #review-cell:empty { display: none; }

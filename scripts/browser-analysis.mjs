@@ -89,8 +89,9 @@ async function coaching(client, base, work, lang, prefix, data) {
   }
   for (const [w, h, dpr] of [[320,480,3],[390,844,2],[844,390,1],[931,480,1],[1280,720,1.5],[1500,920,1]]) {
     await resize(w, h, dpr)
-    for (const page of ['scope','summary','economy','fights']) {
+    for (const page of ['scope','summary','economy','fights','output']) {
       await select('#review-page', page)
+      if (page==='output') await check('!!document.getElementById("view-preview")')
       await verify(page, w, h)
     }
   }
@@ -251,9 +252,10 @@ async function evidence(client, work, lang) {
   await click('#point-previous')
   assert.equal(await position(),110)
   await click('#evidence-before')
-  await check('document.getElementById("seek").value === "110" && document.getElementById("evidence-selection").hidden')
-  await js('window.pathInk=[]')
-  await click('#evidence-paths')
+  await check('document.getElementById("seek").value === "110" && document.getElementById("evidence-selection").hidden && ' +
+    'document.getElementById("play").getAttribute("aria-label") === ' + JSON.stringify(format(lang, 'play')))
+  // Begin recording after the switch. A queued repaint can still draw the preceding frame.
+  await js('document.getElementById("evidence-paths").click(); window.pathInk=[]')
   await seek(299)
   assert.equal(await js('window.pathInk.length'),0)
   await click('#evidence-paths')
@@ -338,6 +340,127 @@ async function comparison(client, work, lang) {
   await click('#hide-results')
 }
 
+async function sharing(client, lang) {
+  const {evaluate:js}=client
+  const {click,check,resize,select,tick}=controls(client)
+  const value=id=>js('document.getElementById("'+id+'").value')
+  const inspect=async text=>{
+    await js('{const code=document.getElementById("view-text");code.value='+JSON.stringify(text)+';code.dispatchEvent(new Event("input"))}')
+    await click('#view-preview')
+  }
+  if (await js('document.getElementById("review-panel").hidden')) await click('#review')
+  await select('#review-page','output')
+  await check('!!document.getElementById("view-preview")')
+  const start=await value('seek')
+  const code='#review=1&r=3&ms=1000&rs=2-4.7&side=all&who=pick&hm=positions'
+  const ink='&ink=a0.4.9.16.9'
+  await inspect(code+ink)
+  await click('#view-apply')
+  assert.equal(await value('seek'),start)
+  assert.equal(await js('document.getElementById("view-show").checked'),false)
+  await select('#view-player','1')
+  for (const [w,h] of [[320,480],[931,480],[1500,920]]) {
+    await resize(w,h)
+    assert.deepEqual(await js('('+layout.toString()+')()'),[])
+  }
+  await click('#view-apply')
+  await check('!document.getElementById("review-export").disabled')
+  assert.equal(await value('seek'),'21000')
+  assert.equal(await value('review-player'),'1')
+  assert.equal(await value('review-round'),'selection')
+  assert.equal(await js('document.getElementById("view-remove").hidden'),true)
+  await click('#view-show')
+  await click('#view-apply')
+  await check('!document.getElementById("review-export").disabled')
+  assert.equal(await js('document.getElementById("view-remove").hidden'),false)
+  assert.ok(await js('document.getElementById("undo").disabled'))
+  await click('#view-create')
+  assert.equal(await value('view-text'),code)
+  await js('Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.copied=text}}})')
+  await click('#view-copy')
+  assert.equal(await js('window.copied'),code)
+  await js('location.hash="#review=1&r=9&ms=0&rs=all&side=all&hm=off"')
+  await check('document.getElementById("view-checked").hidden')
+  assert.equal(await value('seek'),'21000')
+  await inspect(code+'&assets=on')
+  assert.ok(await js('document.getElementById("view-checked").hidden'))
+  await click('#view-apply')
+  assert.equal(await value('seek'),'21000')
+  await click('#view-remove')
+  await click('#frame-options summary')
+  await js(`{
+    const canvas=document.getElementById('frame-image')
+    const context=canvas.getContext('2d',{alpha:false})
+    window.labels=[]
+    const write=context.fillText.bind(context)
+    context.fillText=(text,...args)=>{window.labels.push(text);write(text,...args)}
+    context.drawImage=()=>{throw Error('unexpected artwork')}
+  }`)
+  await click('#frame-preview')
+  const drawn=await js(`(()=>{
+    const canvas=document.getElementById('frame-image')
+    return [canvas.width,canvas.height,canvas.hidden,window.labels.some(s=>/Player|Confirmed|Practice/.test(s))]
+  })()`)
+  assert.deepEqual(drawn,[1440,810,false,false])
+  assert.ok((await js('window.labels')).includes(format(lang,'attack')))
+  await js(`{
+    const canvas=document.getElementById('frame-image'), save=document.getElementById('frame-save')
+    const original=canvas.toBlob
+    for(const method of [fn=>fn(null),()=>{throw Error('unavailable')}]) {
+      canvas.toBlob=method
+      save.click()
+      if(save.disabled||save.hidden||!document.getElementById('frame-message').textContent)throw Error('missing retry')
+    }
+    canvas.toBlob=original
+  }`)
+  const png=await js(`(async()=>{
+    let saved,timer
+    const url=URL.createObjectURL, click=HTMLAnchorElement.prototype.click
+    URL.createObjectURL=blob=>{saved=blob;return url(blob)}
+    try {
+      const name=await new Promise((ok,fail)=>{
+        timer=setTimeout(()=>fail(Error('PNG encoder timed out')),20000)
+        HTMLAnchorElement.prototype.click=function(){ok(this.download)}
+        document.getElementById('frame-save').click()
+      })
+      return [saved.type,name,Array.from(new Uint8Array(await saved.slice(0,8).arrayBuffer()))]
+    } finally {clearTimeout(timer);URL.createObjectURL=url;HTMLAnchorElement.prototype.click=click}
+  })()`)
+  assert.deepEqual(png,['image/png','review-frame.png',[137,80,78,71,13,10,26,10]])
+  assert.equal(await js('document.getElementById("frame-image").width'),0)
+  await click('#frame-preview')
+  await js(`{
+    const canvas=document.getElementById('frame-image'), original=canvas.toBlob, url=URL.createObjectURL
+    let pending
+    canvas.toBlob=fn=>{pending=fn}
+    URL.createObjectURL=()=>{window.staleFrame=true;throw Error('unexpected export')}
+    try {
+      document.getElementById('frame-save').click()
+      const s=document.getElementById('seek');s.value=20000;s.dispatchEvent(new Event('input'))
+      pending(new Blob(['test']))
+    } finally {canvas.toBlob=original;URL.createObjectURL=url}
+  }`)
+  assert.ok(await js('!window.staleFrame && !document.getElementById("frame-image").width'))
+  await tick()
+  await click('#hide-results')
+  await inspect('#review=1&r=2&ms=500&rs=current&side=all&hm=off')
+  await click('#view-apply')
+  assert.equal(await value('seek'),'10500')
+  assert.equal(await js('document.getElementById("hide-results").checked'),true)
+  assert.equal(await js('document.getElementById("heat").getAttribute("aria-pressed")'),'false')
+  await click('#hide-results')
+  await click('#demo')
+  await check('!document.getElementById("save-demo").hidden')
+  await click('#review')
+  await select('#review-page','output')
+  await check('!!document.getElementById("view-preview")')
+  const demo=await value('seek')
+  await click('#view-preview')
+  await click('#view-apply')
+  assert.equal(await value('seek'),demo)
+  await js('history.replaceState(null,"",location.pathname+location.search)')
+}
+
 const work = mkdtempSync(join(tmpdir(), 'viewer-analysis-'))
 const { server, base } = await viewerServer()
 let client
@@ -355,8 +478,9 @@ try {
     await coaching(client,base,work,lang,prefix,scenario())
     await evidence(client, work, lang)
     await comparison(client, work, lang)
+    await sharing(client, lang)
     assert.deepEqual(faults, [])
-    console.log(lang, 'coaching, evidence, 6 layouts, generation, export, spoiler limits and private playback passed')
+    console.log(lang, 'coaching, evidence, 6 layouts, comparison, view code, frame export and spoiler limits passed')
   }
 } finally {
   await client?.close()

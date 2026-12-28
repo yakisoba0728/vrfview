@@ -15,6 +15,7 @@ export const coachingMessages = {
   reviewNative: ['Gameplay', '게임플레이'],
   reviewReport: ['Match report', '경기 보고서'],
   reviewNoDelta: ['A win-rate difference requires a complete match report, verified results, the same build and matching team and side filters.', '승률 차이를 보려면 완전한 경기 보고서와 검증된 결과가 있어야 합니다. 빌드와 팀 및 공수 필터도 일치해야 합니다.'],
+  reviewOutput: ['View code and frame', '보기 코드 및 화면 저장'],
   reviewPage: ['Review section', '분석 항목'],
   reviewFilters: ['Filters and map', '필터와 지도'],
   reviewSummary: ['Results and comparison', '결과와 비교'],
