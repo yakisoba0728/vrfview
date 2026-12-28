@@ -4,6 +4,17 @@ import type { HeatMode } from './heat.js'
 
 export const coachingMessages = {
   review: ['Review', '경기 분석'],
+  reviewImport: ['Open comparison A · JSON', '비교 기준 A 열기 · JSON'],
+  reviewReading: ['Checking comparison…', '비교 기준 확인 중…'],
+  reviewFileError: ['Use a local vrfkit.compare v1 JSON file up to 16 KiB.', '16 KiB 이하의 로컬 vrfkit.compare v1 JSON 파일을 선택하세요.'],
+  reviewPostPlant: ['Wins after planting', '설치 후 승리'],
+  reviewRetake: ['Successful retakes', '탈환 성공'],
+  reviewHalf: ['Defuse half reached', '해체 절반 도달'],
+  reviewSingleTeam: ['Selected team', '선택한 팀'],
+  reviewPopulation: ['All teams', '전체 팀'],
+  reviewNative: ['Gameplay', '게임플레이'],
+  reviewReport: ['Match report', '경기 보고서'],
+  reviewNoDelta: ['A win-rate difference requires a complete match report, verified results, the same build and matching team and side filters.', '승률 차이를 보려면 완전한 경기 보고서와 검증된 결과가 있어야 합니다. 빌드와 팀 및 공수 필터도 일치해야 합니다.'],
   reviewPage: ['Review section', '분석 항목'],
   reviewFilters: ['Filters and map', '필터와 지도'],
   reviewSummary: ['Results and comparison', '결과와 비교'],

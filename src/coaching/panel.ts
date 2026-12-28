@@ -10,6 +10,7 @@ import type { Transport } from '../transport.js'
 import { button, el, input, select, setText } from '../ui.js'
 import { CoachingEngine, fight, heatLabels, inspectCell, pinComparison } from './index.js'
 import type { CoachingDigest, CoachingFilter, CoachingJob, CoachingSnapshot, HeatMode } from './index.js'
+import type { Imported } from './portable.js'
 import { economy, fightDetails, pageSize, summary, trades } from './view.js'
 
 type UI = { refresh(): void, syncLayers(): void, current(): boolean }
@@ -35,6 +36,9 @@ export class CoachingPanel {
   private inspected?: ReplayEvent
   private request = 0
   private lastSeek = -Infinity
+  private imported?: Imported
+  private importing?: MessageKey
+  private importId = 0
   private readonly panel = el('review-panel')
 
   constructor(private board: Board, private hud: Hud, private transport: Transport, private generation: number,
@@ -73,8 +77,15 @@ export class CoachingPanel {
     })
     on('review-pin', 'click', () => {
       if (!this.snapshot || !this.ui.current()) return
+      this.clearBaseline()
       this.baseline = pinComparison(this.snapshot)
       this.content()
+    })
+    on('review-import', 'click', () => input('review-input').click())
+    on('review-input', 'change', () => {
+      const picker = input('review-input'), file = picker.files?.length === 1 && picker.files[0]
+      picker.value = ''
+      if (file && !this.board.hideResults) void this.compare(file)
     })
     on('review-unpin', 'click', () => { this.clearBaseline(); this.content() })
     on('review-export', 'click', () => {
@@ -97,7 +108,26 @@ export class CoachingPanel {
     return next
   }
 
+  private async compare(file: File) {
+    const id = ++this.importId
+    this.importing = 'reviewReading'
+    this.content()
+    try {
+      const module = await import('./portable.js')
+      const baseline = await module.importComparison(file)
+      if (id !== this.importId || !this.ui.current() || this.board.hideResults) return
+      this.clearBaseline()
+      this.imported = baseline
+    } catch {
+      if (id !== this.importId || !this.ui.current()) return
+      this.importing = 'reviewFileError'
+    }
+    this.content()
+  }
+
   private clearBaseline() {
+    this.importId++
+    this.imported = this.importing = undefined
     this.baseline = undefined
     input('review-carry').checked = false
   }
@@ -287,7 +317,13 @@ export class CoachingPanel {
     series.replaceChildren()
     metrics.replaceChildren()
     button('review-export').disabled = button('review-pin').disabled = !s
-    button('review-unpin').disabled = input('review-carry').disabled = !s || !this.baseline
+    input('review-carry').disabled = !s || !this.baseline
+    button('review-unpin').disabled = !s || !(this.baseline || this.imported || this.importing)
+    button('review-import').disabled = !s || this.board.hideResults
+    const imported = el('review-imported')
+    imported.textContent = s && page === 'summary' && !this.board.hideResults
+      ? this.importing ? t(this.importing) : this.imported?.describe(this.board.replay.data, s, false) ?? '' : ''
+    imported.hidden = !imported.textContent
     this.cellText()
     if (!s) { setText('review-caption', t(this.warning ?? 'reviewBuilding')); return }
     if (this.baseline?.scope.individual && this.filter.playerIds?.length === 0) {

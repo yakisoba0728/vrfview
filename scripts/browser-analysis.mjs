@@ -289,6 +289,55 @@ async function evidence(client, work, lang) {
   assert.equal(await position(),1600)
 }
 
+async function comparison(client, work, lang) {
+  const {evaluate:js}=client
+  const {click,check,tick,resize,file,select}=controls(client)
+  const data=scenario()
+  data.map.name='Confirmed outcomes'
+  for (const r of data.rounds) {
+    r.hasPlayedResult=true
+    r.winner=r.number<5?'Red':'Blue'
+  }
+  Object.assign(data.provenance,{source:'vrfkit',projection:'enriched',build:'++Ares-Core+release-13.11',
+    extractors:{rounds:{status:'ok'},match_observations:{status:'ok'}}})
+  data.provenance.layers.transitions='present'
+  data.review={revision:1,transitions:data.rounds.flatMap(r=>[
+    {r:r.number,t:r.start,phase:'buy'},{r:r.number,t:r.post,phase:'result'}])}
+  const fixture=join(work,'outcomes.json'), input=join(work,'comparison.json')
+  writeFileSync(fixture,JSON.stringify(data))
+  writeFileSync(input,JSON.stringify({schema:'vrfkit.compare',definitions:1,version:1,profile:'match_report_v1',
+    build:'13.11',scope:{perspective:'role_population',role:'attack'},metrics:{win:{observed:3,eligible:6,unknown:0}}}))
+  await file('#file',[fixture])
+  await check('document.getElementById("map-name").textContent==="Confirmed outcomes"')
+  if(await js('document.getElementById("hide-results").checked')) await click('#hide-results')
+  await click('#review')
+  await select('#review-side','attack')
+  await select('#review-round','range')
+  await select('#review-to','5')
+  await click('#review-apply')
+  await check('!document.getElementById("review-export").disabled')
+  await select('#review-page','summary')
+  const output='document.getElementById("review-imported").textContent'
+  await file('#review-input',[input])
+  await check(output+'.includes("+30")')
+  assert.ok((await js(output)).includes(format(lang,'reviewDelta','+30')))
+  for(const [w,h] of [[320,480],[931,480],[1500,920]]) {
+    await resize(w,h)
+    assert.deepEqual(await js('('+layout.toString()+')()'),[])
+  }
+  await click('#review-pin')
+  assert.equal(await js(output),'')
+  writeFileSync(input,'{"version":1}')
+  await file('#review-input',[input])
+  await check(output+'==='+JSON.stringify(format(lang,'reviewFileError')))
+  assert.ok(await js('!document.getElementById("review-carry").disabled'))
+  await click('#hide-results')
+  await tick()
+  assert.equal(await js(output),'')
+  assert.ok(await js('document.getElementById("review-import").disabled'))
+  await click('#hide-results')
+}
+
 const work = mkdtempSync(join(tmpdir(), 'viewer-analysis-'))
 const { server, base } = await viewerServer()
 let client
@@ -305,6 +354,7 @@ try {
   for (const [lang,prefix] of [['en','/'], ['ko','/vrfview/']]) {
     await coaching(client,base,work,lang,prefix,scenario())
     await evidence(client, work, lang)
+    await comparison(client, work, lang)
     assert.deepEqual(faults, [])
     console.log(lang, 'coaching, evidence, 6 layouts, generation, export, spoiler limits and private playback passed')
   }
