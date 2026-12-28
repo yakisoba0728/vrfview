@@ -123,6 +123,10 @@ def compact_motion(start, at, motion):
             points.append((t, x, y, z))
     if not points:
         return []
+    # Sparse replication already fits the budget. A close pair amid 100 ms
+    # updates may straddle a turn, even with less than 3 cm of timed error.
+    if len(points) <= MAX_MOTION and points[-1][0] - points[0][0] >= 40 * (len(points) - 1):
+        return [v for point in points[1 if at else 0 :] for v in point]
     kept = [points[0]]
     first = 0
     while first < len(points) - 1:

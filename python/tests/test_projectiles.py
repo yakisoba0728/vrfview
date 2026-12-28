@@ -204,6 +204,10 @@ class FlightTests(unittest.TestCase):
         self.assertIn(356, motion[::4])
         self.assertEqual(motion[-4:], raw[-4:])
 
+    def test_sparse_updates_retain_both_sides_of_a_fast_turn_even_below_the_dense_tolerance(self):
+        raw = [100, 100, 0, 5, 108, 108, 0, 6, 199, 199, 0, 25]
+        self.assertEqual(compact_motion(0, [0, 0, 30], raw), raw)
+
     def test_long_track_budget_keeps_the_tail_and_uses_only_original_observations(self):
         points = [(i * 100, i, 25 if i == 2401 else 0, 40) for i in range(1, 6001)]
         result = compact_motion(0, [0, 0, 40], [v for row in points for v in row])
