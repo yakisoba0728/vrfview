@@ -17,7 +17,6 @@ import { fileControls, ImportStrip } from './file-controls.js'
 import { MapControls } from './map-controls.js'
 import type { Origin } from './wasm-drop/types.js'
 import { ReplayReader } from './reader.js'
-import { clearGuide, guide } from './reference.js'
 import { Transport } from './transport.js'
 import { roundEntry } from './time.js'
 import { Replay } from './playback.js'
@@ -28,6 +27,7 @@ const requested = query.get('bundle')
 const canvas = el<HTMLCanvasElement>('board')
 const inspector = new Inspector(refresh), dialog = el<HTMLDialogElement>('shortcuts')
 let resumeAfterHelp: Transport | undefined
+let reference: typeof import('./reference.js') | undefined
 let board!: Board, hud: Hud, maps: MapControls
 let transport: Transport, coaching: CoachingPanel, evidence: EvidencePanel
 let generation = 0
@@ -70,7 +70,7 @@ function render(now: number) {
     el('asset-state').textContent = tr(art.status)
     el('asset-state').dataset.state = art.status
     maps.artworkChanged()
-    if (dialog.open) guide(art)
+    if (dialog.open) reference?.guide(art)
     hud.invalidate()
   }
   const frame = transport.tick(now)
@@ -150,12 +150,21 @@ function drawing(show: boolean) {
   button('draw').classList.toggle('active', show)
   setTool(show ? 'pen' : 'pan')
 }
-function help() {
+async function help() {
   resumeAfterHelp = transport.running ? transport : undefined
   pointer.hide()
   transport.play(false)
-  guide(board.art, board.info.players.get(board.follow ?? 0)?.agent)
   dialog.showModal()
+  const legend = el('legend')
+  legend.ariaBusy = 'true'
+  try {
+    reference ??= await import('./reference.js')
+    if (dialog.open) reference.guide(board.art, board.info.players.get(board.follow ?? 0)?.agent)
+  } catch {
+    legend.textContent = tr('unavailable')
+  } finally {
+    legend.ariaBusy = 'false'
+  }
 }
 function updateOverride(key: 'lang' | 'assets', value: string) {
   if (!query.has(key)) return true
@@ -182,7 +191,7 @@ function switchLanguage() {
   loadAssets(document.body.classList.contains('pending'))
 }
 function loadAssets(defer = false) {
-  clearGuide()
+  reference?.clearGuide()
   board.art.dispose()
   const art = board.art = new Art()
   input('assets').checked = assetsEnabled

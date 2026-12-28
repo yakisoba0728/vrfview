@@ -261,7 +261,7 @@ async function verify({ name, replay }, lang, base, client) {
   assert.equal(await pos(), clickFeed)
   await seek(feature)
   await click('#help')
-  assert.ok(await js('document.querySelector("dialog").open && document.querySelectorAll("#legend p").length>=6'))
+  await check('document.querySelector("dialog").open && document.querySelectorAll("#legend p").length>=6')
   await inspect()
   await capture('-guide')
   await click('#agent-guide summary')
