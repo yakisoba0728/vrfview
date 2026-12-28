@@ -17,6 +17,7 @@ MAX_SAMPLES = 262_144
 MAX_BYTES = 128 * 1024 * 1024
 INPUTS = ("manifest.json", "actors.parquet", "fields.parquet", "events.parquet", "net_guids.parquet")
 STREAMS = ("writes", "balances", "uses", "spans", "snapshots")
+APIS = {"item_custody": "extract_item_custody.py", "ultimate_evidence": "ultimate_evidence.py"}
 FAILURES = (
     ValueError,
     OSError,
@@ -156,6 +157,17 @@ def _walls(path):
     return data, len(points)
 
 
+def _typed(path, name):
+    data = document(path)
+    require(data["producer"] == name)
+    integer(data["unmatched"])
+    integer(data["refused"])
+    count = len(rows(data["receipts"]))
+    if name == "item_custody":
+        count += len(rows(data["releases"]))
+    return data, count
+
+
 class ReviewReports:
     """Bracket all inputs, and use the producer's input, source and stream hashes where supplied."""
 
@@ -196,8 +208,8 @@ class ReviewReports:
             self.data["clock_invalid"] = True
 
     def run(self, env):
-        for name in ("wall_paths", "match_observations", "ultimate_balance"):
-            script = self.tools / f"extract_{name}.py"
+        for name in ("wall_paths", "match_observations", "ultimate_balance", *APIS):
+            script = self.tools / APIS.get(name, f"extract_{name}.py")
             status = self.status[name] = {}
             if not script.is_file():
                 status["status"] = "missing"
@@ -212,8 +224,14 @@ class ReviewReports:
                         if name == "ultimate_balance"
                         else ("--export", self.root, "--out", path)
                     )
+                    command = [sys.executable, "-B", script, *flags]
+                    if name in APIS:
+                        # Typed producers have no output CLI. Isolate their module paths and project
+                        # only the numeric witnesses needed for independent lifetime checks.
+                        adapter = Path(__file__).resolve().with_name("review_adapter.py")
+                        command = [sys.executable, "-I", "-B", adapter, name, self.tools, self.root, path]
                     proc = subprocess.run(
-                        [sys.executable, "-B", script, *flags],
+                        command,
                         cwd=work,
                         env=env,
                         check=False,
@@ -225,7 +243,9 @@ class ReviewReports:
                         status["status"] = "rejected"
                         continue
                     require(sources(script) == trusted and not path.is_symlink())
-                    if name == "wall_paths":
+                    if name in APIS:
+                        data, count = _typed(path, name)
+                    elif name == "wall_paths":
                         data, count = _walls(path)
                     elif name == "match_observations":
                         data, count = _match(path, self.before, trusted)

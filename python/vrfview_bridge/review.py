@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 
 import pyarrow as pa
 
+from .review_custody import drops, orbs, pickups, transfers
 from .review_match import completion, pauses, requests, timeouts, transitions, votes
 from .review_points import steps, uses
 from .review_receipts import FAILURES, MAX_ROWS, MAX_SAMPLES, integer, require, rows
@@ -48,7 +49,7 @@ class Projection:
         self.review = {"revision": 1}
         self.remaining, self.spatial = MAX_ROWS, MAX_SAMPLES
         self.loss = Counter()
-        self.votes, self.purchases = {}, {}
+        self.votes, self.purchases, self.releases = {}, {}, {}
         self.bindings = None
 
     def segment(self, t):
@@ -248,6 +249,7 @@ def attach_review(bundle, core, reports):
     c = Projection(bundle, core, reports)
     match = reports.get("match_observations", {})
     balance = "ultimate_balance" in reports
+    custody = "item_custody" in reports
     if "active_effects" in core.views or reports.get("wall_paths", {}).get("points"):
         try:
             c.bindings = collect_skills(c)
@@ -256,6 +258,10 @@ def attach_review(bundle, core, reports):
     source = {
         "wallPaths": (paths, "wall_paths" in reports),
         "gunRequests": (requests, match.get("gun_requests") is not None),
+        "weaponDrops": (drops, custody),
+        "weaponPickups": (pickups, custody),
+        "transfers": (transfers, custody),
+        "orbPickups": (orbs, "ultimate_evidence" in reports),
         "ultSteps": (steps, balance),
         "ultUses": (uses, balance),
         "skillLineage": (lineages, c.bindings is not None),
