@@ -156,6 +156,65 @@
       <label class="line"><span data-i18n="heatWho"></span><select id="heat-who"></select></label>
       <label class="line"><span data-i18n="allRounds"></span><input type="checkbox" id="heat-all"></label>
       <p data-i18n="heatGuide"></p>
+      <button id="heat-scope" data-panel="review" aria-controls="review-panel" class="wide" data-i18n="chooseRounds"></button>
+    </section>
+    <section class="panel analysis" id="review-panel" hidden>
+      <select id="review-page" data-label="reviewPage">
+        <option value="scope" data-i18n="reviewFilters"></option>
+        <option value="summary" data-i18n="reviewSummary"></option>
+        <option value="economy" data-i18n="economyReview"></option>
+        <option value="fights" data-i18n="reviewTrades"></option>
+      </select>
+      <p id="review-caption" role="status" aria-atomic="true"></p>
+      <div id="review-scope">
+        <label class="line"><span data-i18n="rounds"></span>
+          <select id="review-round">
+            <option value="all" data-i18n="reviewAllRounds"></option>
+            <option value="current" data-i18n="currentRound"></option>
+            <option value="range" data-i18n="reviewRange"></option>
+          </select>
+        </label>
+        <div id="review-range" class="line" hidden>
+          <select id="review-from" data-label="reviewFrom"></select>–<select id="review-to" data-label="reviewTo"></select>
+        </div>
+        <label class="line"><span data-i18n="reviewTeam"></span>
+          <select id="review-team">
+            <option value="all" data-i18n="both"></option>
+            <option value="Red" data-i18n="Red"></option>
+            <option value="Blue" data-i18n="Blue"></option>
+          </select>
+        </label>
+        <label class="line"><span data-i18n="reviewSide"></span>
+          <select id="review-side">
+            <option value="all" data-i18n="allOption"></option>
+            <option value="attack" data-i18n="attack"></option>
+            <option value="defend" data-i18n="defend"></option>
+          </select>
+        </label>
+        <label class="line"><span data-i18n="heatWho"></span><select id="review-player"></select></label>
+        <label class="line"><span data-i18n="measure"></span><select id="review-mode"></select></label>
+        <div class="presets">
+          <button id="review-clear" data-i18n="clearFilters"></button>
+          <button class="primary" id="review-apply" data-i18n="applyFilters"></button>
+        </div>
+        <p id="review-legend"></p>
+        <p data-i18n="reviewGuide"></p>
+        <p id="review-cell" role="status"></p>
+      </div>
+      <div id="review-summary" hidden>
+        <div id="review-metrics"></div>
+        <div id="review-comparison">
+          <div class="presets">
+            <button id="review-pin" data-i18n="pinComparison"></button>
+            <button id="review-unpin" data-i18n="clearComparison"></button>
+          </div>
+          <label class="line"><span data-i18n="reviewPinned"></span><input type="checkbox" id="review-carry"></label>
+        </div>
+        <p data-i18n="reviewExportHelp"></p>
+        <button class="wide" id="review-export" data-i18n="reviewExport"></button>
+      </div>
+      <div id="review-fight" hidden></div>
+      <div id="review-series" hidden></div>
     </section>
     <section class="panel" id="layers-panel" hidden>
       <div class="line"><span data-i18n="displayHint"></span><button id="defaults" data-title="defaultHint" data-i18n="defaults"></button></div>
@@ -176,6 +235,7 @@
       <div id="layer-options"></div>
     </section>
     <section class="panel" id="map-panel" hidden>
+      <button id="review" class="wide primary" data-panel="review" aria-controls="review-panel" data-i18n="review"></button>
       <h3 data-i18n="assetTitle"></h3>
       <label class="line"><span data-i18n="assetToggle"></span><input id="assets" type="checkbox"></label>
       <p id="asset-state" role="status"></p>

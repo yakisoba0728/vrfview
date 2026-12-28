@@ -4,6 +4,60 @@ import type { HeatMode } from './heat.js'
 
 export const coachingMessages = {
   review: ['Review', '경기 분석'],
+  reviewPage: ['Review section', '분석 항목'],
+  reviewFilters: ['Filters and map', '필터와 지도'],
+  reviewSummary: ['Results and comparison', '결과와 비교'],
+  reviewRange: ['Round range', '라운드 범위'],
+  reviewFrom: ['First round', '시작 라운드'],
+  reviewTo: ['Last round', '종료 라운드'],
+  reviewTeam: ['Team', '팀'],
+  reviewSide: ['Side', '공수'],
+  reviewBuilding: ['Updating review…', '분석 갱신 중…'],
+  reviewFailed: ['Could not calculate this selection.', '선택한 범위를 분석하지 못했습니다.'],
+  reviewBounds: ['Map too large for this grid. Heatmap unavailable.', '지도 범위가 격자보다 커서 히트맵을 표시할 수 없습니다.'],
+  reviewSpoilers: ['Only revealed rounds are included.', '결과가 공개된 라운드만 포함합니다.'],
+  reviewGuide: ['Pause and tap a populated cell to jump to its first record.', '일시 정지 후 기록이 있는 칸을 누르면 첫 기록으로 이동합니다.'],
+  reviewCoverage: ['Each cell counts distinct rounds with measured smoke or ground coverage. No smoothing.', '실측 연막 또는 지면 효과가 해당 칸을 덮은 라운드 수입니다. 주변 칸의 값은 섞지 않습니다.'],
+  reviewCell: ['{0} observations in this cell', '이 칸의 관측 기록 {0}개'],
+  reviewMissing: ['Unknown · {0}', '미상 · {0}개'],
+  reviewLocations: ['Event locations · {0}', '이벤트 위치 · {0}개'],
+  reviewHeld: ['Last known positions · {0}', '마지막 확인 위치 · {0}개'],
+  reviewOffGrid: ['Outside the grid · {0}', '격자 밖 · {0}개'],
+  reviewTeamWins: ['Team wins', '팀 승리'],
+  reviewOpenings: ['Opening kills', '선취킬'],
+  reviewTeamPlants: ['Team plants on attack', '공격 시 팀 설치'],
+  reviewReplies: ['Replies within 5 seconds', '5초 이내 트레이드'],
+  reviewRate: ['{0} of {1} eligible · {2}%', '집계 대상 {1}개 중 {0}개 · {2}%'],
+  reviewBasis: ['Select a team or side for team rates. Replies follow the selected victim.', '팀 비율을 보려면 팀 또는 공수를 선택하세요. 트레이드는 선택한 피해자 기준입니다.'],
+  reviewDelta: ['B − A · {0} pp', 'B − A · {0}%p 차이'],
+  reviewPickNew: ['Choose a player in this match to compare with A.', 'A와 비교할 이번 경기의 플레이어를 선택하세요.'],
+  reviewPinned: ['Keep A for the next file only', '다음 파일 한 번만 비교 기준 A 유지'],
+  reviewExport: ['Save anonymous totals · JSON', '익명 집계 저장 · JSON 형식'],
+  reviewExportHelp: ['Only totals and scope are saved. Results can still be recognizable.', '집계와 선택 범위만 저장합니다. 결과로 경기를 알아볼 수 있습니다.'],
+  reviewInventory: ['Inventory', '보유 장비'],
+  reviewRoster: ['Incomplete roster', '명단 불완전'],
+  reviewIncomplete: ['Incomplete inventory or prices', '장비 또는 가격 정보 부족'],
+  reviewAward: ['Score award', '부여 점수'],
+  reviewBalance: ['Buy-end balances', '구매 종료 시 잔액'],
+  reviewNotReady: ['Not ready', '준비 안 됨'],
+  reviewAge: ['{0} ms old', '{0}밀리초 전 기록'],
+  reviewExpired: ['Prior balances expired', '이전 잔액 무효'],
+  reviewStreak: ['Team streak · {0}', '팀 연속 기록 · {0}'],
+  reviewPhaseStreak: ['Since reset · {0}', '초기화 이후 · {0}'],
+  reviewObservationsNote: ['Streaks use observed rounds. Equipment is replacement value. A dash means unknown.', '관측된 라운드의 연승·연패와 장비 재구매 가치를 표시합니다. 대시는 미상입니다.'],
+  reviewTrades: ['Trades', '트레이드 분석'],
+  reviewRepliesObserved: ['Confirmed replies · {0}', '확인된 트레이드 · {0}개'],
+  reviewWindowHelp: ['Only complete five-second windows count toward the rate. Earlier confirmed replies are listed separately.', '5초 전체를 관측한 경우만 비율에 포함합니다. 더 짧은 구간에서 확인된 트레이드는 별도로 표시합니다.'],
+  reviewUnknownLink: ['Reported delay · Original loss unverified', '보고된 시간 차이 · 최초 사망 미확인'],
+  reviewReported: ['Reported trade', '보고된 트레이드'],
+  reviewBearing: ['Relative bearing · {0}°', '상대 방위각 · {0}°'],
+  reviewYaw: ['Facing · {0}°', '바라보는 방향 · {0}°'],
+  reviewSample: ['Recorded position', '기록된 위치'],
+  reviewLast: ['Last known position', '마지막 확인 위치'],
+  reviewPageCount: ['Page {0} of {1}', '총 {1}쪽 중 {0}쪽'],
+  reviewPrevious: ['Previous page', '이전 쪽'],
+  reviewNext: ['Next page', '다음 쪽'],
+  reviewNoRecords: ['No records in this selection.', '선택한 범위에 기록이 없습니다.'],
   chooseRounds: ['Choose rounds', '라운드 선택'],
   currentRound: ['Current round', '현재 라운드'],
   reviewAllRounds: ['All rounds', '전체 라운드'],
@@ -66,7 +120,7 @@ export function coachingText(lang: Language, key: CoachingKey, ...values: (strin
   return coachingMessages[key][lang === 'ko' ? 1 : 0].replace(/\{(\d+)\}/g, (_, i) => String(values[i] ?? ''))
 }
 
-const labels: Record<HeatMode, CoachingKey> = { positions: 'reviewPositions', kills: 'reviewKills',
+export const heatLabels: Record<HeatMode, CoachingKey> = { positions: 'reviewPositions', kills: 'reviewKills',
   deaths: 'reviewDeaths', first: 'first', firstloss: 'firstloss', plants: 'plants', placements: 'placements', coverage: 'coverage' }
 
 export function coachingCaption(lang: Language, { scope }: CoachingSnapshot) {
@@ -79,9 +133,9 @@ export function coachingCaption(lang: Language, { scope }: CoachingSnapshot) {
 export function coachingAria(lang: Language, snapshot: CoachingSnapshot) {
   const { grid } = snapshot
   const t = (key: CoachingKey, n?: number) => coachingText(lang, key, n?.toLocaleString(lang) ?? '')
-  return [coachingCaption(lang, snapshot), t(labels[grid.mode]), t('reviewObservations', grid.observations),
+  return [coachingCaption(lang, snapshot), t(heatLabels[grid.mode]), t('reviewObservations', grid.observations),
     grid.missingPosition && t('missingPosition', grid.missingPosition),
     grid.missingGeometry && t('missingGeometry', grid.missingGeometry), grid.offGrid && t('offGrid'),
     grid.eventLocations && t('eventLocation'), grid.interpolated && t('betweenPositions'),
-    grid.mode !== 'coverage' && t('density')].filter(Boolean).join(' · ')
+    grid.held && t('reviewHeld', grid.held), grid.mode === 'coverage' ? t('reviewCoverage') : t('density')].filter(Boolean).join(' · ')
 }

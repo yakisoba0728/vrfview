@@ -1,3 +1,5 @@
+import { coachingAria, coachingCaption, heatLabels } from './coaching/strings.js'
+import type { CoachingSnapshot } from './coaching/index.js'
 import type { Board } from './board.js'
 import { hitDetails, join } from './descriptions.js'
 import { details } from './details.js'
@@ -24,6 +26,9 @@ export class Hud {
   private spotlightEvent?: ReplayEvent
   private preview = ''
   private scale = 0
+  private review?: CoachingSnapshot
+  private reviewPlayer?: number
+  private quick = false
 
   constructor(private board: Board) {
     this.roster = new Roster(board)
@@ -41,6 +46,7 @@ export class Hud {
     this.strip.build()
     this.log.localize()
     this.timeline.localize()
+    this.reviewText()
     select('heat-who').replaceChildren(new Option(t('both'), 'all'), new Option(t('attack'), 'attack'),
       new Option(t('defend'), 'defend'), ...data.players.map(p => new Option(this.board.info.name(p.id), String(p.id))))
     select('heat-who').value = String(this.board.heat.who)
@@ -101,6 +107,34 @@ export class Hud {
     this.objective(frame, clock.remaining)
   }
 
+  setReview(snapshot?: CoachingSnapshot, player?: number, quick = false) {
+    this.review = snapshot
+    this.reviewPlayer = player
+    this.quick = quick
+    this.reviewText()
+  }
+
+  private reviewText() {
+    const snapshot = this.review, legend = el('heat-legend')
+    const scope = snapshot && join(snapshot.scope.team && t(snapshot.scope.team),
+      this.reviewPlayer !== undefined && this.board.info.name(this.reviewPlayer))
+    legend.classList.toggle('review', !!snapshot && !this.quick)
+    setText('review-caption', snapshot ? join(scope, coachingCaption(language, snapshot),
+      this.board.hideResults && t('reviewSpoilers')) : '')
+    if (!snapshot) {
+      legend.hidden = true
+      legend.removeAttribute('aria-label')
+      setText('heat-count', '')
+      setText('review-legend', '')
+      return
+    }
+    const { grid } = snapshot, summary = join(scope, coachingAria(language, snapshot))
+    legend.setAttribute('aria-label', summary)
+    if (!this.quick) setText('heat-count', join(t(heatLabels[grid.mode]), number(grid.observations)))
+    setText('review-legend', join(summary, grid.offGrid && t('reviewOffGrid', number(grid.offGrid)),
+      grid.eventLocations && t('reviewLocations', number(grid.eventLocations))))
+  }
+
   private map(frame: Frame) {
     const { camera, art, layers, heat, heatCount } = this.board
     const mapName = art.mapName ?? labelFor('maps', this.board.replay.data.map.name, language)
@@ -114,8 +148,8 @@ export class Hud {
     }
     const map = layers.image && (this.board.custom ? t('local') : art.map ? t('minimap') : '')
     setText('map-mode', map || t(layers.corridors ? 'inferred' : 'world'))
-    el('heat-legend').hidden = !layers.heat
-    if (layers.heat) {
+    el('heat-legend').hidden = !layers.heat || this.board.reviewActive && !this.review
+    if (layers.heat && (!this.board.reviewActive || this.quick && this.review)) {
       const count = t(heat.mode === 'positions' ? 'samples' : heat.mode === 'kills' ? 'killCount' : 'deathCount', number(heatCount))
       const scope = heat.all ? t('match') : 'R' + frame.round.number
       const who = typeof heat.who === 'number' ? this.board.info.name(heat.who) : heat.who === 'all' ? '' : t(heat.who)

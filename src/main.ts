@@ -1,3 +1,4 @@
+import { CoachingPanel } from './coaching/panel.js'
 import { Art } from './assets.js'
 import { Board, defaultLayers } from './board.js'
 import { BoardInput } from './board-input.js'
@@ -27,7 +28,8 @@ const canvas = el<HTMLCanvasElement>('board')
 const inspector = new Inspector(refresh), dialog = el<HTMLDialogElement>('shortcuts')
 let resumeAfterHelp: Transport | undefined
 let board!: Board, hud: Hud, maps: MapControls
-let transport: Transport
+let transport: Transport, coaching: CoachingPanel
+let generation = 0
 let animation = 0, toastTimeout = 0
 let imageryDirty = false
 let pointer: BoardInput
@@ -71,6 +73,7 @@ function render(now: number) {
     hud.invalidate()
   }
   const frame = transport.tick(now)
+  coaching.watch(frame)
   const timeline = hud.timeline.measure()
   board.draw(frame, now)
   pointer.refreshHover()
@@ -120,7 +123,11 @@ function syncLayers() {
   board.invalidate()
   refresh()
 }
-function toggleHeat() { board.layers.heat = !board.layers.heat; syncLayers() }
+function toggleHeat() {
+  board.layers.heat = !board.layers.heat
+  if (board.layers.heat) coaching.useQuick(false)
+  syncLayers()
+}
 
 function openPanel(which: Panel, trigger: HTMLElement) {
   if (!el('tools').hidden) drawing(false)
@@ -128,6 +135,7 @@ function openPanel(which: Panel, trigger: HTMLElement) {
   if (maps.calibrating) { maps.cancel(false); syncLayers() }
   canvas.classList.remove('draw')
   inspector.show(which, trigger)
+  if (which === 'review' && inspector.open) coaching.open(trigger.id === 'heat-scope')
   if (which === 'events' && inspector.open) hud.log.filter(undefined, transport.index)
 }
 function drawing(show: boolean) {
@@ -153,6 +161,7 @@ function switchLanguage() {
   }
   translateControls()
   hud.localize()
+  coaching.localize()
   maps.localize()
   transport.localize()
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
@@ -168,6 +177,7 @@ function loadAssets(defer = false) {
   input('assets').checked = assetsEnabled
   const changed = () => {
     if (board.art !== art) return
+    coaching.catalogs()
     imageryDirty = true
     refresh()
   }
@@ -177,6 +187,8 @@ function loadAssets(defer = false) {
 
 function install(data: Bundle, synthetic = false, deferImagery = false) {
   const next = new Board(canvas, new Replay(data))
+  const carry = coaching?.dispose(!synthetic)
+  const installed = ++generation
   transport?.dispose()
   maps?.dispose()
   pointer?.dispose()
@@ -185,13 +197,16 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : roundEntry(data.rounds[0])
   board.hideResults = input('hide-results').checked
   hud = new Hud(board)
-  transport = new Transport(board, hud, { refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open }, start)
+  transport = new Transport(board, hud, { refresh, showStage, cancel: () => pointer.cancel(), seek: time => coaching.seek(time), blocked: () => maps?.calibrating || dialog.open }, start)
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
     done: () => { canvas.classList.remove('draw'); inspector.show('map', button('map-settings')); syncLayers() },
   })
-  pointer = new BoardInput(board, maps, transport, { refresh, follow })
+  coaching = new CoachingPanel(board, hud, transport, installed, {
+    refresh, syncLayers, current: () => installed === generation && board === next,
+  }, carry)
+  pointer = new BoardInput(board, maps, transport, { refresh, follow, inspect: world => coaching.inspect(world) })
   showStage()
   inspector.show()
   button('save-demo').hidden = !synthetic
@@ -266,7 +281,7 @@ dialog.onclose = () => {
   if (transport === resumeAfterHelp) transport.play(true)
   resumeAfterHelp = undefined
 }
-input('hide-results').onchange = () => { board.hideResults = input('hide-results').checked; hud.invalidate(); refresh() }
+input('hide-results').onchange = () => { board.hideResults = input('hide-results').checked; coaching.changed(); hud.invalidate(); refresh() }
 button('current-event').onclick = () => { hud.log.filter(undefined, transport.index); refresh() }
 button('close').onclick = () => inspector.close()
 button('heat').onclick = toggleHeat
@@ -281,6 +296,7 @@ function preset(detail = false) {
   if (detail) Object.assign(board.layers, { guns: true, health: true, labels: true, shots: true, damage: true, cones: true, cells: true, targeting: true })
   board.trail = detail ? 3 : 0
   board.heat = { mode: 'positions', who: 'all', all: false }
+  coaching.defaults()
   syncLayers()
 }
 button('watch').onclick = () => preset()
@@ -295,14 +311,14 @@ for (const id of ['measure', 'heat-who', 'heat-all']) {
   el(id).onchange = () => {
     const who = select('heat-who').value
     board.heat = { mode: select('measure').value as Heat['mode'], who: Number(who) || who as Heat['who'], all: input('heat-all').checked }
-    board.layers.heat = true
-    syncLayers()
+    coaching.useQuick()
   }
 }
 for (const box of document.querySelectorAll<HTMLInputElement>('[data-layer]')) {
   box.onchange = () => {
     if (box.dataset.layer !== 'heat') board.preset = 'custom'
     board.layers[box.dataset.layer as Layer] = box.checked
+    if (box.dataset.layer === 'heat' && box.checked) coaching.useQuick(false)
     syncLayers()
   }
 }

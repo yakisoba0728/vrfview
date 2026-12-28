@@ -1,3 +1,4 @@
+import type { HeatGrid, Trade } from './coaching/index.js'
 import { Art } from './assets.js'
 import type { ImageLayer } from './assets.js'
 import { Descriptions, join, lifeStatus } from './descriptions.js'
@@ -54,6 +55,9 @@ export class Board {
   private heatKey = ''
   private heatImage = document.createElement('canvas')
   private heatCell = 1
+  reviewActive = false
+  reviewGrid?: HeatGrid
+  fightGuide?: { event: ReplayEvent, fight: Trade['fight'] }
   heatCount = 0
   private lastMatrix = ''
   private pixelRatio = 1
@@ -90,6 +94,7 @@ export class Board {
   invalidate() { this.redraw = true }
   dispose() {
     this.art.dispose()
+    this.reviewGrid = this.fightGuide = undefined
     this.background.width = this.background.height = this.heatImage.width = this.heatImage.height = 0
     this.sketch.cancel()
   }
@@ -195,14 +200,15 @@ export class Board {
     }
     drawEffects(this, frame, matrix)
     if (layers.players) {
-      for (const p of players) if (p.deadAt === undefined && p.temporary !== 'down' &&
+      for (const p of players) if (p.id !== this.fightGuide?.event.p && p.deadAt === undefined && p.temporary !== 'down' &&
           (layers.cones || this.preset === 'watch' && p.id === this.follow)) {
         cone(ctx, position(p), heading(matrix, p.pose!.yaw), p.id === this.follow ? clamp(camera.scale * 1580, 55, 165) : clamp(camera.scale * 1100, 36, 105), color(side(p.team, frame.round)))
       }
     }
     if (layers.spike) drawSpike(this, frame, matrix)
-    if (this.spotlight) combat(this, this.spotlight, frame, matrix)
-    for (const e of frame.flashes) if (e !== this.spotlight) combat(this, e, frame, matrix)
+    const marked = this.fightGuide?.event ?? this.spotlight
+    if (marked) combat(this, marked, frame, matrix)
+    for (const e of frame.flashes) if (e !== marked) combat(this, e, frame, matrix)
     if (layers.players) {
       const ordered = players.sort((a, b) => Number(a.id === this.follow) - Number(b.id === this.follow) ||
         Number(b.deadAt !== undefined) - Number(a.deadAt !== undefined))
@@ -236,7 +242,32 @@ export class Board {
     ctx.stroke()
   }
 
+  /** The engine loans one grid. Release it before another query reuses its storage. */
+  setReview(grid?: HeatGrid, active = true) {
+    this.reviewActive = active
+    this.reviewGrid = grid
+    this.heatKey = ''
+    this.heatCount = grid?.observations ?? 0
+    this.invalidate()
+    const r = grid?.raster, image = this.heatImage
+    if (!r) { image.width = image.height = 0; return }
+    image.width = r.width
+    image.height = r.height
+    const pixels = new Uint8ClampedArray(r.pixels.buffer as ArrayBuffer, r.pixels.byteOffset, r.pixels.byteLength)
+    image.getContext('2d')!.putImageData(new ImageData(pixels, r.width, r.height), 0, 0)
+  }
+
   private paintHeat(ctx: Ctx, frame: Frame, matrix: Matrix) {
+    if (this.reviewActive) {
+      const g = this.reviewGrid, raster = g?.raster
+      if (!g || !raster) return
+      ctx.save()
+      ctx.transform(...matrix)
+      ctx.imageSmoothingEnabled = g.mode !== 'coverage'
+      ctx.drawImage(this.heatImage, g.x, g.y, raster.width * raster.size, raster.height * raster.size)
+      ctx.restore()
+      return
+    }
     const key = JSON.stringify([this.heat.all ? -1 : frame.index, this.heat])
     const image = this.heatImage
     const bounds = this.camera.bounds

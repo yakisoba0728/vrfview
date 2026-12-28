@@ -14,7 +14,7 @@ export * from './filter.js'
 export type { Catalogs, EconomyRound } from './economy.js'
 export { binSize, gridBounds, inspectCell, maxSide } from './heat.js'
 export type { HeatGrid, HeatMode, HeatOptions } from './heat.js'
-export { facing, reading, relativeBearing, tradeWindowMs } from './trades.js'
+export { fight, facing, reading, relativeBearing, tradeWindowMs } from './trades.js'
 export type { Trade } from './trades.js'
 export * from './strings.js'
 

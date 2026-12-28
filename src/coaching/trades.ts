@@ -47,7 +47,7 @@ function offset(from: Reading, to: Reading) {
 }
 
 /** Event coordinates may measure separation, but have no heading. */
-function fight(replay: Replay, e: ReplayEvent, through: number) {
+export function fight(replay: Replay, e: ReplayEvent, through: number) {
   const from = reading(replay, e.p!, e.t, through), to = reading(replay, e.target!, e.t, through)
   const eventLocation = !to && e.at ? { x: e.at[0], y: e.at[1], z: e.at[2] } : undefined
   const end = to ?? eventLocation

@@ -19,13 +19,14 @@ function setup(t, match = replay) {
     if (!nodes.has(id)) nodes.set(id, {
       id, dataset: {}, attributes: {}, classList: { toggle() {} }, hidden: true,
       setAttribute(key, value) { this.attributes[key] = value },
+      closest(selector) { return selector === '.panel' && this.parentPanel },
       focus() { document.activeElement = this },
       blur() { document.activeElement = null },
       setPointerCapture() {},
     })
     return nodes.get(id)
   }
-  const panels = ['events', 'layers', 'map', 'heat'].map(key => get(key + '-panel'))
+  const panels = ['events', 'layers', 'map', 'heat', 'review'].map(key => get(key + '-panel'))
   const toggles = panels.map(node => {
     const key = node.id.split('-')[0], button = get(key + '-button')
     button.dataset.panel = key
@@ -71,7 +72,7 @@ test('stationary hover updates after paint and expires without affecting the tou
 
 test('keyboard panels protect the board and return focus to the correct trigger', t => {
   const { get, inspector } = setup(t)
-  for (const key of ['events', 'layers', 'map', 'heat']) {
+  for (const key of ['events', 'layers', 'map', 'heat', 'review']) {
     const opener = get(key + '-button')
     get('workspace').scrollTop = 122
     inspector.show(key, opener)
@@ -83,6 +84,19 @@ test('keyboard panels protect the board and return focus to the correct trigger'
     assert.ok(!inspector.open && get('inspector').hidden)
     assert.equal(opener.attributes['aria-expanded'], 'false')
     assert.equal(document.activeElement, opener)
+  }
+})
+
+test('review returns focus to the visible outer trigger when its opener is inside More or Heat', t => {
+  const { get, inspector } = setup(t)
+  for (const key of ['map', 'heat']) {
+    const root = get(key + '-button'), nested = get('review-button')
+    nested.parentPanel = get(key + '-panel')
+    inspector.show(key, root)
+    inspector.show('review', nested)
+    assert.ok(nested.parentPanel.hidden)
+    inspector.close()
+    assert.equal(document.activeElement, root)
   }
 })
 

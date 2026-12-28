@@ -1,0 +1,305 @@
+import type { Board } from '../board.js'
+import type { AssetRecord } from '../catalog.js'
+import { download } from '../download.js'
+import type { Hud } from '../hud.js'
+import { number, t } from '../i18n.js'
+import type { MessageKey } from '../i18n.js'
+import type { Point, ReplayEvent } from '../model.js'
+import type { Frame } from '../playback.js'
+import type { Transport } from '../transport.js'
+import { button, el, input, select, setText } from '../ui.js'
+import { CoachingEngine, fight, heatLabels, inspectCell, pinComparison } from './index.js'
+import type { CoachingDigest, CoachingFilter, CoachingJob, CoachingSnapshot, HeatMode } from './index.js'
+import { economy, fightDetails, pageSize, summary, trades } from './view.js'
+
+type UI = { refresh(): void, syncLayers(): void, current(): boolean }
+type Sample = { index: number, post: boolean, hide: boolean, t: number, running: boolean }
+
+// One installation owns the engine, its borrowed grid and its DOM listeners.
+export class CoachingPanel {
+  private readonly engine: CoachingEngine
+  private readonly events = new AbortController()
+  private filter: CoachingFilter = {}
+  private mode: HeatMode = 'first'
+  private page = 0
+  private quick = false
+  private applied = false
+  private timer = 0
+  private job?: CoachingJob
+  private snapshot?: CoachingSnapshot
+  private prior?: Sample
+  private weapons?: AssetRecord[]
+  private gear?: AssetRecord[]
+  private warning?: MessageKey
+  private cell?: number
+  private inspected?: ReplayEvent
+  private request = 0
+  private lastSeek = -Infinity
+  private readonly panel = el('review-panel')
+
+  constructor(private board: Board, private hud: Hud, private transport: Transport, private generation: number,
+              private ui: UI, private baseline?: CoachingDigest) {
+    this.engine = new CoachingEngine(board.replay)
+    const { signal } = this.events
+    const on = (id: string, type: string, action: (e: Event) => void) => el(id).addEventListener(type, action, { signal })
+    select('review-page').value = 'scope'
+    input('review-carry').checked = false
+    for (const id of ['review-from', 'review-to']) {
+      select(id).replaceChildren(...board.replay.data.rounds.map(r => new Option('R' + r.number, String(r.number))))
+    }
+    this.localize()
+    this.reset()
+    if (this.baseline) {
+      // Reuse the digest's public scope, never a previous match's player number.
+      const { team, side, individual } = this.baseline.scope
+      select('review-team').value = team ?? 'all'
+      select('review-side').value = side === 'defense' ? 'defend' : side ?? 'all'
+      this.filter = { team, side, playerIds: individual ? [] : 'all' }
+    }
+    on('review-round', 'change', () => { el('review-range').hidden = select('review-round').value !== 'range' })
+    on('review-page', 'change', () => { this.page = 0; this.content(); this.showFight(true); this.ui.refresh() })
+    on('review-clear', 'click', () => { this.reset(); this.apply() })
+    on('review-apply', 'click', () => this.apply())
+    on('review-panel', 'click', e => {
+      if (!(e.target instanceof Element)) return
+      const node = e.target.closest<HTMLButtonElement>('button')
+      if (node?.hasAttribute('data-preroll')) button('lead-in').click()
+      if (!node?.dataset.page || !this.snapshot) return
+      this.page += Number(node.dataset.page)
+      this.content()
+      const next = el('review-series').querySelector<HTMLButtonElement>('[data-page="' + node.dataset.page + '"]:enabled') ??
+        el('review-series').querySelector<HTMLButtonElement>('[data-page]:enabled')
+      next?.focus()
+    })
+    on('review-pin', 'click', () => {
+      if (!this.snapshot || !this.ui.current()) return
+      this.baseline = pinComparison(this.snapshot)
+      this.content()
+    })
+    on('review-unpin', 'click', () => { this.clearBaseline(); this.content() })
+    on('review-export', 'click', () => {
+      const snapshot = this.snapshot
+      if (!snapshot || !this.ui.current() || this.prior?.hide !== this.board.hideResults) return
+      const json = JSON.stringify(snapshot.exportObject)
+      download(new Blob([json], { type: 'application/json' }), 'review.json')
+    })
+    this.watch(transport.frame())
+  }
+
+  dispose(carry = false) {
+    const next = carry && input('review-carry').checked ? this.baseline : undefined
+    this.events.abort()
+    this.discard()
+    this.engine.clear()
+    this.clearBaseline()
+    this.board.fightGuide = undefined
+    el('review-fight').replaceChildren()
+    return next
+  }
+
+  private clearBaseline() {
+    this.baseline = undefined
+    input('review-carry').checked = false
+  }
+
+  private reset() {
+    for (const id of ['round', 'team', 'side', 'player']) select('review-' + id).value = 'all'
+    select('review-from').selectedIndex = 0
+    select('review-to').value = String(this.board.replay.data.rounds.length)
+    select('review-mode').value = 'first'
+    el('review-range').hidden = true
+  }
+
+  localize() {
+    const who = select('review-player'), player = who.value, mode = select('review-mode'), chosen = mode.value
+    who.replaceChildren(new Option(t('allPlayers'), 'all'), ...this.board.replay.data.players.map(p =>
+      new Option(this.board.info.name(p.id), String(p.id))))
+    who.value = player || 'all'
+    mode.replaceChildren(...Object.entries(heatLabels).map(([value, key]) => new Option(t(key), value)))
+    mode.value = chosen || 'first'
+    this.content()
+    this.showFight(true)
+  }
+
+  open(fromHeat = false) {
+    if (fromHeat && !this.applied) this.useQuick()
+    select('review-page').value = 'scope'
+    el('review-panel').scrollTop = 0
+    this.content()
+  }
+
+  /** Map the original quick selector onto the same scheduled query and spoiler gate. */
+  useQuick(force = true) {
+    if (!force && this.applied) return
+    const { all, who, mode } = this.board.heat
+    this.reset()
+    select('review-round').value = all ? 'all' : 'current'
+    if (typeof who === 'number') select('review-player').value = String(who)
+    else select('review-side').value = who
+    select('review-mode').value = mode
+    this.apply(true)
+  }
+
+  private apply(quick = false) {
+    const rounds = select('review-round').value
+    const from = Number(select('review-from').value), to = Number(select('review-to').value)
+    const p = Number(select('review-player').value)
+    this.filter = {
+      rounds: rounds === 'all' || rounds === 'current' ? rounds :
+        this.board.replay.data.rounds.slice(Math.min(from, to) - 1, Math.max(from, to)).map(r => r.number),
+      side: select('review-side').value as CoachingFilter['side'],
+      team: select('review-team').value as CoachingFilter['team'], playerIds: p ? [p] : 'all',
+    }
+    this.mode = select('review-mode').value as HeatMode
+    this.page = 0
+    this.applied = true
+    this.quick = quick
+    this.board.layers.heat = true
+    this.schedule(this.transport.frame().t)
+    this.ui.syncLayers()
+  }
+
+  defaults() {
+    this.reset()
+    this.filter = {}
+    this.mode = 'first'
+    this.quick = this.applied = false
+    this.clearBaseline()
+    this.changed()
+  }
+
+  /** Clear immediately on a seek, including multiple input events before the next paint. */
+  seek(time: number) {
+    const rewind = time < this.lastSeek
+    this.lastSeek = time
+    this.inspected = this.board.fightGuide = undefined
+    el('review-fight').replaceChildren()
+    if (rewind || this.prior && (this.board.hideResults && this.prior.post || this.prior.index !== this.transport.index)) {
+      if (rewind) this.clearBaseline()
+      this.discard()
+      this.prior = undefined
+    }
+  }
+
+  changed() {
+    if (this.board.hideResults && !this.prior?.hide) this.clearBaseline()
+    this.prior = undefined
+    this.watch(this.transport.frame())
+  }
+
+  catalogs() {
+    const { gearCatalog, weaponCatalog } = this.board.art
+    if (this.weapons !== weaponCatalog && (this.weapons?.length || weaponCatalog.length) ||
+        this.gear !== gearCatalog && (this.gear?.length || gearCatalog.length)) this.changed()
+  }
+
+  /** Only boundary detection runs during playback. No scan, raster or query in the frame callback. */
+  watch({ t: time, index, phase }: Frame) {
+    const post = phase === 'POST-ROUND', running = this.transport.running, hide = this.board.hideResults
+    const p = this.prior, rewind = p && time < p.t
+    this.lastSeek = time
+    this.prior = { t: time, index, post, running, hide }
+    if (rewind || p && hide && !p.hide) this.clearBaseline()
+    if (!p || rewind || p.index !== index || post !== p.post || hide !== p.hide ||
+        hide && post && !running && (p.running || time !== p.t)) this.schedule(time)
+    if (this.board.selectedEvent !== this.inspected) this.showFight()
+    if (this.panel.hidden && this.board.fightGuide) this.showFight(true)
+  }
+
+  private discard() {
+    this.request++
+    clearTimeout(this.timer)
+    this.job?.cancel()
+    this.job = this.snapshot = this.warning = this.cell = undefined
+    this.board.setReview()
+    this.hud.setReview()
+    this.content()
+  }
+
+  private schedule(playhead: number) {
+    this.discard()
+    const request = this.request, { board, generation } = this
+    const weapons = this.weapons = board.art.weaponCatalog, gear = this.gear = board.art.gearCatalog
+    const step = () => {
+      if (this.request !== request || !this.ui.current()) return
+      try {
+        this.job ??= this.engine.start(this.filter, { playhead, hideWinners: board.hideResults, generation,
+          weapons, gear, bounds: board.camera.bounds, mode: this.mode, raster: true })
+        const result = this.job.step(0.75)
+        if (!result) { this.timer = window.setTimeout(step, 0); return }
+        this.job = undefined
+        const a = this.baseline?.scope, b = result.scope
+        if (a && (a.team !== b.team || a.side !== b.side || a.individual !== b.individual)) this.clearBaseline()
+        this.snapshot = result
+        board.setReview(result.grid)
+        const ids = this.filter.playerIds
+        this.hud.setReview(result, ids && ids !== 'all' ? ids[0] : undefined, this.quick)
+        this.content()
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        this.discard()
+        this.warning = error instanceof RangeError ? 'reviewBounds' : 'reviewFailed'
+        this.content()
+      }
+      this.ui.refresh()
+    }
+    this.timer = window.setTimeout(step, 0)
+  }
+
+  inspect(world: Point) {
+    const grid = this.board.reviewGrid
+    if (!grid || !this.applied || this.quick || !this.board.layers.heat || this.transport.running) return false
+    const cell = inspectCell(grid, ...world)
+    if (cell?.t === undefined) return false
+    this.transport.jump(cell.t)
+    // A rewind invalidates the borrowed grid. Do not retain a count from its future.
+    if (this.snapshot) { this.cell = cell.count; this.cellText() }
+    return true
+  }
+
+  private cellText() {
+    setText('review-cell', this.cell === undefined ? '' :
+      t(this.mode === 'coverage' ? 'coveredCell' : 'reviewCell', number(this.cell)))
+  }
+
+  private showFight(force = false) {
+    const e = this.board.selectedEvent
+    if (!force && e === this.inspected) return
+    this.inspected = e
+    this.board.fightGuide = undefined
+    const node = el('review-fight')
+    node.replaceChildren()
+    if (e?.kind !== 'kill' || !e.p || !e.target || !this.board.replay.lives.credited.has(e) ||
+        this.panel.hidden || select('review-page').value !== 'fights') return
+    const f = fight(this.board.replay, e, this.board.hideResults ? e.t : Infinity)
+    this.board.fightGuide = { event: e, fight: f }
+    node.innerHTML = fightDetails(this.board, e, f)
+  }
+
+  private content() {
+    const page = select('review-page').value, s = this.snapshot
+    const series = el('review-series'), metrics = el('review-metrics')
+    el('review-scope').hidden = page !== 'scope'
+    el('review-summary').hidden = page !== 'summary' || !s
+    el('review-fight').hidden = page !== 'fights'
+    series.hidden = !s || page !== 'economy' && page !== 'fights'
+    series.replaceChildren()
+    metrics.replaceChildren()
+    button('review-export').disabled = button('review-pin').disabled = !s
+    button('review-unpin').disabled = input('review-carry').disabled = !s || !this.baseline
+    this.cellText()
+    if (!s) { setText('review-caption', t(this.warning ?? 'reviewBuilding')); return }
+    if (this.baseline?.scope.individual && this.filter.playerIds?.length === 0) {
+      setText('review-caption', t('reviewPickNew'))
+      button('review-export').disabled = button('review-pin').disabled = true
+      return
+    }
+    if (page === 'summary') metrics.innerHTML = summary(s, this.baseline)
+    if (!series.hidden) {
+      const count = page === 'economy' ? s.economy.length : s.trades.losses.length + s.trades.reportedWithoutLink.length
+      this.page = Math.max(0, Math.min(this.page, Math.ceil(count / pageSize) - 1))
+      series.innerHTML = (page === 'economy' ? economy : trades)(this.board, s, this.page)
+    }
+    this.showFight(true)
+  }
+}

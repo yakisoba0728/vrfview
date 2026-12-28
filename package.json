@@ -11,7 +11,7 @@
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test --test-concurrency=2 tests/*.test.mjs",
     "dev": "npm run build && python3 -m http.server --bind 127.0.0.1 --directory dist 4173",
-    "test:browser": "npm run build && node scripts/browser.mjs",
+    "test:browser": "npm run build && node scripts/browser.mjs && node scripts/browser-analysis.mjs",
     "test:browser:live": "npm run build && node scripts/browser-live.mjs",
     "audit:privacy": "python3 scripts/audit.py"
   },

@@ -378,6 +378,27 @@ label.line:has(small) { padding: 9px 0; border-bottom: 1px solid var(--line); fo
 .panel input[type="checkbox"]::before { display: block; content: ""; width: 15px; height: 15px; background: #d9e2ea; border-radius: 50%; }
 .panel input[type="checkbox"]:checked { background: var(--mint); }
 .panel input[type="checkbox"]:checked::before { transform: translateX(15px); background: #112b24; }
+.analysis { min-height: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.analysis :is(button, select, summary), #review, #heat-scope { min-height: 44px; min-width: 44px; }
+.analysis button { white-space: normal; overflow-wrap: anywhere; padding-inline: 6px; }
+.analysis select { min-width: 44px; max-width: 68%; }
+.analysis > select, .analysis .presets { max-width: 100%; width: 100%; }
+.analysis .line { gap: 6px; margin-bottom: 5px; }
+.analysis .line > select:only-child, #review-range select { flex: 1 1 0; }
+.analysis details { padding: 0; }
+.analysis summary { padding: 11px 0; line-height: 1.5; }
+.analysis table { table-layout: fixed; width: 100%; border-collapse: collapse; text-align: left; }
+.analysis caption { margin-block: 4px; font-weight: 700; text-align: left; color: var(--mint); }
+.analysis :is(td, th) { padding: 8px 0; vertical-align: top; border-top: 1px solid var(--line); }
+.analysis th { width: 54px; padding-right: 5px; }
+.analysis td button { width: 100%; justify-content: flex-start; text-align: left; }
+.analysis :is(small, .review-note) { display: block; color: var(--muted); margin-block: 3px; font-size: 12px; }
+.analysis .review-result { margin-block: 5px; padding: 9px; background: var(--card); border-radius: 8px; }
+.analysis .review-result strong, #review-caption, #review-cell { color: var(--mint); }
+.analysis .review-result .attack, .analysis .review-result .defend { color: var(--team); }
+.analysis .pager { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 4px; text-align: center; }
+#review-legend:empty, #review-cell:empty { display: none; }
+#heat-legend.review #heat-count { white-space: nowrap; }
 #events-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-bottom: 4px; }
 .filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 8px 0 4px; }
 .filters button { padding: 5px 1px; min-height: 30px; }

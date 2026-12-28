@@ -467,12 +467,13 @@ async function measureLayout({ tick, js, lang, inspect }, w, h, view) {
 // Run after selecting a player, so cold-load checks can verify deferred portraits first.
 export async function verifyOverlays({ client, replay, lang, synthetic, inspect = async () => {} }) {
   const js = client.evaluate
-  const { resize, pointerClick: click, tick } = controls(client)
+  const { check, resize, pointerClick: click, tick } = controls(client)
   const { i, first } = samples(replay, synthetic)
   await click('[data-round="' + i + '"]')
   await click('#heat')
   await click('#next-kill')
   assert.equal(await js(pos), first.t)
+  await check('!document.getElementById("heat-legend").hidden')
   assert.ok(await js('["following","heat-legend","spotlight"].every(id => !document.getElementById(id).hidden)'))
   for (const [w, h, dpr] of screenSizes(synthetic)) {
     await resize(w, h, dpr)
