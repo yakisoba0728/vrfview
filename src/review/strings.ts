@@ -100,7 +100,6 @@ export const evidenceMessages = {
   reviewPoints: ['Recorded vertices', '기록된 꼭짓점'],
   evidenceIssues: ['Evidence checks', '관측 기록 검사'],
   jumpLinked: ['Linked record at {0}', '연결된 기록 시각 {0}'],
-  reviewReport: ['Additional evidence checks', '추가 관측 기록 검사'],
   reportCustody: ['Weapon custody', '무기 소유 이력'],
   reportSkills: ['Ability sources and effects', '스킬 출처와 효과'],
   reportOrbs: ['Orb pickup checks', '구슬 획득 확인'],

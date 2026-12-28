@@ -14,7 +14,7 @@ import { heatLabels } from './strings.js'
 import { encodeView, maxCode, parseView, rangeText } from './view-code.js'
 import type { View } from './view-code.js'
 
-const words = {
+export const outputMessages = {
   code: ['View code', '보기 코드'],
   warning: ['Open the same replay separately and check the round. A code cannot verify the match. Anyone with the code can read its drawings.',
     '같은 리플레이를 따로 열고 라운드를 확인하세요. 코드로 같은 경기인지 확인할 수 없습니다. 코드를 받은 사람은 그림을 볼 수 있습니다.'],
@@ -47,8 +47,8 @@ const words = {
   skipped: ['Unavailable or outside the view', '확인 불가 또는 화면 밖'],
   failed: ['Could not save this frame.', '화면을 저장하지 못했습니다.'],
 } as const
-type Word = keyof typeof words
-const label = (word: Word) => localized(words[word])
+type Word = keyof typeof outputMessages
+const label = (word: Word) => localized(outputMessages[word])
 
 type Host = {
   signal: AbortSignal
