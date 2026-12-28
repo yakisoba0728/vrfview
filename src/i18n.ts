@@ -176,7 +176,7 @@ export const messages = {
   spikeEmblem: ['Spike · Standard mode emblem', '스파이크 · 기본 모드 문양'],
   previous: ['Previous round (←)', '이전 라운드 (←)'], next: ['Next round (→)', '다음 라운드 (→)'],
   replay: ['Replay', '리플레이'], partialReplay: ['Partial replay', '일부 기록'], player: ['Player {0}', '플레이어 {0}'],
-  track: ['Path {0}', '이동 경로 {0}'], tracks: ['Movement paths', '이동 경로'], unknown: ['Unknown', '알 수 없음'],
+  track: ['Path {0}', '이동 경로 {0}'], tracks: ['Movement paths', '이동 경로'], paths: ['Paths', '경로'], unknown: ['Unknown', '알 수 없음'],
   followHint: ['Click to follow {0}', '클릭하여 {0} 추적'], unfollow: ['Stop following', '추적 해제'],
   following: ['Following {0}', '{0} 추적 중'], release: ['Stop', '해제'],
   kills: ['Kills', '킬'], deaths: ['Deaths', '데스'], kda: ['Kills / deaths / assists', '킬 / 데스 / 어시스트'],

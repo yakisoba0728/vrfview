@@ -282,6 +282,51 @@ async function longMatch(client, work, lang) {
   }
 }
 
+// A v1 view can contain only actor paths, a one-round game with no side data,
+// or more roster slots than the ten numeric shortcuts. None imply a five-player team.
+async function irregularRosters(client, work, lang) {
+  const { evaluate: js } = client
+  const { check, file, key, resize, tick } = controls(client)
+  const path = join(work, 'paths.json')
+  for (const [name, size, roster, teams] of [
+    ['Track review', 14, 'actors', false], ['No sides', 12, 'players', true],
+    ['No teams', 20, 'players', false], ['Incomplete teams', 11, 'players', 'partial'],
+  ]) {
+    const { provenance } = scenario()
+    provenance.roster = roster
+    const players = Array.from({ length: size }, (_, i) => ({
+      id: i + 1, label: 'Player ' + (i + 1), agent: null, team: teams ? i % 2 ? 'Red' : 'Blue' : null,
+    }))
+    if (teams === 'partial') players.at(-1).team = null
+    const rounds = [{ number: 1, start: 0, live: 0, end: 720000 }]
+    const tracks = players.map(({ id: p }) => ({ p, samples: [0,p*420,0,0,45,0] }))
+    writeFileSync(path, JSON.stringify({ format:'vrfview', version:1, map:{ name }, players,
+      tracks, rounds, states:[], events:[], provenance }))
+    await file('#file', [path])
+    await check('document.getElementById("map-name").textContent === ' + JSON.stringify(name))
+    const pair = suffix => js(`['attack','defend'].map(k=>document.getElementById(k+'-${suffix}').textContent)`)
+    const complete = teams === true
+    const count = roster === 'actors' ? String(size/2) : complete ? '6/6' : '—'
+    assert.deepEqual(await pair('count'), [count,count])
+    assert.deepEqual(await pair('score'), complete ? ['00','00'] : ['–','–'])
+    const roles = complete ? ['Red','Blue'] : ['paths',teams ? 'Blue' : 'paths']
+    assert.deepEqual(await pair('role'), roles.map(k => format(lang,k)))
+    const title = await js('document.getElementById("attack-count").title')
+    if (roster === 'actors') assert.ok(title.includes(format(lang,'activeTracks',size/2)))
+    else if (!complete) assert.ok(title.includes(format(lang,'aliveUnknown')))
+    assert.equal(await js('document.querySelectorAll(".players .player").length'), size)
+    assert.equal(await js('document.querySelectorAll(".players .player .badge b").length'), 10)
+    for (const [w,h] of [[320,480],[500,390],[625,480],[931,480],[1500,920]]) {
+      await resize(w,h)
+      await tick()
+      assert.deepEqual(await js('(' + layout.toString() + ')()'), [], lang + ' ' + name + ' ' + w)
+    }
+    await key('0')
+    await tick()
+    assert.equal(await js('document.querySelectorAll(".players .player.selected").length'), 1)
+  }
+}
+
 async function evidence(client, work, lang) {
   const { evaluate: js } = client
   const { check, tick, file, resize, pointerClick: click, select, key } = controls(client)
@@ -586,11 +631,12 @@ try {
   for (const [lang,prefix] of [['en','/'], ['ko','/vrfview/']]) {
     await coaching(client,base,work,lang,prefix,scenario())
     await longMatch(client, work, lang)
+    await irregularRosters(client, work, lang)
     await evidence(client, work, lang)
     await comparison(client, work, lang)
     await sharing(client, lang)
     assert.deepEqual(faults, [])
-    console.log(lang, 'coaching, evidence, 6 layouts, comparison, view code, frame export and spoiler limits passed')
+    console.log(lang, 'coaching, evidence, 6 layouts, uneven and unassigned rosters, comparison, view code, frame export and spoiler limits passed')
   }
 } finally {
   await client?.close()
