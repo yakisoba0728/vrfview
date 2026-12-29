@@ -7,7 +7,7 @@ import type { Transport } from '../transport.js'
 import { button, el, input, select, setDisabled, setText } from '../ui.js'
 import { families } from './types.js'
 import type { Group, Observation } from './observations.js'
-import { describe, warning } from './view.js'
+import { describe, framePath, warning } from './view.js'
 
 const pageSize = 16
 const switches = ['paths', 'points', 'annotations'] as const
@@ -159,9 +159,13 @@ export class EvidencePanel {
     const layer = this.layer
     if (!layer) return
     layer.paused = !this.transport.running
-    // The paused path also supplies the tactical frame preview in the coaching panel.
-    if (this.active && (!layer.paused || this.panel.hidden && !this.active.trace)) this.clear()
+    if (this.active && (!layer.paused || this.panel.hidden)) this.clear()
     if (this.panel.hidden) return
+    if (this.active?.trace) {
+      const allowed = !!framePath(this.board, frame, this.active)
+      setDisabled('path-to-frame', !allowed)
+      el('path-hint').hidden = allowed
+    }
     const group = select('evidence-family').value as Group | 'all'
     const list = group === 'all' ? layer.index.all : layer.index.groups.get(group)
     const through = this.board.hideResults ? frame.t : Infinity

@@ -6,6 +6,8 @@ import { number, t } from '../i18n.js'
 import type { MessageKey } from '../i18n.js'
 import type { Point, ReplayEvent } from '../model.js'
 import type { Frame } from '../playback.js'
+import type { Observation } from '../review/observations.js'
+import { framePath } from '../review/view.js'
 import type { Transport } from '../transport.js'
 import { button, el, input, select, setText } from '../ui.js'
 import { CoachingEngine, fight, heatLabels, inspectCell, normalizeFilter, pinComparison, sameScope } from './index.js'
@@ -46,6 +48,7 @@ export class CoachingPanel {
   private importing?: MessageKey
   private importId = 0
   private output?: Output
+  private path?: { generation: number, time: number, item: Observation }
   private opening = false
   private shared?: number[]
   private viewHeat = false
@@ -122,7 +125,7 @@ export class CoachingPanel {
 
   dispose(carry = false) {
     const next = carry && input('review-carry').checked ? this.baseline : undefined
-    this.output = undefined
+    this.path = this.output = undefined
     this.events.abort()
     this.discard()
     this.engine.clear()
@@ -165,9 +168,11 @@ export class CoachingPanel {
         this.output = new Output(this.board, this.transport, {
           signal: this.events.signal, current: this.ui.current, allowed: this.ui.canApply, refresh: this.ui.refresh,
           canProduce: () => this.canProduce(),
+          takePath: () => this.takePath(), hasPath: () => !!this.path,
           state: () => ({ filter: this.filter, mode: this.board.layers.heat ? this.mode : 'off', rounds: this.snapshot?.rounds }),
           restore: (view, id) => this.restore(view, id),
         })
+        if (this.path) this.output.showPath()
       }
     } catch {
       if (this.ui.current()) setText('review-output', t('reviewFailed'))
@@ -215,11 +220,31 @@ export class CoachingPanel {
     this.showFight(true)
   }
 
-  open(fromHeat = false) {
-    if (fromHeat && !this.applied && !this.dirty) this.useQuick()
-    select('review-page').value = 'scope'
-    el('review-panel').scrollTop = 0
+  open(trigger: string) {
+    if (trigger === 'heat-scope' && !this.applied && !this.dirty) this.useQuick()
+    if (trigger === 'path-to-frame' && !this.dirty) {
+      const frame = this.transport.frame(), item = this.board.evidence?.selected
+      if (!this.transport.running && item && framePath(this.board, frame, item)) {
+        this.path = { generation: this.generation, time: frame.t, item }
+      }
+    }
+    select('review-page').value = this.path ? 'output' : 'scope'
+    this.panel.scrollTop = 0
     this.content()
+    if (this.path) this.output?.showPath()
+  }
+
+  invalidateFrame() {
+    this.path = undefined
+    this.output?.release()
+  }
+
+  private takePath() {
+    const path = this.path
+    this.path = undefined
+    if (!path || !this.ui.current() || path.generation !== this.generation || this.transport.running) return
+    const frame = this.transport.frame()
+    return path.time === frame.t ? framePath(this.board, frame, path.item) : undefined
   }
 
   /** Map the original quick selector onto the same scheduled query and spoiler gate. */
@@ -272,6 +297,7 @@ export class CoachingPanel {
   }
 
   private scopeStatus() {
+    if (this.dirty) this.invalidateFrame()
     el('review-pending').hidden = !this.dirty
     const rounds = this.filter.rounds ?? 'all'
     const range = rounds === 'all' ? t('reviewAllRounds') : rounds === 'current' ?
@@ -282,6 +308,7 @@ export class CoachingPanel {
   }
 
   private apply(quick = false, heat = true) {
+    this.invalidateFrame()
     this.viewHeat = this.dirty = false
     this.filter = this.draft()
     this.mode = select('review-mode').value as HeatMode
@@ -294,6 +321,7 @@ export class CoachingPanel {
   }
 
   defaults() {
+    this.invalidateFrame()
     this.reset()
     this.filter = {}
     this.mode = 'first'
@@ -304,7 +332,7 @@ export class CoachingPanel {
 
   /** Clear immediately on a seek, including multiple input events before the next paint. */
   seek(time: number) {
-    this.output?.release()
+    this.invalidateFrame()
     this.pendingCell = undefined
     const rewind = time < this.lastSeek
     this.lastSeek = time
@@ -319,6 +347,7 @@ export class CoachingPanel {
   }
 
   changed() {
+    this.invalidateFrame()
     if (this.board.hideResults && !this.prior?.hide) this.clearBaseline()
     this.prior = undefined
     this.watch(this.transport.frame())
@@ -332,6 +361,8 @@ export class CoachingPanel {
 
   /** Only boundary detection runs during playback. No scan, raster or query in the frame callback. */
   watch({ t: time, index, phase }: Frame) {
+    if (this.path && (this.path.time !== time || this.transport.running || this.panel.hidden ||
+        !this.board.layers.wall || !this.board.evidence?.paths)) this.invalidateFrame()
     this.output?.watch(time)
     const post = phase === 'POST-ROUND', running = this.transport.running, hide = this.board.hideResults
     const p = this.prior, rewind = p && time < p.t
@@ -471,7 +502,7 @@ export class CoachingPanel {
     el('review-scope').hidden = page !== 'scope'
     el('review-output').hidden = page !== 'output'
     if (page === 'output') void this.openOutput()
-    else this.output?.release()
+    else this.invalidateFrame()
     el('review-summary').hidden = page !== 'summary' || !s
     el('review-fight').hidden = page !== 'fights'
     series.hidden = !s || page !== 'economy' && page !== 'fights'

@@ -487,6 +487,74 @@ async function keyboard({ js, click, key, select, value, load, t, field, check }
   assert.equal(await value('seek'), '6000')
 }
 
+async function pathPreview({ js, click, select, load, ready, check, value, t, text, field, tick, seekTime, key }) {
+  const data = wallDrill()
+  data.map.name = 'Measured'
+  await load(data)
+  const choose = async () => {
+    await click('#map-settings')
+    await click('#evidence')
+    await select('#evidence-family', 'wallPaths')
+    await click('#evidence-records [data-record="0"]')
+    await click('#point-next')
+    assert.equal(await value('seek'), '110')
+    assert.equal(await text('path-to-frame'), t('useFramePath'))
+  }
+  const transfer = async () => {
+    await choose()
+    await click('#path-to-frame')
+    await check('!!document.getElementById("frame-preview") && !document.getElementById("frame-path").hidden')
+    await ready()
+    await tick()
+    assert.equal(await value('review-page'), 'output')
+    assert.ok(await field('evidence-selection', 'hidden'))
+    assert.ok(await field('frame-options', 'open'))
+  }
+  const clean = async () => {
+    assert.ok(await field('frame-save', 'hidden') && await field('frame-image', 'hidden'))
+    assert.equal(await field('frame-image', 'width'), 0)
+  }
+  await transfer()
+  await js(`{
+    const ctx=document.getElementById('frame-image').getContext('2d'), arc=ctx.arc, fill=ctx.fillText
+    window.frameChecks={marks:0,images:0,labels:0}
+    ctx.drawImage=()=>{frameChecks.images++}
+    ctx.arc=function(x,y,r){if (r===2.5) frameChecks.marks++;return arc.apply(this,arguments)}
+    ctx.fillText=function(text){if (/Player |플레이어 /.test(text)) frameChecks.labels++;return fill.apply(this,arguments)}
+  }`)
+  await click('#frame-preview')
+  assert.ok((await text('frame-message')).includes(t('pathMeasure', 2)))
+  assert.deepEqual(await js('frameChecks'), { marks: 2, images: 0, labels: 0 }, 'no third vertex or artwork at 110 ms')
+  await click('#frame-preview')
+  assert.ok(!(await text('frame-message')).includes(t('pathButton')), 'one use only')
+  await transfer()
+  await click('#frame-remove')
+  await clean()
+  await click('#frame-preview')
+  assert.ok(!(await text('frame-message')).includes(t('pathButton')))
+  for (const action of ['play', 'wall', 'paths', 'seek', 'scope', 'remove']) {
+    await transfer()
+    await click('#frame-preview')
+    assert.equal(await field('frame-save', 'hidden'), false)
+    if (action === 'play') await js('document.getElementById("play").click();document.getElementById("play").click()')
+    if (action === 'wall') { await key('Escape'); await click('[data-panel="layers"]'); await click('[data-layer=wall]'); await click('[data-layer=wall]') }
+    if (action === 'paths') { await click('#evidence-paths'); await click('#evidence-paths') }
+    if (action === 'seek') await seekTime(100)
+    if (action === 'scope') { await select('#review-team', 'Red'); await click('#review-revert') }
+    if (action === 'remove') await click('#frame-remove')
+    await clean()
+  }
+  await choose()
+  await click('#map-settings')
+  await click('#review')
+  await select('#review-page', 'output')
+  await click('#frame-preview')
+  assert.ok(!(await text('frame-message')).includes(t('pathButton')), 'selection alone is not an offer')
+  await transfer()
+  await click('#demo')
+  assert.ok(await js('!document.getElementById("frame-image")'))
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -504,6 +572,7 @@ async function suite(client, host, lang) {
   await rawImport(a, host, client)
   await drawingTools(a)
   await keyboard(a)
+  await pathPreview(a)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

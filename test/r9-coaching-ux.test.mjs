@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { framePath } from '../dist/review/view.js'
 import { browserGlobal } from '../tests/browser-globals.mjs'
 import { synthetic } from '../tests/fixtures/review.mjs'
 import { Replay } from '../dist/playback.js'
@@ -102,4 +103,28 @@ test('only noncomposing Hangul falls back to a physical letter key', () => {
     ['ㅏ', 'KeyK', false, 'k'], ['한', 'KeyK', false, 'k'], ['ㅏ', 'KeyK', true, ''],
     ['v', 'KeyK', false, 'v'], ['ф', 'KeyK', false, 'ф'], ['ㅏ', 'Digit1', false, 'ㅏ'],
   ]) assert.equal(shortcutKey({ key, code, isComposing }), expected)
+})
+
+test('the path handoff rechecks the installation, playhead, revealed prefix, layer switches and point budget', () => {
+  const board = { layers: { wall: true }, evidence: { paths: true } }
+  const item = { round: 0, reveal: 5, trace: { count: t => t } }, frame = { index: 0, t: 2048 }
+  assert.equal(framePath(board, frame, item), item.trace)
+  assert.equal(framePath(board, { ...frame, t: 2049 }, item), undefined)
+  assert.equal(framePath(board, { ...frame, t: 4 }, item), undefined)
+  assert.equal(framePath(board, { ...frame, index: 1 }, item), undefined)
+  for (const key of ['paths', 'wall']) {
+    const layer = key === 'wall' ? board.layers : board.evidence
+    layer[key] = false
+    assert.equal(framePath(board, frame, item), undefined)
+    layer[key] = true
+  }
+  const panel = Object.assign(Object.create(CoachingPanel.prototype), { board, generation: 2,
+    transport: { frame: () => frame }, ui: { current: () => true } })
+  for (const [generation, time, running, valid] of [[1, 2048, false, false], [2, 2047, false, false],
+    [2, 2048, true, false], [2, 2048, false, true]]) {
+    panel.transport.running = running
+    panel.path = { generation, time, item }
+    assert.equal(panel.takePath(), valid ? item.trace : undefined)
+    assert.equal(panel.takePath(), undefined, 'each offer can be consumed once')
+  }
 })

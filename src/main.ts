@@ -112,6 +112,7 @@ function centerZoom(ratio: number) {
   refresh()
 }
 function syncLayers() {
+  if (!board.layers.wall || board.evidence?.paths === false) coaching.invalidateFrame()
   for (const box of document.querySelectorAll<HTMLInputElement>('[data-layer]')) {
     box.checked = board.layers[box.dataset.layer as Layer]
   }
@@ -139,7 +140,7 @@ function openPanel(which: Panel, trigger: HTMLElement) {
   if (maps.calibrating) { maps.cancel(false); syncLayers() }
   canvas.classList.remove('draw')
   inspector.show(which, trigger)
-  if (which === 'review' && inspector.open) coaching.open(trigger.id === 'heat-scope')
+  if (which === 'review' && inspector.open) coaching.open(trigger.id)
   if (which === 'events' && inspector.open) hud.log.filter(undefined, transport.index)
 }
 function drawing(show: boolean, moveFocus = false) {
@@ -228,6 +229,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   transport = new Transport(board, hud, {
     refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open,
     seek: time => { coaching.seek(time); evidence.clear() },
+    playing: () => { coaching.invalidateFrame(); evidence.clear() },
   }, start)
   evidence = new EvidencePanel(board, transport, refresh, syncLayers)
   maps = new MapControls(board, {

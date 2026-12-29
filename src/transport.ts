@@ -8,7 +8,7 @@ import { speeds } from './playback.js'
 import { lastSeekTime, liveStart, roundIndex } from './time.js'
 import { active, button, el, input, select, setDisabled } from './ui.js'
 
-type Controls = { refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean, seek?: (time: number) => void }
+type Controls = { refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean, playing?: () => void, seek?: (time: number) => void }
 type Selection = { time: number, event?: ReplayEvent }
 
 export class Transport {
@@ -114,6 +114,7 @@ export class Transport {
   play(value: boolean) {
     if (value && this.ui.blocked()) return
     if (value && this.time >= this.board.replay.data.rounds.at(-1)!.end) this.round(0)
+    if (value) this.ui.playing?.()
     this.running = value
     this.last = 0
     const toggle = button('play')
