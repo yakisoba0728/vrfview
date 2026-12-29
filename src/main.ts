@@ -1,5 +1,5 @@
 import type { EvidencePanel } from './review/panel.js'
-import { CoachingPanel } from './coaching/panel.js'
+import { DeferredInspect, DeferredReview } from './coaching/lazy.js'
 import { Art } from './assets.js'
 import { Board } from './board.js'
 import { BoardInput } from './board-input.js'
@@ -29,7 +29,7 @@ const inspector = new Inspector(refresh), dialog = el<HTMLDialogElement>('shortc
 let resumeAfterHelp: Transport | undefined
 let reference: typeof import('./reference.js') | undefined
 let board!: Board, hud: Hud, maps: MapControls
-let transport: Transport, coaching: CoachingPanel, evidence: EvidencePanel | undefined
+let transport: Transport, coaching: DeferredReview, evidence: EvidencePanel | undefined
 let reviewUI: typeof import('./review/panel.js') | undefined
 let generation = 0
 let animation = 0, toastTimeout = 0
@@ -40,6 +40,7 @@ let assetsEnabled = !query.getAll('assets').includes('off')
 try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
 
 setLanguage(initialLanguage(query))
+const boardInspect = new DeferredInspect(refresh, follow, () => message('inspectUnavailable'))
 initializeControls()
 let notice: Notice | undefined
 const workspace = el('workspace')
@@ -68,6 +69,7 @@ function render(now: number) {
   animation = 0
   if (imageryDirty) {
     imageryDirty = false
+    if (board.sketch.penActive) board.invalidate()
     const { art } = board
     el('asset-state').textContent = tr(art.status)
     el('asset-state').dataset.state = art.status
@@ -80,11 +82,12 @@ function render(now: number) {
   bookmarks.watch(frame)
   evidence?.watch(frame)
   const timeline = hud.timeline.measure()
-  board.draw(frame, now)
+  board.draw(frame, now, transport.running)
   evidence?.painted()
   pointer.refreshHover()
   maps.annotate()
   hud.update(frame, timeline)
+  boardInspect.watch(frame)
   canvas.classList.toggle('zoomed', board.camera.zoom > 1)
   const empty = !board.sketch.count(frame.index)
   setDisabled('undo', empty)
@@ -245,13 +248,14 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   }, start)
   bookmarks = new BookmarkControls(board, transport, message)
   utility = new UtilityLayers(board, syncLayers, () => message('layerUnavailable'))
+  boardInspect.install(board, transport)
   evidence = reviewUI && new reviewUI.EvidencePanel(board, transport, refresh, () => { utility.custom(); syncLayers() })
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
     done: () => { canvas.classList.remove('draw'); inspector.show('map', button('map-settings')); syncLayers() },
   })
-  coaching = new CoachingPanel(board, hud, transport, installed, {
+  coaching = new DeferredReview(board, hud, transport, installed, {
     refresh, syncLayers, current: () => installed === generation && board === next,
     canApply: () => !synthetic && !maps.calibrating && !dialog.open && !handoff.open &&
       el('workspace').ariaBusy !== 'true' && el('raw-import').hidden,

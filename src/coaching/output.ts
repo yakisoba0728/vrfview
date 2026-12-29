@@ -2,6 +2,7 @@
 import type { Board } from '../board.js'
 import { download } from '../download.js'
 import { drawStroke } from '../drawing.js'
+import { InkControls } from '../drawing-limits.js'
 import type { Stroke } from '../drawing.js'
 import { compose, distance, scaling, translation } from '../geometry.js'
 import { localized, number, t } from '../i18n.js'
@@ -90,6 +91,7 @@ export class Output {
   private checked = ''
   private image?: { at: number, matrix: string, path: boolean }
   private revision = 0
+  private ink: InkControls
 
   constructor(private board: Board, private transport: Transport, private host: Host) {
     this.root.innerHTML = `<details open>
@@ -117,6 +119,11 @@ export class Output {
       </details>`
     this.text = el<HTMLTextAreaElement>('view-text')
     const { signal } = host
+    this.ink = new InkControls(board.sketch, signal, time => {
+      const { filter, mode } = host.state()
+      return encodeView(board.replay.data.rounds, time, filter, mode).length
+    }, () => { this.text.value = ''; this.clear() })
+    this.ink.watch(transport.frame().t, transport.index)
     const on = (id: string, fn: () => void, event = 'click') => el(id).addEventListener(event, fn, { signal })
     on('view-create', () => this.create())
     on('view-text', () => this.clear(), 'input')
@@ -194,12 +201,12 @@ export class Output {
   private create() {
     if (!this.host.canProduce()) return
     this.transport.play(false)
-    const { replay, sketch } = this.board, { filter, mode } = this.host.state()
+    const { replay } = this.board, { filter, mode } = this.host.state()
     this.clear()
     const ink = input('view-ink').checked
     try {
       this.text.value = encodeView(replay.data.rounds, this.transport.frame().t, filter, mode,
-        ink ? sketch.snapshot(this.transport.index) : [])
+        ink ? this.ink.snapshot(this.transport.index) : [])
       this.inspect()
     } catch { this.text.value = ''; this.message(ink ? 'tooMuch' : 'invalid') }
   }
@@ -274,6 +281,7 @@ export class Output {
   }
 
   watch(t: number) {
+    this.ink.watch(t, this.transport.index)
     if (this.image && (this.transport.running || this.image.at !== t || this.root.hidden ||
         this.image.path && (!this.board.layers.wall || !this.board.evidence?.paths) ||
         el('review-panel').hidden || this.image.matrix !== this.board.camera.matrix.join(','))) this.release()

@@ -1,4 +1,5 @@
 import type { Bounds } from '../geometry.js'
+import { bin, binSize } from '../heat.js'
 import type { Point, ReplayEvent, Team } from '../model.js'
 import { STRIDE } from '../model.js'
 import { sampleAfter } from '../motion.js'
@@ -8,7 +9,7 @@ import type { SelectedRound } from './filter.js'
 import { accepts, metric } from './filter.js'
 import { reading } from './trades.js'
 
-export const binSize = 190
+export { bin, binSize, cellCenter, inspectCell } from '../heat.js'
 export const maxSide = 480
 export type HeatMode = 'positions' | 'kills' | 'deaths' | 'first' | 'firstloss' | 'plants' | 'placements' | 'coverage'
 export type HeatOptions = { mode?: HeatMode, bounds?: Bounds, raster?: boolean }
@@ -29,6 +30,7 @@ export type HeatGrid = GridBounds & {
   mode: HeatMode
   counts: Uint32Array
   firstTime: Float64Array
+  maxCount: number
   observations: number
   offGrid: number
   missingPosition: number
@@ -45,30 +47,21 @@ export class HeatScratch {
   private counts = new Uint32Array(maxSide ** 2)
   private times = new Float64Array(maxSide ** 2)
   readonly touched = new Uint8Array(maxSide ** 2)
-  readonly field = new Float32Array(maxSide ** 2)
-  get bytes() { return this.counts.byteLength + this.times.byteLength + this.touched.byteLength + this.field.byteLength }
+  private pixels?: Float32Array
+  get field() { return this.pixels ??= new Float32Array(maxSide ** 2) }
+  get bytes() { return this.counts.byteLength + this.times.byteLength + this.touched.byteLength + (this.pixels?.byteLength ?? 0) }
 
   grid(mode: HeatMode, bounds: GridBounds): HeatGrid {
     const n = bounds.width * bounds.height
     return { ...bounds, mode, counts: this.counts.subarray(0, n).fill(0), firstTime: this.times.subarray(0, n).fill(0),
-      observations: 0, offGrid: 0, missingPosition: 0, missingGeometry: 0, eventLocations: 0,
+      maxCount: 0, observations: 0, offGrid: 0, missingPosition: 0, missingGeometry: 0, eventLocations: 0,
       sampled: 0, held: 0, interpolated: 0 }
   }
 }
 
-function bin(grid: GridBounds, x: number, y: number) {
-  const i = Math.floor((x - grid.x) / binSize), j = Math.floor((y - grid.y) / binSize)
-  return i < 0 || j < 0 || i >= grid.width || j >= grid.height ? -1 : j * grid.width + i
-}
-export function inspectCell(grid: HeatGrid, x: number, y: number) {
-  const k = bin(grid, x, y)
-  if (k >= 0) return { count: grid.counts[k], t: grid.counts[k] ? grid.firstTime[k] : undefined }
-  return undefined
-}
-
 function increment(grid: HeatGrid, k: number, t: number) {
   if (!grid.counts[k] || t < grid.firstTime[k]) grid.firstTime[k] = t
-  grid.counts[k]++
+  grid.maxCount = Math.max(grid.maxCount, ++grid.counts[k])
 }
 
 function add(grid: HeatGrid, t: number, x: number, y: number) {

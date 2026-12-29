@@ -1,4 +1,4 @@
-import { palette } from './paint.js'
+import { palette, sideCue } from './paint.js'
 import type { Board } from './board.js'
 import { join } from './descriptions.js'
 import { t } from './i18n.js'
@@ -47,9 +47,17 @@ export function frameClock(frame: Frame): { text: string, hint: MessageKey, rema
   return { text: '+' + timeText(clock), hint: phase === 'LIVE' ? 'liveElapsed' : 'roundElapsed' }
 }
 
+/** Snap fixed marks using the actual backing-store ratio, independent of
+ * fractional CSS widths. Seeking and animated coordinates remain continuous. */
+export function tickPixels(position: number, ratio: number, width = 1) {
+  return [Math.round(position * ratio), Math.max(1, Math.round(width * ratio))] as const
+}
+
 export class Timeline {
   private timeline = el<HTMLCanvasElement>('timeline')
   private markers: ReplayEvent[][]
+  private bands = document.createElement('canvas')
+  private cached?: { round: Round, width: number, height: number }
   private index = -1
 
   constructor(private board: Board) {
@@ -97,6 +105,35 @@ export class Timeline {
 
   measure() { return this.timeline.getBoundingClientRect() }
 
+  private staticTrack(frame: Frame, w: number, h: number) {
+    const c = this.cached, r = frame.round, { bands, timeline } = this
+    if (c?.round === r && c.width === w && c.height === h &&
+        bands.width === timeline.width && bands.height === timeline.height) return
+    this.cached = { round: r, width: w, height: h }
+    bands.width = timeline.width
+    bands.height = timeline.height
+    const ctx = bands.getContext('2d')!, rx = bands.width / w, ry = bands.height / h
+    const mid = Math.round(h / 2), x = (t: number) => markerX(t, r, w)
+    ctx.setTransform(rx, 0, 0, ry, 0, 0)
+    const band = (t: number, tint: string) => {
+      ctx.fillStyle = tint
+      ctx.fillRect(x(t), mid - 4, w - 5 - x(t), 8)
+    }
+    band(r.start, '#35404e')
+    if (r.live !== undefined) band(r.live, '#42647a')
+    const plant = this.board.replay.plants[frame.index]
+    if (plant) band(plant.t, '#8b672b')
+    if (r.post !== undefined) band(r.post, '#343c4b')
+    ctx.resetTransform()
+    const [top, height] = tickPixels(mid + 7, ry, 3)
+    ctx.fillStyle = '#8295a1'
+    const step = Math.max(5000, Math.ceil((r.end - r.start) / 200000) * 1000)
+    for (let t = r.start; t < r.end; t += step) {
+      const [left, width] = tickPixels(x(t), rx)
+      ctx.fillRect(left, top, width, height)
+    }
+  }
+
   update(frame: Frame, { width: w, height: h }: DOMRect) {
     const { round, index } = frame, { replay } = this.board
     if (this.index !== index) {
@@ -127,27 +164,21 @@ export class Timeline {
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr)
     }
     const ctx = canvas.getContext('2d')!
-    ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0)
-    ctx.clearRect(0, 0, w, h)
+    this.staticTrack(frame, w, h)
+    ctx.resetTransform()
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(this.bands, 0, 0)
+    const rx = canvas.width / w, ry = canvas.height / h
+    ctx.setTransform(rx, 0, 0, ry, 0, 0)
     const r = frame.round, mid = Math.round(h / 2)
     const x = (t: number) => markerX(t, r, w)
-    const band = (t: number, tint: string) => {
-      ctx.fillStyle = tint
-      ctx.fillRect(x(t), mid - 4, w - 5 - x(t), 8)
-    }
-    band(r.start, '#35404e')
-    if (r.live !== undefined) band(r.live, '#42647a')
-    const plant = this.board.replay.plants[index]
-    if (plant) band(plant.t, '#8b672b')
-    if (r.post !== undefined) band(r.post, '#343c4b')
     ctx.fillStyle = '#83ebd75e'; ctx.fillRect(5, mid - 4, x(frame.t) - 5, 8)
     ctx.fillStyle = '#c9d9eb'
     for (const boundary of [r.live, r.post]) {
-      if (boundary !== undefined) ctx.fillRect(x(boundary), mid - 6, 1.5, 12)
+      if (boundary === undefined) continue
+      const [left, width] = tickPixels(x(boundary), rx, 1.5)
+      ctx.fillRect(left / rx, mid - 6, width / rx, 12)
     }
-    ctx.fillStyle = '#8295a1'
-    const step = Math.max(5000, Math.ceil((r.end - r.start) / 200000) * 1000)
-    for (let t = r.start; t < r.end; t += step) ctx.fillRect(x(t), mid + 7, 1, 3)
     for (const e of this.markers[index]) {
       const pos = x(e.t)
       ctx.save(); ctx.translate(pos, mid)
@@ -155,13 +186,10 @@ export class Timeline {
       if (e.kind === 'kill') {
         const team = side(this.board.info.players.get(e.p ?? 0)?.team, r)
         ctx.fillStyle = palette[team]
-        const width = highlight ? 4 : 2
-        ctx.fillRect(-width / 2, -10, width, 15)
-        ctx.beginPath()
-        if (team === 'attack') {
-          ctx.moveTo(0, -14); ctx.lineTo(4, -8); ctx.lineTo(-4, -8)
-        } else ctx.arc(0, -10, highlight ? 4 : 3, 0, Math.PI * 2)
-        ctx.fill()
+        const size = highlight ? 4 : 2
+        const [left, width] = tickPixels(pos - size / 2, rx, size)
+        ctx.fillRect(left / rx - pos, -10, width / rx, 15)
+        sideCue(ctx, team, [0, -10], highlight ? 4 : 3.5, 0.9)
       } else if (e.kind === 'damage') {
         ctx.rotate(Math.PI / 4)
         ctx.fillStyle = '#ffcc8e'

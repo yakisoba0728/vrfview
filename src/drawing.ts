@@ -1,3 +1,4 @@
+import { drawingEligibility, limits, palette, simplifiedCopy } from './drawing-limits.js'
 import { t } from './i18n.js'
 import { apply, distance } from './geometry.js'
 import type { Matrix } from './geometry.js'
@@ -6,10 +7,11 @@ import { polyline } from './terrain.js'
 
 export const tools = { pan: 'panHint', pen: 'penHint', arrow: 'arrowHint', circle: 'circleHint', ruler: 'rulerHint' } as const
 export type Tool = keyof typeof tools
-export const palette = ['#ffce65', '#8ce4ff', '#ff929c', '#8affb4']
+export { palette }
 export type Stroke = { tool: Exclude<Tool, 'pan'>, color: string, points: Point[] }
 
 export class Sketch {
+  revision = 0
   tool: Tool = 'pan'
   color = palette[0]
   private shared?: { round: number, strokes: Stroke[] }
@@ -33,18 +35,27 @@ export class Sketch {
     if (stroke && stroke.points.length > 1 && (stroke.tool === 'pen' || distance(stroke.points[0], stroke.points[1]) > 0)) {
       if (!this.rounds.has(this.round)) this.rounds.set(this.round, [])
       this.rounds.get(this.round)!.push(stroke)
+      this.revision++
     }
     this.cancel()
   }
   cancel() { this.draft = undefined }
-  undo(round: number) { this.cancel(); this.rounds.get(round)?.pop() }
-  clear(round: number) { this.cancel(); this.rounds.delete(round) }
+  get penActive() { return this.draft?.tool === 'pen' }
+  undo(round: number) { this.cancel(); if (this.rounds.get(round)?.pop()) this.revision++ }
+  clear(round: number) { this.cancel(); if (this.rounds.delete(round)) this.revision++ }
   count(round: number) { return this.rounds.get(round)?.length ?? 0 }
 
   /** Only committed, locally authored ink is eligible for a view code. */
-  snapshot(round: number) {
+  private local(round: number, simplify: boolean) {
     const strokes = this.rounds.get(round) ?? []
-    if (strokes.length > 6 || strokes.reduce((n, s) => n + s.points.length, 0) > 64) throw new RangeError()
+    return simplify && strokes.length <= limits.strokes ? simplifiedCopy(strokes) : strokes
+  }
+  eligibility(round: number, header: number, simplify = false) {
+    return drawingEligibility(this.local(round, simplify), header)
+  }
+  snapshot(round: number, simplify = false) {
+    const strokes = this.local(round, simplify)
+    if (drawingEligibility(strokes).rule) throw new RangeError()
     return structuredClone(strokes)
   }
 

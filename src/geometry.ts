@@ -113,6 +113,21 @@ export function scaleBar(pixelsPerCm: number, width: number) {
   return { metres, pixels: metres * pixelsPerMetre }
 }
 
+type Viewport = { width: number, height: number }
+export function visible({ width, height }: Viewport, [x, y]: Point, pad = 0) {
+  return x >= -pad && y >= -pad && x <= width + pad && y <= height + pad
+}
+
+/** Reject fully offscreen segments without moving the gradient or either endpoint. */
+export function crosses({ width, height }: Viewport, [x, y]: Point, u: number, v: number, pad: number) {
+  if (Math.max(x, u) < -pad || Math.min(x, u) > width + pad ||
+      Math.max(y, v) < -pad || Math.min(y, v) > height + pad) return false
+  if (x === u || y === v) return true
+  const a = (-pad - x) / (u - x), b = (width + pad - x) / (u - x)
+  const c = (-pad - y) / (v - y), d = (height + pad - y) / (v - y)
+  return Math.max(Math.min(a, b), Math.min(c, d), 0) <= Math.min(Math.max(a, b), Math.max(c, d), 1)
+}
+
 export class Camera {
   center: Point = [0, 0]
   width = 1
@@ -150,6 +165,17 @@ export class Camera {
     const linear = compose(orientation(this.orientation), [0, -s, s, 0, 0, 0])
     const [x, y] = apply(linear, ...this.center)
     return compose(translation(this.width / 2 - x, this.height / 2 - y), linear)
+  }
+
+  /** Expand the view in CSS pixels without refitting or moving the world. */
+  padded(x: number, y: number) {
+    const view = new Camera(this.bounds)
+    view.width = this.width + x * 2
+    view.height = this.height + y * 2
+    view.center = this.center
+    view.orientation = this.orientation
+    view.zoom = this.scale / view.scale
+    return view
   }
 
   world(point: Point) { return apply(inverse(this.matrix), ...point) }
