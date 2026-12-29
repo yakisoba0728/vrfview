@@ -9,11 +9,21 @@ from vrfview_bridge.inventory import Inventory, _resets
 from vrfview_bridge.lifetimes import ActorClasses, path_at
 from vrfview_bridge.observations import weapon
 from vrfview_bridge.rounds import Cast
-from vrfview_bridge.source import Export, public
+from vrfview_bridge.source import CLASSES, Export, public
 from vrfview_bridge.vitals import ShieldReadings, armor_changes
 
 
 class ProjectionTests(ExportCase):
+    def test_mode_and_training_levels_require_the_registered_root(self):
+        for level in CLASSES["mapLevels"]:
+            url = "/Game/Maps/" + level
+            name = level.rsplit("/", 1)[1]
+            with self.subTest(level=level):
+                _, matched = public({"level_names_and_times": [{"name": url.lower()}]})
+                self.assertEqual(matched, {"name": name, "url": url})
+                _, other = public({"level_names_and_times": [{"name": "/Game/Maps/Other/" + name}]})
+                self.assertEqual(other, {"name": "Unknown map"})
+
     def test_automatic_map_fit_requires_a_single_played_level(self):
         levels = self.manifest["level_names_and_times"] = [
             {"name": "/Game/Maps/Menu/MainMenu", "time_ms": 0},
@@ -156,6 +166,29 @@ class ProjectionTests(ExportCase):
         self.assertEqual(doc["provenance"]["diagnostics"]["unplacedCast"], 2)
         revive = next(e for e in doc["events"] if e["kind"] == "revive")
         self.assertEqual(revive, {"kind": "revive", "t": 1000, "p": 2, "caster": 1})
+
+    def test_mismatched_reported_revival_binding_keeps_anonymous_timestamp(self):
+        extractor(
+            self.root,
+            "lives",
+            {
+                "calls.ndjson": [
+                    {
+                        "status": "decoded",
+                        "time_ms": 1000,
+                        "function": "MulticastReceivePlayerResurrectEvent",
+                        "target": {"player_state_net_guid": 2, "character_net_guid": 12},
+                        "caster": {"player_state_net_guid": 8},
+                    }
+                ]
+            },
+        )
+        data = pack(self.root, tools=self.root)
+        self.assertEqual(
+            [e for e in data["events"] if e["kind"] == "revive"], [{"kind": "revive", "t": 1000}]
+        )
+        self.assertEqual(data["provenance"]["diagnostics"]["unknownRevive"], 1)
+        self.assertEqual(data["provenance"]["layers"]["revive"], "partial")
 
     def test_reported_life_transitions_keep_adjacent_movement_before_sampling(self):
         point = self.read("movement")[1]
@@ -738,6 +771,19 @@ class ProjectionTests(ExportCase):
                 states = [{"t": t, "p": p, "credits": 5000} for p in (1, 2)]
                 resets = list(_resets(rounds, [{"t": 49, "kind": "switch"}], [1, 2], states))
                 self.assertEqual((50, 1, "reset") in resets, t == 99 or start is None)
+
+    def test_switch_at_entry_resets_one_boundary_with_paired_grants(self):
+        rounds = [
+            {"sourceNumber": i, "start": 100 * i, "end": 100 * i + 100, "live": 100 * i + 10, "attack": side}
+            for i, side in enumerate(("Red", "Red", "Blue", "Red"))
+        ]
+        grants = [{"t": t, "p": p, "credits": 800} for t in (200, 300) for p in (1, 2)]
+        switch = [{"t": 200, "kind": "switch"}]
+        self.assertEqual(
+            list(_resets(rounds, switch, [1, 2], grants)), [(200, 1, "reset"), (200, 2, "reset")]
+        )
+        self.assertEqual(list(_resets(rounds, switch, [1, 2], grants[1:])), [])
+        self.assertEqual(list(_resets(rounds, [], [1, 2], grants)), [])
 
     def test_equipment_cuts_require_a_new_hand_and_current_slot_evidence(self):
         inv = Inventory()

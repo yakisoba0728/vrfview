@@ -1,4 +1,6 @@
-import { button, el, input } from './ui.js'
+import type { Status } from './wasm-drop/types.js'
+import { language } from './i18n.js'
+import { button, el, input, setText } from './ui.js'
 
 type FileHandlers = {
   replay: (files: File[]) => void
@@ -51,4 +53,71 @@ export function fileControls(handlers: FileHandlers) {
     clear()
     open(Array.from(e.dataTransfer?.files ?? []))
   })
+}
+
+export class ImportStrip {
+  private panel = el('raw-import')
+  private progress = el<HTMLProgressElement>('raw-progress')
+  private cancel = button('raw-cancel')
+  private proceed = button('raw-continue')
+  private dismiss = button('raw-dismiss')
+  private state?: Status
+  private announced = ''
+  private opener?: HTMLElement
+
+  constructor(confirm: () => void, close: (cancelled: boolean) => void) {
+    this.proceed.onclick = () => confirm()
+    this.dismiss.onclick = this.cancel.onclick = () => close(this.state?.stage !== 'error')
+  }
+
+  escape() {
+    if (!this.state) return false
+    if (this.state.stage === 'error') this.dismiss.click()
+    else this.cancel.click()
+    return true
+  }
+
+  show(state?: Status) {
+    const focused = this.panel.contains(document.activeElement)
+    if (!state) {
+      this.panel.hidden = true
+      this.state = undefined
+      this.announced = ''
+      if (focused) {
+        const opener = this.opener
+        const target = opener?.isConnected && opener.getClientRects().length ? opener : button('open')
+        target.focus({ preventScroll: true })
+      }
+      this.opener = undefined
+      return
+    }
+    const opening = !this.state
+    if (opening && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      this.opener = document.activeElement
+    }
+    this.state = state
+    this.panel.hidden = false
+    this.panel.dataset.stage = state.stage
+    const error = state.stage === 'error', prompt = state.stage === 'confirm'
+    const label = state.text()
+    setText('raw-message', label)
+    const milestone = [language, state.stage, state.phase, Math.floor((state.percent ?? 0) / 10)].join('/')
+    if (this.announced !== milestone) {
+      this.announced = milestone
+      setText('raw-status', label)
+    }
+    this.progress.hidden = prompt || error
+    if (state.percent === undefined) this.progress.removeAttribute('value')
+    else this.progress.value = state.percent
+    el('raw-privacy').hidden = error
+    el('raw-fallback').hidden = !state.cli
+    this.proceed.hidden = !prompt
+    this.cancel.hidden = error
+    this.dismiss.hidden = !error
+    if (opening && prompt || focused && document.activeElement === this.proceed && !prompt) {
+      this.cancel.focus({ preventScroll: true })
+    }
+  }
+
+  localize() { if (this.state) this.show(this.state) }
 }

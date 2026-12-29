@@ -65,6 +65,8 @@ def write_bundle(bundle: dict, dest: Path) -> None:
                     else:
                         sink.write(_encode(value))
                 sink.write(b"}\n")
+        # Match native output permissions even if the ambient umask allows public files.
+        stage.chmod(0o600)
         os.replace(stage, dest)
 
 
@@ -116,6 +118,11 @@ def parser() -> PublicParser:
         help="Trusted vrfkit tools directory for extra verified views (or VRFKIT_TOOLS)",
     )
     cli.add_argument(
+        "--review",
+        action="store_true",
+        help="Include optional review v1 evidence from explicitly trusted tools (requires --tools or VRFKIT_TOOLS)",
+    )
+    cli.add_argument(
         "-o",
         "--out",
         "--output",
@@ -141,6 +148,8 @@ def main(argv=None) -> int:
         cli.reject("choose a .json or .json.gz output other than manifest.json")
     if not 0 <= args.hz <= 1000:
         cli.reject("--hz must be between 0 and 1000")
+    if args.review and (args.native or not args.tools):
+        cli.reject("--review requires a trusted --tools directory or VRFKIT_TOOLS and a Parquet export")
     if args.native and (args.export or args.tools or not args.redact):
         cli.reject(
             "--native cli requires --vrf and redaction without --tools or VRFKIT_TOOLS. "
@@ -168,7 +177,9 @@ def main(argv=None) -> int:
                 match = re.search(r"\b(\d+\.\d+\.\d+)\b", version_text)
                 version = match.group(1) if match else None
                 _run([args.vrfkit, "export", args.vrf.resolve(), "--checkpoints", "--out", export])
-            bundle = pack(export, redact=args.redact, hz=args.hz, tools=args.tools, version=version)
+            bundle = pack(
+                export, redact=args.redact, hz=args.hz, tools=args.tools, version=version, review=args.review
+            )
             for note in bundle["provenance"]["notes"]:
                 print(note, file=sys.stderr)
             write_bundle(bundle, args.out)

@@ -8,6 +8,10 @@ import {
 import { defaultLayers } from '../dist/board.js'
 import classes from '../dist/classes.js'
 import { layerKeys } from '../dist/coverage.js'
+import { outputMessages } from '../dist/coaching/output.js'
+import { evidenceMessages } from '../dist/review/strings.js'
+import { coachingMessages } from '../dist/coaching/strings.js'
+import { rawMessages } from '../dist/wasm-drop/messages.js'
 import { details } from '../dist/details.js'
 import { headshot, hitDetails } from '../dist/descriptions.js'
 import { Camera, imageBounds } from '../dist/geometry.js'
@@ -35,7 +39,10 @@ test('every control, tooltip, event, status and layer has matching English and K
     assert.doesNotMatch(en, /[가-힣]/, key)
     assert.deepEqual(placeholders(ko), placeholders(en), key)
   }
-  for (const group of [messages, phases, results, outcomes, eventNames, assistNames]) {
+  for (const group of [eventNames, coachingMessages, evidenceMessages]) {
+    for (const [key, translations] of Object.entries(group)) assert.deepEqual(messages[key], translations, key)
+  }
+  for (const group of [messages, rawMessages, outputMessages, phases, results, outcomes, eventNames, assistNames]) {
     for (const [key, translations] of Object.entries(group)) pair(key, translations)
   }
   for (const [key, [label, hint]] of Object.entries(displayOptions)) {
@@ -181,4 +188,19 @@ test('a late minimap fits its true world bounds without resetting a manual pan o
   assert.deepEqual(camera.center, [0, 50])
   camera.fit()
   assert.deepEqual(camera.center, [125, 175])
+})
+
+test('evidence counts, extractor status and withheld facts are localized without revealing hidden results', () => {
+  const source = { source:'vrfkit', layers:{wallPaths:'partial',matchEnd:'present'}, counts:{wallPaths:2,wallVertices:15,matchEnd:1},
+    diagnostics:{review_wallPaths_Conflict:2,review_matchEnd_NoLink:1},extractors:{wall_paths:{status:'ok',rows:15}} }
+  for (const lang of ['ko','en']) {
+    setLanguage(lang)
+    const html = details(source).split('<pre>')[0]
+    for (const key of ['reportWalls','wallPaths','reviewPoints','matchEnd']) assert.ok(html.includes(t(key)))
+    assert.ok(html.includes(t('reviewConflict',2)) && html.includes(t('reviewNoLink',1)))
+    assert.ok(!html.includes(t('otherIssues')))
+    assert.ok(!details(source,0,true).includes(t('matchEnd')))
+    assert.ok(!details(source,0,true).includes('<pre>'))
+  }
+  setLanguage('en')
 })

@@ -8,7 +8,7 @@ import type { Transport } from './transport.js'
 import { el, escapeHTML as esc, image, setText } from './ui.js'
 
 type Drag = { id: number, start: Point, previous: Point, moved: boolean }
-type Handlers = { refresh: () => void, follow: (id?: number) => void }
+type Handlers = { refresh: () => void, follow: (id?: number) => void, inspect?: (world: Point) => boolean }
 
 export class BoardInput {
   private pointer?: Drag
@@ -144,6 +144,7 @@ export class BoardInput {
   }
 
   private choose(q: Point, touch: boolean) {
+    if (!this.playback.running && this.ui.inspect?.(this.board.camera.world(q))) return
     const hits = this.board.pick(q, touch)
     if (!hits.length) return
     if (hits.length === 1) {

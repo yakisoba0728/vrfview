@@ -86,7 +86,7 @@ REPORTS = {
 TRACKS = Report(required="actor_net_guid time_ms source x y z", optional="packet_id class_name")
 
 
-def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
+def collect(root: Path, tools: Path | None, provenance: dict, *, review=False) -> dict:
     if tools is None:
         provenance["notes"].append(
             "Direct Parquet projection. Pass --tools for validated blinds, "
@@ -94,12 +94,17 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
         )
         return {}
     views = {}
+    extra = None
+    if review:
+        from .review_receipts import ReviewReports
+
+        extra = ReviewReports(root, tools, provenance)
     env = dict(
         os.environ,
         OPENBLAS_NUM_THREADS="1",
-        OMP_NUM_THREADS="2",
+        OMP_NUM_THREADS="1",
         MKL_NUM_THREADS="1",
-        ARROW_NUM_THREADS="2",
+        ARROW_NUM_THREADS="1",
         PYTHONDONTWRITEBYTECODE="1",
     )
     checkpoints = (root / "checkpoint_fields.parquet").is_file()
@@ -140,6 +145,15 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
                     status["status"] = "rejected"
                     continue
                 views.update(_read(name, destination, tracks, status))
+                if extra and status.get("status") == "ok":
+                    if name == "spike_interactions":
+                        extra.spike(destination)
+                    elif name == "rounds":
+                        # Only the opt-in projection needs result indices and side-switch clocks.
+                        extended = report._replace(
+                            optional=report.optional + " result_index side_switch_ms defuse_ms explode_ms"
+                        )
+                        extra.data["rounds"] = _parquet(extended, destination)
                 # The geometry tool already ran the ground reader on this export.
                 if name == "patch_geometry" and (destination / "ground").is_dir():
                     status = provenance["extractors"]["ground_volumes"] = {}
@@ -156,6 +170,8 @@ def collect(root: Path, tools: Path | None, provenance: dict) -> dict:
                 pa.ArrowException,
             ):
                 status["status"] = "invalid"
+    if extra:
+        views["review_inputs"] = extra.run(env)
     if any(v["status"] != "ok" for v in provenance["extractors"].values()):
         provenance["notes"].append("Some extractor views are unavailable. See extractor status for details.")
     return views

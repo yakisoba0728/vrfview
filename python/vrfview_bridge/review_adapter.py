@@ -1,0 +1,293 @@
+"""Isolated adapter for opt-in typed evidence producers that have no CLI.
+
+This script runs with -I in a private directory. Only explicitly trusted tools may be
+imported. Keep the interchange small and numeric. It is deleted after receipt checks.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter
+from inspect import signature
+from pathlib import Path
+
+
+def check(ok):
+    if not ok:
+        raise ValueError("Inconsistent typed review evidence")
+
+
+def orb_receipt(claim, deliveries, holds):
+    a, b, h = claim.first, claim.second, claim.hold
+    key = a.orb, a.opening
+    check(deliveries[key] == 2 and holds[key] == 1)
+    check(a.twin(b) and h.completed and h.status == "closed" and h.finish == 1)
+    check(h.reciprocal is True and h.positive_samples and h.auth_row is not None)
+    check(h.body == a.body and h.player == a.player and (h.orb, h.opening) == key)
+    check(h.end_ms == a.time_ms and h.start_ms < h.end_ms)
+    return {
+        "t": a.time_ms,
+        "packet": a.packet_id,
+        "actor": a.orb,
+        "opening": a.opening,
+        "close": claim.close_row,
+        "start": h.start_ms,
+        "body": a.body,
+        "player": a.player,
+    }
+
+
+def orbs(root):
+    import ultimate_evidence
+
+    result = ultimate_evidence.build(root, with_combat=False)
+    check(result.combat_checked is False)
+    report = result.orbs
+    deliveries = Counter((a.orb, a.opening) for a in report.calls)
+    holds = Counter((h.orb, h.opening) for h in report.holds if h.completed)
+    check(tuple(p.receipt for p in result.pickups) == report.receipts)
+    check(len(report.calls) == 2 * len(report.receipts) + len(report.unmatched))
+    return {
+        "receipts": [orb_receipt(r, deliveries, holds) for r in report.receipts],
+        "unmatched": len(report.unmatched),
+        "refused": len(report.refused),
+    }
+
+
+def _slot_witness(owner, slot):
+    """The producer can verify a later write on the same bound inventory slot."""
+    binding, update = slot.binding, slot.contents
+    check(type(update.value) is int and update.value >= 0)
+    check(type(update.time_ms) is int and update.time_ms >= owner.time_ms)
+    if update.time_ms == owner.time_ms:
+        return {}
+    check(binding.actor == update.actor == slot.body and binding.time_ms <= owner.time_ms)
+    check(type(binding.value) is int and binding.value > 0 and binding.value == update.component)
+    check(update.key == "contents" and type(update.packet_id) is int)
+    check(binding.row < update.row and owner.row < update.row and owner.packet_id <= update.packet_id)
+    return {"slotTime": update.time_ms, "slotPacket": update.packet_id}
+
+
+def release_row(r, edges):
+    item, sender, w = r.item, r.sender, r.owner
+    check((item, w.row) in edges and w.actor == item.guid and w.key == "Owner")
+    check(r.target in ("flight", "body") and w.value and w.value != sender.body)
+    check(r.restriction.actor == item.guid and r.restriction.value == sender.body)
+    check(r.restriction.packet_id == w.packet_id and r.restriction.row > w.row)
+    check(sender.slot.body == r.outgoing_slot.body == sender.body and sender.slot.contents.value == item.guid)
+    check(sender.slot.binding == r.outgoing_slot.binding and sender.slot.index == r.outgoing_slot.index)
+    check(sender.slot.contents.time_ms < w.time_ms)
+    check(r.outgoing_slot.contents.value != item.guid)
+    return {
+        "t": w.time_ms,
+        "packet": w.packet_id,
+        "row": w.row,
+        "actor": item.guid,
+        "opening": item.opening,
+        "body": sender.body,
+        "player": sender.player,
+        "target": r.target,
+        "next": w.value,
+        **_slot_witness(w, r.outgoing_slot),
+    }
+
+
+def pickup_row(r, edges):
+    item, holder, w, call = r.item, r.holder, r.owner, r.pickup
+    check((item, w.row) in edges and item == r.release.item and w.actor == item.guid and w.key == "Owner")
+    check(w.value == r.source.value == r.attachment.value == holder.body == call.first.actor)
+    check(
+        r.source.actor == r.attachment.actor == item.guid
+        and r.source.time_ms == r.attachment.time_ms == w.time_ms
+    )
+    check(
+        holder.player == call.player
+        and holder.slot.body == holder.body
+        and holder.slot.contents.value == item.guid
+    )
+    check(call.first.value == item.guid and call.first.time_ms == w.time_ms)
+    check(r.confirmed_ms == holder.slot.contents.time_ms)
+    check(call.last_row < min(w.row, holder.slot.contents.row))
+    check(r.route in ("pull", "direct", "air", "reland", "ground"))
+    check((r.route == "direct") == (not r.proxies) == (r.release.target == "body"))
+    check((r.relation == "self") == (holder.player == r.release.sender.player))
+    if r.proxies:
+        check(r.proxies[0].actor.guid == r.release.owner.value)
+        check(all(p.reference.value == item.guid for p in r.proxies))
+    return {
+        "t": w.time_ms,
+        "packet": w.packet_id,
+        "row": w.row,
+        "actor": item.guid,
+        "opening": item.opening,
+        "body": holder.body,
+        "player": holder.player,
+        "release": r.release.owner.row,
+        "call": call.first.row,
+        "relation": r.relation,
+        **_slot_witness(w, holder.slot),
+    }
+
+
+def custody(root):
+    import extract_item_custody
+
+    result = extract_item_custody.build(root, with_inputs=False, with_combat=False)
+    check(result.combat_checked is False and result.input_checked is False)
+    edges = {(e.item, e.position.row) for item in result.items for e in item.edges if e.verified}
+    unmatched = sum(1 for _ in result.unconfirmed())
+    check(result.gun_calls == len(result.receipts) + unmatched)
+    return {
+        "releases": [release_row(r, edges) for r in result.releases],
+        "receipts": [pickup_row(r, edges) for r in result.receipts],
+        "unmatched": unmatched,
+        "refused": len(result.refused),
+    }
+
+
+def lineage_row(life, observation):
+    point = observation.at
+    steps, subject = observation.primary.steps, observation.primary.body
+    check(life.includes(point) and len(steps) in (1, 2))
+    check(len(steps) == 1 or any(branch.body == subject for branch in observation.corroboration))
+    actor, visited, links = life.actor, set(), []
+    for step in steps:
+        check(actor not in visited and step.role == "Instigator" and step.at.actor == actor)
+        check(
+            step.at.row <= point.row
+            and step.at.time_ms <= point.time_ms
+            and step.at.packet_id <= point.packet_id
+        )
+        visited.add(actor)
+        actor = step.value
+        links.append(step.at.row)
+    check(actor == subject.actor and actor not in visited)
+    check(max(subject.state_row, subject.spawn_row) <= point.row)
+    if observation.owner:
+        owner = observation.owner
+        check(len(owner.steps) == 1 and owner.steps[0].role == "Owner")
+        check(owner.steps[0].at.actor == life.actor and owner.steps[0].value == owner.body.actor)
+    end = observation.changed_at
+    if end:
+        check(end.row > point.row and end.time_ms >= point.time_ms and end.packet_id >= point.packet_id)
+        # Public event clocks cannot distinguish an observation replaced in the same millisecond.
+        if end.time_ms == point.time_ms:
+            return None
+    return {
+        "t": point.time_ms,
+        "packet": point.packet_id,
+        "row": point.row,
+        "end": end.time_ms if end else None,
+        "actor": life.actor,
+        "opening": life.opening,
+        "body": subject.actor,
+        "player": subject.state,
+        "state": subject.state_row,
+        "spawn": subject.spawn_row,
+        "links": links,
+        "owner": observation.owner.body.state if observation.owner else None,
+    }
+
+
+def lineage(root):
+    import ability_lineage
+
+    history = ability_lineage.build(root)
+    receipts, unmatched = [], 0
+    for record in history.records:
+        if record.refusal or record.infrastructure or not record.observations:
+            unmatched += 1
+            continue
+        for observation in record.observations:
+            if claim := lineage_row(record.lifetime, observation):
+                receipts.append(claim)
+    return {"receipts": receipts, "unmatched": unmatched, "refused": len(history.refused)}
+
+
+def phase_endpoint(life, signal, role, on):
+    point = signal.at
+    check(signal.role == role and signal.on is on)
+    check(point.actor == life.actor and point.channel == life.channel and life.includes(point))
+    result = {"t": point.time_ms, "packet": point.packet_id, "row": point.row}
+    if role == "screen":
+        # WallActivated must precede the matching component state in one packet.
+        second = signal.component
+        check(second and second.component and second.actor == life.actor and second.channel == life.channel)
+        check(second.row > point.row and second.clock() == point.clock() and life.includes(second))
+        result.update(component=second.component, pair=second.row)
+    elif role == "cloud":
+        # Count a continuous command only on this receiver, never from its duration setting.
+        loop = signal.loop
+        if on:
+            check(loop and loop.anchor == point)
+        elif loop:
+            stop = loop.stop
+            check(
+                stop
+                and stop.actor == life.actor
+                and stop.channel == life.channel
+                and stop.time_ms == point.time_ms
+            )
+            check(stop.row > point.row and stop.packet_id >= point.packet_id and life.includes(stop))
+            result["stop"] = stop.row
+    return result
+
+
+def phases(root):
+    import extract_effect_phases
+
+    # Newer producers also decode timer settings and trap programs by default.
+    # They are independent of these activation receipts. Select once before reading
+    # so a producer failure never causes a retry with weaker validation.
+    build = extract_effect_phases.build
+    options = {"with_blinds": False, "with_effects": False}
+    if "with_programs" in signature(build).parameters:
+        options["with_programs"] = False
+    history = build(root, **options)
+    check(history.blinds is None and history.effects is None)
+    receipts, unmatched = [], 0
+    for span in history.spans:
+        role, life = span.role, span.lifetime
+        if role == "draining":
+            continue  # Fuel consumption cannot establish an effect area.
+        check(role in ("screen", "cloud", "burrowed"))
+        start = phase_endpoint(life, span.first, role, True)
+        end = None
+        if span.end:
+            check(span.censored is None)
+            closed = phase_endpoint(life, span.end, role, False)
+            check(closed["row"] > start["row"] and closed["packet"] >= start["packet"])
+            if closed["t"] <= start["t"]:
+                # Millisecond timestamps cannot resolve a zero-length pair.
+                unmatched += 1
+                continue
+            if role != "cloud" or span.first.loop == span.end.loop:
+                end = closed
+        else:
+            check(span.censored in ("closed", "stream_end", "invalidated", "clock"))
+        receipts.append(
+            {
+                "signal": role,
+                "actor": life.actor,
+                "opening": life.opening,
+                "channel": life.channel,
+                "start": start,
+                "end": end,
+            }
+        )
+    return {"receipts": receipts, "unmatched": unmatched, "refused": len(history.refused)}
+
+
+if __name__ == "__main__":
+    name, tools, folder, destination = sys.argv[1:]
+    sys.path.insert(0, tools)
+    producers = {
+        "item_custody": custody,
+        "ultimate_evidence": orbs,
+        "ability_lineage": lineage,
+        "effect_phases": phases,
+    }
+    result = producers[name](Path(folder))
+    with Path(destination).open("x", encoding="utf-8") as output:
+        json.dump(dict(schema_version=1, producer=name, **result), output, allow_nan=False)

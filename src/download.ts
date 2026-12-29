@@ -3,8 +3,8 @@ export function download(blob: Blob, name: string) {
   const link = document.createElement('a')
   link.download = name
   link.href = url
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  try { link.click() }
+  finally { setTimeout(() => URL.revokeObjectURL(url), 1000) }
 }
 
 export async function downloadDemo(map: 'Foundry' | 'Bind' = 'Foundry') {

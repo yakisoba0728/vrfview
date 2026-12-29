@@ -148,6 +148,8 @@ class Projection:
         for row in self.views.get("lives", ()):
             p = self.states.get(row["state"])
             if not p or p != self.pawns.get(row["body"]):
+                if row["function"] == "MulticastReceivePlayerResurrectEvent":
+                    self.revive(row["time_ms"], None, None)
                 continue
             if "instant" in row:
                 self.temporary(row["time_ms"], p, row["instant"])
@@ -164,8 +166,15 @@ class Projection:
                 self.diag["conflictingTeam"] += 1
 
     def revive(self, t, p, caster):
-        if p:
-            self.events.append(item(t=t, kind="revive", p=p, caster=self.states.get(caster)))
+        if not p:
+            # A timed, anonymous marker suspends exact life counts until the next setup.
+            self.diag["unknownRevive"] += 1
+            self.events.append({"t": t, "kind": "revive"})
+            return
+        source = self.states.get(caster)
+        if not source:
+            self.diag["unknownReviver"] += 1
+        self.events.append(item(t=t, kind="revive", p=p, caster=source))
 
     def temporary(self, t, p, instant):
         if instant is True:
@@ -290,10 +299,12 @@ class Projection:
         self.events.extend(self.effects.footprints(self.views))
 
 
-def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
+def pack(root: Path, *, redact=True, hz=12, tools=None, version=None, review=False) -> dict:
     """Read a completed export. No executable is run unless a tools directory is supplied."""
     if type(hz) is not int or not 0 <= hz <= 1000:
         raise ExportError("Export sampling rate must be between 0 and 1000")
+    if review and (not tools or not Path(tools).is_dir()):
+        raise ExportError("Review requires a trusted tools directory")
     source = Export(Path(root).resolve())
     manifest, level = public(source.manifest, source.diag)
     provenance = {
@@ -308,7 +319,8 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
         "extractors": {},
         "notes": [],
     }
-    views = collect(source.root, Path(tools).resolve() if tools else None, provenance)
+    views = collect(source.root, Path(tools).resolve() if tools else None, provenance, review=review)
+    reports = views.pop("review_inputs", {})
     if provenance["extractors"].get("rounds", {}).get("status") == "rejected":
         source.diag["rejectedResults"] += 1
     provenance["projection"] = "enriched" if views else "parquet"
@@ -366,6 +378,10 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None) -> dict:
         "provenance": provenance,
     }
     coverage(bundle, source, views, projection.resets)
+    if review:
+        from .review import attach_review
+
+        attach_review(bundle, projection, reports)
     if source.diag["unsegmented"]:
         provenance["notes"].append(
             "No played round boundaries were available. Showing one recording interval."

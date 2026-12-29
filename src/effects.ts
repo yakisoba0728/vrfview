@@ -50,18 +50,21 @@ function clip(a: Point, b: Point, width: number, height: number): [Point, Point]
  * the fraction up to the current clock, never another vertex or hover point. */
 function trail(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   const layer = trailLayer(e), a = e.motion
-  if (!layer || !board.layers[layer] || !a || frame.t < e.t) return
+  if (!layer || !board.layers[layer] || !a || frame.t < e.t || layer === 'wall' && board.evidence?.replaces(e)) return
   const { ctx, camera: { width, height } } = board
   const now = Math.min(frame.t, e.end ?? frame.t), age = frame.t - now
   if (age >= linger) return
   const after = sampleAfter(a, now, 4)
   if (!after && !e.at) return
-  const origin = a[0] !== e.t ? e.at : undefined
-  const start = origin ? -4 : 0
-  let t = origin ? e.t : a[0]
-  let x = origin ? origin[0] : a[1], y = origin ? origin[1] : a[2]
-  const launch = apply(m, x, y)
-  let head = launch, length = 0
+  // Keep a contiguous tail. Decimating by stride can connect two observations
+  // across a discarded teleport or erase a sharp turn in a dense track.
+  const initial = a[0] !== e.t && e.at ? -4 : 0
+  const start = Math.max(initial, after - 512 * 4)
+  const origin = start < 0 ? e.at : undefined
+  let t = origin ? e.t : a[start]
+  let x = origin ? origin[0] : a[start + 1], y = origin ? origin[1] : a[start + 2]
+  let head = apply(m, x, y), length = 0
+  const launch = start === initial ? head : undefined
   const lines: [Point, Point][] = []
   const step = (i: number, partial = false) => {
     const dt = a[i] - t, dx = a[i + 1] - x, dy = a[i + 2] - y
@@ -81,10 +84,7 @@ function trail(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
     }
     head = q
   }
-  // Bridge tracks are already compact. Bound work on dense older bundles too.
-  const stride = 4 * Math.max(1, Math.ceil(after / (512 * 4)))
-  for (let i = start + stride; i < after - 4; i += stride) step(i)
-  if (after - 4 > start) step(after - 4)
+  for (let i = start + 4; i < after; i += 4) step(i)
   // The Spike has a separate held-position marker, including while Wingman carries it.
   const held = e.kind === 'drop' ||
     e.summon && board.layers.spike && frame.spike?.carrierProxy && frame.spike.carrier === e.p
@@ -117,7 +117,7 @@ function trail(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
   ctx.lineWidth = e.summon ? 1.6 : 2; ctx.strokeStyle = tint; ctx.stroke()
   ctx.setLineDash([])
   const visible = ([u, v]: Point) => u >= 0 && v >= 0 && u <= width && v <= height
-  if (visible(launch)) disc(ctx, launch, 2.6, tint, '#0b1320')
+  if (launch && visible(launch)) disc(ctx, launch, 2.6, tint, '#0b1320')
   if (ended && visible(head)) {
     disc(ctx, head, 3.8, tint, '#0b1320', 1.5)
     board.hotspots.push({ event: e, q: head })
@@ -159,7 +159,7 @@ export function drawEffects(board: Board, frame: Frame, m: Matrix) {
   }
   // Draw every line under every icon, including those on earlier placements.
   const heads = frame.effects.map(e => e.motion && trail(board, e, frame, m))
-  frame.effects.forEach((e, i) => effect(board, e, frame, m, heads[i]))
+  frame.effects.forEach((e, i) => effect(board, e, frame, m, heads[i] ?? null))
 }
 
 function skillIcon(board: Board, event: ReplayEvent, frame: Frame, point: Point, size: number, tint: string, badge = false) {
@@ -188,17 +188,15 @@ function skillIcon(board: Board, event: ReplayEvent, frame: Frame, point: Point,
   return true
 }
 
-export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix, head?: Point) {
-  if (e.emptyPatch || frame.t < e.t) return
+export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix,
+                       head: Point | null | undefined = e.motion && trail(board, e, frame, m)) {
+  if (e.emptyPatch || frame.t < e.t || e.kind === 'wall' && board.evidence?.replaces(e)) return
   const { ctx, layers, camera } = board
-  if (e.end !== undefined && frame.t >= e.end) {
-    if (e.motion) trail(board, e, frame, m)
-    return
-  }
+  if (e.end !== undefined && frame.t >= e.end) return
   const position = positionAt(e, frame.t)
   if (e.kind === 'wall' && e.times && frame.t < e.times[0] && !e.segments &&
       (!position || position[0] === e.points?.[0][0] && position[1] === e.points[0][1])) return
-  const q = head ?? (e.motion && trail(board, e, frame, m)) ?? (position && project(m, position))
+  const q = head ?? (position && project(m, position))
   if (e.targeting) {
     if (!layers.targeting || !q || !position) return
     const cursor = e.targeting === 'cursor'
@@ -226,9 +224,11 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix, he
   if (e.summon) {
     if (!q || !position || !layers.summon) return
     const player = frame.players.find(p => p.id === e.p)
-    const spike = frame.spike
+    const spike = frame.spike, agent = e.effectAgent ?? player?.agent
+    // Native and Parquet projections use different casing for this codename.
     if (layers.spike && spike?.carrierProxy === 'Wingman' && spike.at && e.p && spike.carrier === e.p &&
-        (e.effectAgent ?? player?.agent) === 'AggroBot' && e.slot === 4 && spike.at.every((x, i) => x === position[i])) return
+        (agent === 'AggroBot' || agent === 'Aggrobot') && e.slot === 4 &&
+        spike.at.every((x, i) => x === position[i])) return
     const range = resolveSpecRadius(e, board.replay?.data, player?.agent)
     if (range) {
       ctx.save()
@@ -259,7 +259,7 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix, he
   ctx.save()
   const elapsed = frame.t - e.t
   const fade = e.fadeAt !== undefined && e.end !== undefined ? Math.max(1, e.end - e.fadeAt) : 360
-  ctx.globalAlpha = clamp(Math.min(0.4 + elapsed / 400, (remaining ?? (750 - elapsed)) / fade), 0, 1)
+  if (!board.reduceMotion) ctx.globalAlpha = clamp(Math.min(0.4 + elapsed / 400, (remaining ?? (750 - elapsed)) / fade), 0, 1)
   const size = resolveSpecRadius(e, board.replay?.data)
   const extent = size?.radius
   if (size && size.source !== 'measured') { ctx.lineCap = 'butt'; ctx.setLineDash([5, 3]) }
@@ -296,7 +296,7 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix, he
     if (duration && remaining) ring(ctx, q, radius + 4, remaining / duration, '#d4d9ff', 1.6)
     const icon = skillIcon(board, e, frame, q, clamp(radius * 0.95, 14, 22), '#bdc6ff')
     const labelY = q[1] + (icon ? Math.min(radius + 5, 24) : 0)
-    if (remaining && radius > 14 && (!icon || board.labels.reserve([q[0], labelY], 28, 12))) {
+    if (remaining && radius > 14 && board.labels.reserve([q[0], labelY], 28, 12)) {
       text(ctx, t('seconds', Math.ceil(remaining / 1000)), q[0], labelY, 10.5, '#f1f2ff')
     }
     board.labels.block(q[0], q[1], radius * 2)

@@ -208,6 +208,22 @@ class FlightTests(unittest.TestCase):
         raw = [100, 100, 0, 5, 108, 108, 0, 6, 199, 199, 0, 25]
         self.assertEqual(compact_motion(0, [0, 0, 30], raw), raw)
 
+    def test_equal_deviations_keep_the_later_turn_regardless_of_axis_order(self):
+        # Permutations of the same offset have equal length. Summing squared
+        # components left to right can give the first turn an extra ulp.
+        first = (2.1, 1.3, 1.9)
+        second = (1.9, 2.1, 1.3)
+        for a, b in ((first, second), (second, first)):
+            raw = [10, *a, 20, *b, 30, 0, 0, 0]
+            self.assertEqual(compact_motion(0, [0, 0, 0], raw), raw[4:])
+
+    def test_dense_limit_includes_exactly_three_centimetres_of_error(self):
+        end = [20, 2, 0, 0]
+        self.assertEqual(compact_motion(0, [0, 0, 0], [10, 4, 0, 0, *end]), end)
+        # Squared, each small offset is half a unit in the last place at 9.
+        outside = [10, 4, 2**-25, 2**-25, *end]
+        self.assertEqual(compact_motion(0, [0, 0, 0], outside), outside)
+
     def test_long_track_budget_keeps_the_tail_and_uses_only_original_observations(self):
         points = [(i * 100, i, 25 if i == 2401 else 0, 40) for i in range(1, 6001)]
         result = compact_motion(0, [0, 0, 40], [v for row in points for v in row])

@@ -1,8 +1,11 @@
+import type { Origin } from './wasm-drop/types.js'
+import { coachingAria, coachingCaption, heatLabels } from './coaching/strings.js'
+import type { CoachingSnapshot } from './coaching/index.js'
 import type { Board } from './board.js'
 import { hitDetails, join } from './descriptions.js'
 import { details } from './details.js'
 import { EventLog } from './event-log.js'
-import { clamp } from './geometry.js'
+import { clamp, scaleBar } from './geometry.js'
 import { language, number, phaseName, t } from './i18n.js'
 import type { ReplayEvent } from './model.js'
 import { labelFor } from './names.js'
@@ -24,8 +27,12 @@ export class Hud {
   private spotlightEvent?: ReplayEvent
   private preview = ''
   private scale = 0
+  private scaleWidth = 0
+  private review?: CoachingSnapshot
+  private reviewPlayer?: number
+  private quick = false
 
-  constructor(private board: Board) {
+  constructor(private board: Board, private origin?: Origin) {
     this.roster = new Roster(board)
     this.log = new EventLog(board)
     this.timeline = new Timeline(board)
@@ -35,17 +42,23 @@ export class Hud {
 
   localize() {
     const { data } = this.board.replay, p = data.provenance
-    const partial = ['valplay', 'jsonl'].includes(p.source)
+    const partial = this.origin === 'direct-vrf' || ['valplay', 'jsonl'].includes(p.source)
     setText('source', partial ? t('partialReplay') : p.source === 'synthetic' ? t('demo') : p.build?.split('-').at(-1) ?? '')
     el('source').classList.toggle('demo', p.source === 'synthetic')
     this.strip.build()
     this.log.localize()
     this.timeline.localize()
+    this.reviewText()
     select('heat-who').replaceChildren(new Option(t('both'), 'all'), new Option(t('attack'), 'attack'),
       new Option(t('defend'), 'defend'), ...data.players.map(p => new Option(this.board.info.name(p.id), String(p.id))))
     select('heat-who').value = String(this.board.heat.who)
-    el('provenance').innerHTML = details(p, this.board.replay.lives.simultaneous)
+    this.provenance()
     this.invalidate()
+  }
+
+  provenance() {
+    const { data, lives } = this.board.replay
+    el('provenance').innerHTML = details(data.provenance, lives.simultaneous, this.board.hideResults, this.origin)
   }
 
   invalidate() {
@@ -101,8 +114,36 @@ export class Hud {
     this.objective(frame, clock.remaining)
   }
 
+  setReview(snapshot?: CoachingSnapshot, player?: number, quick = false) {
+    this.review = snapshot
+    this.reviewPlayer = player
+    this.quick = quick
+    this.reviewText()
+  }
+
+  private reviewText() {
+    const snapshot = this.review, legend = el('heat-legend')
+    const scope = snapshot && join(snapshot.scope.team && t(snapshot.scope.team),
+      this.reviewPlayer !== undefined && this.board.info.name(this.reviewPlayer))
+    legend.classList.toggle('review', !!snapshot && !this.quick)
+    setText('review-caption', snapshot ? join(scope, coachingCaption(language, snapshot),
+      this.board.hideResults && t('reviewSpoilers')) : '')
+    if (!snapshot) {
+      legend.hidden = true
+      legend.removeAttribute('aria-label')
+      setText('heat-count', '')
+      setText('review-legend', '')
+      return
+    }
+    const { grid } = snapshot, summary = join(scope, coachingAria(language, snapshot))
+    legend.setAttribute('aria-label', summary)
+    if (!this.quick) setText('heat-count', join(t(heatLabels[grid.mode]), number(grid.observations)))
+    setText('review-legend', join(summary, grid.offGrid && t('reviewOffGrid', number(grid.offGrid)),
+      grid.eventLocations && t('reviewLocations', number(grid.eventLocations))))
+  }
+
   private map(frame: Frame) {
-    const { camera, art, layers, heat, heatCount } = this.board
+    const { camera, art, layers, heat } = this.board
     const mapName = art.mapName ?? labelFor('maps', this.board.replay.data.map.name, language)
     if (el('map-name').textContent !== mapName) {
       setText('map-name', mapName)
@@ -114,19 +155,20 @@ export class Hud {
     }
     const map = layers.image && (this.board.custom ? t('local') : art.map ? t('minimap') : '')
     setText('map-mode', map || t(layers.corridors ? 'inferred' : 'world'))
-    el('heat-legend').hidden = !layers.heat
-    if (layers.heat) {
-      const count = t(heat.mode === 'positions' ? 'samples' : heat.mode === 'kills' ? 'killCount' : 'deathCount', number(heatCount))
+    el('heat-legend').hidden = !layers.heat || !this.review
+    if (layers.heat && this.quick && this.review) {
+      const count = t(heat.mode === 'positions' ? 'samples' : heat.mode === 'kills' ? 'killCount' : 'deathCount', number(this.review.grid.observations))
       const scope = heat.all ? t('match') : 'R' + frame.round.number
       const who = typeof heat.who === 'number' ? this.board.info.name(heat.who) : heat.who === 'all' ? '' : t(heat.who)
       setText('heat-count', join(who, scope, count))
     }
-    if (this.scale !== camera.scale) {
+    if (this.scale !== camera.scale || this.scaleWidth !== camera.width) {
       this.scale = camera.scale
-      const length = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000].find(n => camera.scale * n >= 38) ?? 10000
+      this.scaleWidth = camera.width
+      const { pixels, metres } = scaleBar(this.scale, this.scaleWidth)
       const bar = el('scale')
-      bar.querySelector('span')!.style.width = (length * camera.scale).toFixed(1) + 'px'
-      bar.querySelector('b')!.textContent = length / 100 + ' m'
+      bar.querySelector('span')!.style.width = pixels.toFixed(1) + 'px'
+      bar.querySelector('b')!.textContent = metres + ' m'
     }
   }
 

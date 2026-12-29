@@ -7,7 +7,7 @@ import type { ReplayEvent } from './model.js'
 import { lastSeekTime, liveStart, roundIndex } from './time.js'
 import { active, button, el, input, select, setDisabled } from './ui.js'
 
-type Controls = { refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean }
+type Controls = { refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean, seek?: (time: number) => void }
 type Selection = { time: number, event?: ReplayEvent }
 
 export class Transport {
@@ -70,6 +70,7 @@ export class Transport {
     const { rounds } = this.board.replay.data
     this.clear()
     this.time = clamp(time, rounds[0].start, rounds.at(-1)!.end)
+    this.ui.seek?.(this.time)
     el('round-banner').hidden = true
     this.ui.cancel()
     this.last = 0

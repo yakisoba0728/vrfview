@@ -68,6 +68,7 @@ export function selectRounds(replay: Replay, filter: Filter, boundary: Boundary)
   const ids = filter.playerIds === 'all' ? undefined : new Set(filter.playerIds)
   const { players, rounds } = replay.data
   const candidates = players.filter(p => !ids || ids.has(p.id))
+  const unresolved = candidates.some(p => !p.team)
   let unknown = 0, partial = 0
   for (let index = 0; index <= boundary.last; index++) {
     const round = rounds[index]
@@ -76,11 +77,13 @@ export function selectRounds(replay: Replay, filter: Filter, boundary: Boundary)
     const team = filter.side ? filter.side === 'attack' ? round.attack : opponent(round.attack!) : filter.team
     if (filter.team && team !== filter.team) continue
     const members = new Set(candidates.filter(p => !team || p.team === team).map(p => p.id))
-    if (team && candidates.some(p => !p.team)) {
-      if (members.size) partial++
-      else unknown++
+    if (!members.size) {
+      // A player can legitimately be on the opposite side. A whole missing
+      // squad must be counted as omitted when comparing all players by role.
+      if (!ids || unresolved) unknown++
+      continue
     }
-    if (!members.size) continue
+    if (team && unresolved) partial++
     selected.push({ round, index, team, members, unrestricted: !team && !ids, individual: !!ids,
       through: Math.min(lastSeekTime(rounds, index), boundary.through) })
   }

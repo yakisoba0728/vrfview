@@ -2,6 +2,7 @@ import gzip
 import io
 import json
 import math
+import os
 import sys
 import unittest
 from collections import Counter
@@ -187,6 +188,69 @@ class BridgeTests(ExportCase):
         self.assertEqual([p["agent"] for p in doc["players"]], [None, "Wushu"])
         self.assertNotIn("PrivateName", json.dumps(doc))
 
+    def test_mixed_body_classes_withhold_the_agent_without_losing_the_roster(self):
+        rows = self.read("actors")
+        rows.insert(2, {**rows[1], "actor_net_guid": 20})
+        self.table("actors", rows)
+        for history in ([10, 20], [20, 10]):
+            self.manifest["players"][1]["character_net_guids"] = history
+            self.save_manifest()
+            doc = pack(self.root)
+            self.assertEqual([p["agent"] for p in doc["players"]], [None, "Wushu"])
+            self.assertEqual(doc["provenance"]["diagnostics"]["ambiguousAgents"], 1)
+            self.assertEqual(doc["provenance"]["layers"]["players"], "present")
+            self.assertEqual({track["p"] for track in doc["tracks"]}, {1, 2})
+
+    def test_long_unsegmented_tracks_do_not_imply_teams_sides_or_a_ten_player_limit(self):
+        source = self.read("movement")[0]
+        for name in ("actors", "fields", "events", "net_guids"):
+            (self.root / (name + ".parquet")).unlink()
+        for count in (1, 14, 20):
+            with self.subTest(players=count):
+                self.manifest["duration_ms"] = 720000
+                roster = [
+                    {"actor_net_guid": 2 * i, "character_net_guid": 100 + 2 * i} for i in range(1, count + 1)
+                ]
+                self.manifest["players"] = list(reversed(roster))
+                self.save_manifest()
+                self.table(
+                    "movement",
+                    [
+                        dict(source, time_ms=t, character_net_guid=row["character_net_guid"])
+                        for t in (0, 719999)
+                        for row in roster
+                    ],
+                )
+                doc = pack(self.root)
+                self.assertEqual(len(doc["players"]), count)
+                self.assertTrue(all(p["team"] is None and p["agent"] is None for p in doc["players"]))
+                self.assertEqual({r["p"] for r in doc["tracks"]}, set(range(1, count + 1)))
+                self.assertEqual(doc["provenance"]["counts"]["movement"], 2 * count)
+                self.assertEqual(doc["provenance"]["diagnostics"]["unsegmented"], 1)
+                (segment,) = doc["rounds"]
+                self.assertEqual(segment["start"], 0)
+                self.assertGreaterEqual(segment["end"], 719999)
+                for key in ("attack", "winner", "result", "live", "post", "sourceNumber"):
+                    self.assertIsNone(segment.get(key))
+
+    def test_conflicting_team_component_withholds_the_team_without_reassigning_the_body(self):
+        rows = self.read("fields")
+        first = next(f for f in rows if f["field_name"] == "241" and f["actor_net_guid"] == 2)
+        other = dict(first, time_ms=3, packet_id=3, raw_bits=bytes([1]))
+        self.table("fields", [*rows, other])
+        doc = pack(self.root)
+        self.assertEqual([p["team"] for p in doc["players"]], [None, "Blue"])
+        self.assertEqual(doc["provenance"]["diagnostics"]["conflictingTeam"], 1)
+        self.assertEqual({track["p"] for track in doc["tracks"]}, {1, 2})
+        for invalid in (
+            dict(other, group_path="/Script/Fixture.OtherTeam"),
+            dict(other, compatible_checksum=0),
+            dict(other, raw_bits=bytes([2])),
+        ):
+            self.table("fields", [*rows, invalid])
+            doc = pack(self.root)
+            self.assertEqual([p["team"] for p in doc["players"]], ["Red", "Blue"])
+
     def test_conflicting_shooter_does_not_replace_server_kill_evidence(self):
         rows = self.read("events")
         rows[1]["word0"] = 12
@@ -301,6 +365,25 @@ write("--tracks",[{"actor_net_guid":33,"time_ms":t,"source":"ReplicatedMovement"
         with self.assertRaises(ValueError):
             write_bundle({"bad": math.inf}, target)
         self.assertEqual(target.read_bytes(), data)
+
+    def test_atomic_publish_keeps_plain_and_gzip_bundles_private(self):
+        before = os.umask(0)
+        try:
+            for name in ("view.json", "view.json.gz"):
+                target = self.folder / name
+                target.write_bytes(b"old")
+                write_bundle({"version": 1}, target)
+                if os.name == "posix":
+                    self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+                prior = target.read_bytes()
+                with (
+                    patch("pathlib.Path.chmod", side_effect=PermissionError),
+                    self.assertRaises(PermissionError),
+                ):
+                    write_bundle({"version": 2}, target)
+                self.assertEqual(target.read_bytes(), prior)
+        finally:
+            os.umask(before)
 
     def test_cli_creates_plain_json(self):
         dest = self.folder / "view.json"

@@ -6,11 +6,13 @@ import { polyline } from './terrain.js'
 
 export const tools = { pan: 'panHint', pen: 'penHint', arrow: 'arrowHint', circle: 'circleHint', ruler: 'rulerHint' } as const
 export type Tool = keyof typeof tools
-type Stroke = { tool: Tool, color: string, points: Point[] }
+export const palette = ['#ffce65', '#8ce4ff', '#ff929c', '#8affb4']
+export type Stroke = { tool: Exclude<Tool, 'pan'>, color: string, points: Point[] }
 
 export class Sketch {
   tool: Tool = 'pan'
-  color = '#ffce65'
+  color = palette[0]
+  private shared?: { round: number, strokes: Stroke[] }
   private rounds = new Map<number, Stroke[]>()
   private draft?: Stroke
   private round = 0
@@ -39,17 +41,29 @@ export class Sketch {
   clear(round: number) { this.cancel(); this.rounds.delete(round) }
   count(round: number) { return this.rounds.get(round)?.length ?? 0 }
 
+  /** Only committed, locally authored ink is eligible for a view code. */
+  snapshot(round: number) {
+    const strokes = this.rounds.get(round) ?? []
+    if (strokes.length > 6 || strokes.reduce((n, s) => n + s.points.length, 0) > 64) throw new RangeError()
+    return structuredClone(strokes)
+  }
+
+  get hasShared() { return !!this.shared }
+  showShared(round: number, strokes: Stroke[]) { this.shared = { round, strokes: structuredClone(strokes) } }
+  removeShared() { this.shared = undefined }
+
   draw(ctx: CanvasRenderingContext2D, matrix: Matrix, round: number) {
     ctx.save()
     ctx.lineJoin = ctx.lineCap = 'round'
     ctx.lineWidth = 2.6
+    if (this.shared?.round === round) for (const s of this.shared.strokes) drawStroke(ctx, matrix, s)
     for (const item of this.rounds.get(round) ?? []) drawStroke(ctx, matrix, item)
     if (this.round === round && this.draft) drawStroke(ctx, matrix, this.draft)
     ctx.restore()
   }
 }
 
-function drawStroke(ctx: CanvasRenderingContext2D, matrix: Matrix, stroke: Stroke) {
+export function drawStroke(ctx: CanvasRenderingContext2D, matrix: Matrix, stroke: Stroke) {
   const { points, tool, color } = stroke
   if (points.length < 2) return
   const path = points.map(([x, y]) => apply(matrix, x, y))

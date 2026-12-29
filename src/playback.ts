@@ -96,9 +96,9 @@ export class Replay {
     this.flashes = rounds.map(() => new ActiveEvents())
     this.plants = rounds.map(() => undefined)
     this.firstHits = rounds.map(() => undefined)
-    this.rounds = roundInfo(rounds)
     const teams = new Map(players.map(p => [p.id, p.team]))
     this.lives = indexLives(data)
+    this.rounds = roundInfo(rounds, this.lives.economyStarts)
     this.events = this.lives.byRound
     this.stats = this.lives.stats
     this.vitals = indexVitals(data, this.lives)
@@ -122,7 +122,8 @@ export class Replay {
     }
     this.spikes = this.events.map(events => indexSpike(events, (id, t) => location(this.pose(id, t, true))))
     this.analysis = rounds.map((round, i) =>
-      new RoundAnalysis(data, round, this.lives.changes[i], this.lives.credited, (id, time) => !!this.pose(id, time, true)))
+      new RoundAnalysis(data, round, this.lives.changes[i], this.lives.credited, (id, time) => !!this.pose(id, time, true),
+        this.lives.uncertainAt[i]))
   }
 
   pose(id: number, t: number, fresh = false) {
@@ -230,7 +231,8 @@ export class Replay {
       clock = round.end - t
       if (round.winner) score[round.winner]++
     }
-    const aliveKnown = knownRoster(this.data.provenance) && t < this.lives.uncertainAt[index]
+    const aliveKnown = knownRoster(this.data.provenance) && t < this.lives.uncertainAt[index] &&
+      players.every(p => p.death || p.pose && p.temporary !== 'down')
     return { index, t, round, players, aliveKnown, score, spike, effects, flashes, feed, clock, phase }
   }
 

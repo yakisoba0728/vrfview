@@ -1,13 +1,16 @@
 /** A file selection supersedes both an initial URL request and any worker. */
-import { errorNotice, ViewerError } from './i18n.js'
-import type { Notice } from './i18n.js'
+import { confirmBytes, MiB, rawCandidate, validSize } from './file-format.js'
+import type { Origin, Stage, Status } from './wasm-drop/types.js'
+import { errorNotice, t, ViewerError } from './i18n.js'
+import type { MessageKey, Notice } from './i18n.js'
 import type { Bundle } from './model.js'
 
 type Reply = { progress?: number, error?: Notice, bundle?: Bundle }
 type ReaderEvents = {
   loading: (step: 'opening' | 'reading') => void
   progress: (rows: number) => void
-  ready: (data: Bundle) => void
+  ready: (data: Bundle, origin?: Origin) => void
+  raw?: (state?: Status) => void
   fail: (error: Notice) => void
 }
 
@@ -18,21 +21,117 @@ export function bundleUrl(raw: string, base: string) {
   if (url.origin !== new URL(base).origin || !/^https?:$/.test(url.protocol) || url.username || url.password) {
     throw new ViewerError('urlError')
   }
+  let path = url.pathname
+  try { path = decodeURIComponent(path) } catch { throw new ViewerError('urlError') }
+  if (rawCandidate(path.replace(/\\/g, '/').replace(/\/+$/, ''))) throw new ViewerError('urlError')
   return url
 }
 
+type RawSlot = {
+  id: number, stage: Stage, controller: AbortController
+  blob?: Blob, dispose?: () => void, timer?: number
+}
+
+function supported() {
+  return typeof Worker === 'function' && typeof MessageChannel === 'function' &&
+    typeof globalThis.Blob?.prototype.slice === 'function' && typeof globalThis.WebAssembly?.instantiate === 'function' &&
+    typeof TextDecoder === 'function'
+}
+
 export class ReplayReader {
+  private generation = 0
+  private raw?: RawSlot
   private worker?: Worker
   private request?: AbortController
 
   constructor(private events: ReaderEvents, private create = () =>
-    new Worker(new URL('./import-worker.js', import.meta.url), { type: 'module' })) {}
+    new Worker(new URL('./import-worker.js', import.meta.url), { type: 'module' }),
+    private load = () => import('./wasm-drop/job.js')) {}
 
   cancel() {
+    const slot = this.raw
+    this.raw = undefined
+    this.generation++
+    if (slot) {
+      clearTimeout(slot.timer)
+      slot.controller.abort()
+      slot.dispose?.()
+      slot.blob = undefined
+    }
+    this.events.raw?.()
     this.request?.abort()
     this.request = undefined
     this.worker?.terminate()
     this.worker = undefined
+  }
+
+  private reject(key: MessageKey, cli = false) {
+    if (this.events.raw) this.events.raw({ stage: 'error', text: () => t(key), cli })
+    else this.events.fail({ key, values: [] })
+  }
+
+  private admit(files: File[]) {
+    const file = files[0]
+    if (files.length !== 1 || !/\.vrf$/i.test(file.name)) return this.reject('rawSelection')
+    const size = file.size
+    if (!validSize(size)) return this.reject('rawSize', size > 64 * MiB)
+    if (!supported()) return this.reject('rawUnsupported', true)
+    let blob: Blob
+    try { blob = file.slice(0, size) } catch { return this.reject('rawRead') }
+    if (!(blob instanceof Blob) || blob instanceof File || blob.size !== size) return this.reject('rawRead')
+    this.raw = { id: this.generation, stage: 'confirm', controller: new AbortController(), blob }
+    if (size >= confirmBytes) {
+      const mib = Math.ceil(size / MiB)
+      this.events.raw?.({ stage: 'confirm', text: () => t('rawLarge', mib) })
+    } else void this.confirm()
+  }
+
+  async confirm() {
+    const slot = this.raw
+    if (!slot || slot.stage !== 'confirm') return
+    const { signal } = slot.controller
+    const current = () => slot === this.raw && slot.id === this.generation && !signal.aborted
+    const timeout = () => {
+      if (!current()) return
+      this.cancel()
+      this.reject('rawTimeout', true)
+    }
+    slot.stage = 'loading'
+    slot.timer = setTimeout(() => { if (slot.stage === 'loading') timeout() }, 30000)
+    this.events.raw?.({ stage: 'loading', text: () => t('rawReading') })
+    try {
+      if (!current()) return
+      const { job } = await this.load()
+      if (!current()) return
+      const active = job({
+        id: slot.id, signal, timeout,
+        update: state => {
+          if (!current() || state.stage === 'error') return
+          if (state.stage !== 'loading') clearTimeout(slot.timer)
+          slot.stage = state.stage
+          this.events.raw?.(state)
+        },
+        fail: state => {
+          if (!current()) return
+          this.cancel()
+          if (this.events.raw) this.events.raw(state)
+          else this.events.fail({ key: 'workerError', values: [] })
+        },
+        ready: data => {
+          if (!current() || slot.stage !== 'validate') return
+          this.cancel()
+          try { this.events.ready(data, 'direct-vrf') } catch { this.reject('workerError', true) }
+        },
+      })
+      slot.dispose = active.dispose
+      const blob = slot.blob!
+      slot.blob = undefined
+      active.start(blob)
+    } catch {
+      if (!current()) return
+      this.cancel()
+      this.reject('rawModule', true)
+    }
   }
 
   async open(raw: string, base: string) {
@@ -42,7 +141,7 @@ export class ReplayReader {
     try {
       const address = bundleUrl(raw, base)
       this.events.loading('opening')
-      const response = await fetch(address, { redirect: 'error', signal })
+      const response = await fetch(address, { redirect: 'error', referrerPolicy: 'no-referrer', signal })
       if (!response.ok) throw new ViewerError('serverError', response.status)
       const blob = await response.blob()
       if (!signal.aborted) this.read([new File([blob], 'replay.vrfview.json')])
@@ -55,6 +154,7 @@ export class ReplayReader {
 
   read(files: File[]) {
     this.cancel()
+    if (files.some(file => rawCandidate(file.name))) return this.admit(files)
     this.events.loading('reading')
     const fail = (notice: Notice = { key: 'workerError', values: [] }) => {
       this.cancel()

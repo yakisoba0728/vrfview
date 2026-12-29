@@ -1,3 +1,5 @@
+import { EvidencePanel } from './review/panel.js'
+import { CoachingPanel } from './coaching/panel.js'
 import { Art } from './assets.js'
 import { Board, defaultLayers } from './board.js'
 import { BoardInput } from './board-input.js'
@@ -11,11 +13,10 @@ import { Hud } from './hud.js'
 import { active, button, el, input, select, setDisabled } from './ui.js'
 import { errorNotice, initialLanguage, language, number, setLanguage, t as tr } from './i18n.js'
 import type { InlineValue, MessageKey, Notice } from './i18n.js'
-import { fileControls } from './file-controls.js'
+import { fileControls, ImportStrip } from './file-controls.js'
 import { MapControls } from './map-controls.js'
-import type { Bundle } from './model.js'
+import type { Origin } from './wasm-drop/types.js'
 import { ReplayReader } from './reader.js'
-import { clearGuide, guide } from './reference.js'
 import { Transport } from './transport.js'
 import { roundEntry } from './time.js'
 import { Replay } from './playback.js'
@@ -26,13 +27,15 @@ const requested = query.get('bundle')
 const canvas = el<HTMLCanvasElement>('board')
 const inspector = new Inspector(refresh), dialog = el<HTMLDialogElement>('shortcuts')
 let resumeAfterHelp: Transport | undefined
+let reference: typeof import('./reference.js') | undefined
 let board!: Board, hud: Hud, maps: MapControls
-let transport: Transport
+let transport: Transport, coaching: CoachingPanel, evidence: EvidencePanel
+let generation = 0
 let animation = 0, toastTimeout = 0
 let imageryDirty = false
 let pointer: BoardInput
 const assetKey = 'vrfview:runtime-imagery'
-let assetsEnabled = query.get('assets') !== 'off'
+let assetsEnabled = !query.getAll('assets').includes('off')
 try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
 
 setLanguage(initialLanguage(query))
@@ -67,12 +70,15 @@ function render(now: number) {
     el('asset-state').textContent = tr(art.status)
     el('asset-state').dataset.state = art.status
     maps.artworkChanged()
-    if (dialog.open) guide(art)
+    if (dialog.open) reference?.guide(art)
     hud.invalidate()
   }
   const frame = transport.tick(now)
+  coaching.watch(frame)
+  evidence.watch(frame)
   const timeline = hud.timeline.measure()
   board.draw(frame, now)
+  evidence.painted()
   pointer.refreshHover()
   maps.annotate()
   hud.update(frame, timeline)
@@ -120,14 +126,20 @@ function syncLayers() {
   board.invalidate()
   refresh()
 }
-function toggleHeat() { board.layers.heat = !board.layers.heat; syncLayers() }
+function toggleHeat() {
+  board.layers.heat = !board.layers.heat
+  if (board.layers.heat) coaching.useQuick(false)
+  syncLayers()
+}
 
 function openPanel(which: Panel, trigger: HTMLElement) {
+  if (notice && ['loaded', 'rawLoaded', 'partialLoaded'].includes(notice.key)) message()
   if (!el('tools').hidden) drawing(false)
   pointer.hide()
   if (maps.calibrating) { maps.cancel(false); syncLayers() }
   canvas.classList.remove('draw')
   inspector.show(which, trigger)
+  if (which === 'review' && inspector.open) coaching.open(trigger.id === 'heat-scope')
   if (which === 'events' && inspector.open) hud.log.filter(undefined, transport.index)
 }
 function drawing(show: boolean) {
@@ -138,21 +150,38 @@ function drawing(show: boolean) {
   button('draw').classList.toggle('active', show)
   setTool(show ? 'pen' : 'pan')
 }
-function help() {
+async function help() {
   resumeAfterHelp = transport.running ? transport : undefined
   pointer.hide()
   transport.play(false)
-  guide(board.art, board.info.players.get(board.follow ?? 0)?.agent)
   dialog.showModal()
+  const legend = el('legend')
+  legend.ariaBusy = 'true'
+  try {
+    reference ??= await import('./reference.js')
+    if (dialog.open) reference.guide(board.art, board.info.players.get(board.follow ?? 0)?.agent)
+  } catch {
+    legend.textContent = tr('unavailable')
+  } finally {
+    legend.ariaBusy = 'false'
+  }
+}
+function updateOverride(key: 'lang' | 'assets', value: string) {
+  if (!query.has(key)) return true
+  const next = new URL(location.href)
+  next.searchParams.set(key, value)
+  try { history.replaceState(history.state, '', next) } catch { return false }
+  query.set(key, value)
+  return true
 }
 function switchLanguage() {
   setLanguage(language === 'ko' ? 'en' : 'ko', true)
-  if (query.has('lang')) {
-    query.set('lang', language)
-    history.replaceState(null, '', '?' + query + location.hash)
-  }
+  updateOverride('lang', language)
   translateControls()
+  strip.localize()
   hud.localize()
+  coaching.localize()
+  evidence.localize()
   maps.localize()
   transport.localize()
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
@@ -162,12 +191,13 @@ function switchLanguage() {
   loadAssets(document.body.classList.contains('pending'))
 }
 function loadAssets(defer = false) {
-  clearGuide()
+  reference?.clearGuide()
   board.art.dispose()
   const art = board.art = new Art()
   input('assets').checked = assetsEnabled
   const changed = () => {
     if (board.art !== art) return
+    coaching.catalogs()
     imageryDirty = true
     refresh()
   }
@@ -175,23 +205,38 @@ function loadAssets(defer = false) {
   changed()
 }
 
-function install(data: Bundle, synthetic = false, deferImagery = false) {
-  const next = new Board(canvas, new Replay(data))
+function install(replay: Replay, synthetic = false, deferImagery = false, origin?: Origin) {
+  // Finish all data-dependent preparation before changing the shared canvas or the active controls.
+  const { data } = replay
+  const next = new Board(canvas, replay)
+  const carry = coaching?.dispose(!synthetic)
+  const installed = ++generation
+  evidence?.dispose()
   transport?.dispose()
   maps?.dispose()
   pointer?.dispose()
   board?.dispose()
   board = next
+  board.resize()
   const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : roundEntry(data.rounds[0])
   board.hideResults = input('hide-results').checked
-  hud = new Hud(board)
-  transport = new Transport(board, hud, { refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open }, start)
+  hud = new Hud(board, origin)
+  transport = new Transport(board, hud, {
+    refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open,
+    seek: time => { coaching.seek(time); evidence.clear() },
+  }, start)
+  evidence = new EvidencePanel(board, transport, refresh)
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
     done: () => { canvas.classList.remove('draw'); inspector.show('map', button('map-settings')); syncLayers() },
   })
-  pointer = new BoardInput(board, maps, transport, { refresh, follow })
+  coaching = new CoachingPanel(board, hud, transport, installed, {
+    refresh, syncLayers, current: () => installed === generation && board === next,
+    canApply: () => !synthetic && !maps.calibrating && !dialog.open &&
+      el('workspace').ariaBusy !== 'true' && el('raw-import').hidden,
+  }, carry)
+  pointer = new BoardInput(board, maps, transport, { refresh, follow, inspect: world => coaching.inspect(world) })
   showStage()
   inspector.show()
   button('save-demo').hidden = !synthetic
@@ -202,7 +247,8 @@ function install(data: Bundle, synthetic = false, deferImagery = false) {
   if (!deferImagery) document.body.classList.remove('pending')
   if (!synthetic) {
     const partial = ['valplay', 'jsonl'].includes(data.provenance.source)
-    if (partial) message('partialLoaded')
+    if (origin === 'direct-vrf') message('rawLoaded')
+    else if (partial) message('partialLoaded')
     else if (initialURL) message()
     else message('loaded', false, data.players.length, data.rounds.length)
   }
@@ -215,9 +261,20 @@ function showAfterLoadError() {
   }
 }
 
+const strip = new ImportStrip(() => void reader.confirm(), cancelled => {
+  reader.cancel()
+  showAfterLoadError()
+  if (cancelled) message('rawCancelled')
+})
 const reader = new ReplayReader({
+  raw: state => {
+    strip.show(state)
+    workspace.ariaBusy = String(!!state && state.stage !== 'error')
+    if (state?.stage === 'error') showAfterLoadError()
+    if (state && notice) message(undefined, true)
+  },
   loading: step => { transport.play(false); workspace.ariaBusy = 'true'; message(step, true) },
-  ready: bundle => { workspace.ariaBusy = 'false'; install(bundle) },
+  ready: (bundle, origin) => { workspace.ariaBusy = 'false'; install(new Replay(bundle), false, false, origin) },
   progress: rows => message('readingRows', true, number(rows)),
   fail: notice => { workspace.ariaBusy = 'false'; showAfterLoadError(); message(notice.key, false, ...notice.values) },
 })
@@ -234,7 +291,7 @@ function showDemo(map: typeof demoMap) {
   workspace.ariaBusy = 'false'
   message()
   demoMap = map
-  install(demo(demoMap), true)
+  install(new Replay(demo(demoMap)), true)
 }
 button('demo').onclick = () => showDemo('Bind')
 button('foundry').onclick = () => showDemo('Foundry')
@@ -266,12 +323,23 @@ dialog.onclose = () => {
   if (transport === resumeAfterHelp) transport.play(true)
   resumeAfterHelp = undefined
 }
-input('hide-results').onchange = () => { board.hideResults = input('hide-results').checked; hud.invalidate(); refresh() }
+input('hide-results').onchange = () => {
+  board.hideResults = input('hide-results').checked
+  evidence.clear()
+  evidence.issues()
+  coaching.changed()
+  hud.provenance()
+  hud.invalidate()
+  refresh()
+}
 button('current-event').onclick = () => { hud.log.filter(undefined, transport.index); refresh() }
 button('close').onclick = () => inspector.close()
 button('heat').onclick = toggleHeat
 input('assets').onchange = () => {
-  assetsEnabled = input('assets').checked
+  const toggle = input('assets'), mode = toggle.checked ? 'on' : 'off'
+  // Never start a remote request while an explicit offline override is still in the URL.
+  assetsEnabled = updateOverride('assets', mode) && toggle.checked
+  toggle.checked = assetsEnabled
   try { localStorage.setItem(assetKey, assetsEnabled ? 'on' : 'off') } catch { /* session-only */ }
   loadAssets()
 }
@@ -281,12 +349,17 @@ function preset(detail = false) {
   if (detail) Object.assign(board.layers, { guns: true, health: true, labels: true, shots: true, damage: true, cones: true, cells: true, targeting: true })
   board.trail = detail ? 3 : 0
   board.heat = { mode: 'positions', who: 'all', all: false }
+  coaching.defaults()
+  evidence.clear()
+  evidence.preset(detail)
   syncLayers()
 }
 button('watch').onclick = () => preset()
 button('analyze').onclick = () => preset(true)
 button('defaults').onclick = () => {
   board.hideResults = input('hide-results').checked = input('skip-buy').checked = false
+  evidence.issues()
+  hud.provenance()
   hud.invalidate()
   preset()
 }
@@ -295,14 +368,14 @@ for (const id of ['measure', 'heat-who', 'heat-all']) {
   el(id).onchange = () => {
     const who = select('heat-who').value
     board.heat = { mode: select('measure').value as Heat['mode'], who: Number(who) || who as Heat['who'], all: input('heat-all').checked }
-    board.layers.heat = true
-    syncLayers()
+    coaching.useQuick()
   }
 }
 for (const box of document.querySelectorAll<HTMLInputElement>('[data-layer]')) {
   box.onchange = () => {
     if (box.dataset.layer !== 'heat') board.preset = 'custom'
     board.layers[box.dataset.layer as Layer] = box.checked
+    if (box.dataset.layer === 'heat' && box.checked) coaching.useQuick(false)
     syncLayers()
   }
 }
@@ -336,6 +409,7 @@ window.onkeydown = e => {
   if (dialog.open || e.defaultPrevented || e.isComposing) return
   if (e.repeat && /^(?:Escape|\?|h|\d)$/i.test(e.key)) return
   if (e.key === 'Escape') {
+    if (strip.escape()) { e.preventDefault(); return }
     if (pointer.dismiss()) return
     if (maps.calibrating) maps.cancel()
     else if (inspector.open) inspector.close()
@@ -358,7 +432,11 @@ window.onkeydown = e => {
   }
   const key = e.key.toLowerCase()
   if (key === 'arrowleft' || key === 'arrowright') {
+    e.preventDefault()
     transport.round(transport.index + (key === 'arrowleft' ? -1 : 1))
+    if (e.target instanceof Element && e.target.closest('#strip')) {
+      el('strip').querySelector<HTMLElement>('[data-round="' + transport.index + '"]')?.focus({ preventScroll: true })
+    }
   } else if (key === 'j' || key === 'l') transport.skip(key === 'j' ? -5000 : 5000)
   else if (key === 'v') button('live').click()
   else if (key === 'k') button('next-kill').click()
@@ -378,8 +456,10 @@ window.onkeydown = e => {
 
 // A URL-selected match should not trigger any requests for the demo's portraits.
 document.body.classList.toggle('pending', !!requested)
-install(demo(demoMap), true, !!requested)
+install(new Replay(demo(demoMap)), true, !!requested)
 document.addEventListener('visibilitychange', () => transport.resumeClock())
+window.addEventListener('pagehide', () => reader.cancel())
+window.addEventListener('pageshow', e => { if (e.persisted) showAfterLoadError() })
 window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })

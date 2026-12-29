@@ -4,7 +4,7 @@ import type { Matrix } from './geometry.js'
 import { t } from './i18n.js'
 import { side } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
-import { color, disc, palette, project, ring, text } from './paint.js'
+import { color, cone, heading, disc, palette, project, ring, text } from './paint.js'
 import type { Frame } from './playback.js'
 import { defuseFraction } from './spike.js'
 
@@ -47,11 +47,18 @@ export function combat(board: Board, e: ReplayEvent, frame: Frame, m: Matrix) {
 /** The line connects the two observed player positions. */
 function kill(board: Board, event: ReplayEvent, frame: Frame, matrix: Matrix) {
   const { ctx, replay, info, layers, art, labels } = board
-  const selected = board.spotlight === event
-  const { from, to, meters } = replay.engagement(event)
-  if (!to) return
-  const hit = project(matrix, to), start = from && project(matrix, from)
+  const guide = board.fightGuide?.event === event ? board.fightGuide.fight : undefined
+  const selected = board.spotlight === event || !!guide
+  const pair = guide ? undefined : replay.engagement(event)
   const tint = color(side(info.players.get(event.p ?? 0)?.team, frame.round))
+  const origin = guide?.from, end = guide?.to ?? guide?.eventLocation
+  const start = origin ? apply(matrix, origin.x, origin.y) : pair?.from && project(matrix, pair.from)
+  const hit = end ? apply(matrix, end.x, end.y) : pair?.to && project(matrix, pair.to)
+  const meters = guide?.meters ?? pair?.meters
+  if (start && origin?.yaw !== undefined && layers.players) {
+    cone(ctx, start, heading(matrix, origin.yaw), Math.max(44, Math.min(135, 1200 * board.camera.scale)), tint)
+  }
+  if (!hit) return
   ctx.globalAlpha = selected ? 1 : Math.sqrt(1 - (frame.t - event.t) / 1900)
   if (start && distance(start, hit) > 1) {
     ctx.beginPath()
@@ -61,7 +68,8 @@ function kill(board: Board, event: ReplayEvent, frame: Frame, matrix: Matrix) {
       ctx.lineWidth = 5
       ctx.strokeStyle = '#080f1be0'
       ctx.stroke()
-    } else ctx.setLineDash([5, 5])
+    }
+    if (!selected || guide) ctx.setLineDash([5, 5])
     ctx.strokeStyle = tint
     ctx.lineWidth = selected ? 2.5 : 1.6
     ctx.stroke()

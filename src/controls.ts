@@ -49,7 +49,7 @@ export function translateControls() {
     `<dt>${t(key)}</dt><dd>${buttons.map(s => '<kbd>' + s + '</kbd>').join(' ')}</dd>`).join('')
 }
 
-const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings' } as const
+const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings', review: 'review', evidence: 'evidence' } as const
 export type Panel = keyof typeof panels
 
 export class Inspector {
@@ -74,7 +74,8 @@ export class Inspector {
   show(which?: Panel, trigger?: HTMLElement) {
     if (trigger && this.current === which) { this.close(); return }
     this.current = which
-    this.opener = trigger
+    // A nested tool can be opened from another panel which becomes hidden.
+    if (!trigger?.closest('.panel')) this.opener = trigger
     this.root.hidden = !which
     this.localize()
     for (const node of document.querySelectorAll<HTMLElement>('.panel')) node.hidden = node.id !== which + '-panel'
@@ -83,7 +84,7 @@ export class Inspector {
       node.classList.toggle('active', selected)
       node.setAttribute('aria-expanded', String(selected))
     }
-    if (which === 'events') el('workspace').scrollTop = 0
+    if (which) el('workspace').scrollTop = 0
     if (trigger) el('close').focus({ preventScroll: true })
     this.refresh()
   }

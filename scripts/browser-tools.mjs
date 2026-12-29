@@ -5,7 +5,11 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { until } from './chrome.mjs'
 
-export async function viewerServer(packed, sparse) {
+const decoderFiles = new Set(['wasm/vrfkit_wasm.js', 'wasm/vrfkit_wasm_bg.wasm',
+  'licenses/vrfkit/LICENSE','licenses/vrfkit/NOTICE.md','licenses/vrfkit/vendor/oozextract/LICENSE',
+  'licenses/vrfkit/THIRD-PARTY-NOTICES.md'])
+
+export async function viewerServer(packed, sparse, { root = 'dist', serve } = {}) {
   const server = createServer((req, res) => {
     const path = req.url.split('?')[0].replace(/^\/vrfview\//, '/')
     if (sparse && path === '/sparse.vrfview.json') {
@@ -16,11 +20,15 @@ export async function viewerServer(packed, sparse) {
       res.end(packed)
     } else {
       const file = path === '/' ? 'index.html' : path.slice(1)
-      if (!/^(?:[a-z0-9-]+\.(?:html|js|css)|LICENSE|NOTICE\.md)$/.test(file) ||
-        !existsSync(join('dist', file))) { res.writeHead(404); res.end(); return }
-      const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript' }[file.split('.')[1]] ?? 'text/plain; charset=utf-8'
+      if (!decoderFiles.has(file) &&
+        !/^(?:(?:(?:coaching|review|wasm-drop)\/)?[a-z0-9-]+\.(?:html|js|css)|LICENSE|NOTICE\.md)$/.test(file)) {
+        res.writeHead(404); res.end(); return
+      }
+      const mime = { html: 'text/html', css: 'text/css', js: 'text/javascript', wasm: 'application/wasm' }[file.split('.').at(-1)] ?? 'text/plain; charset=utf-8'
       res.setHeader('Content-Type', mime)
-      res.end(readFileSync(join('dist', file)))
+      if (serve?.(file, req, res)) return
+      if (!existsSync(join(root, file))) { res.writeHead(404); res.end(); return }
+      res.end(readFileSync(join(root, file)))
     }
   })
   server.listen(0, '127.0.0.1')
@@ -46,7 +54,7 @@ export function controls({ send, evaluate: js }) {
     ArrowUp: 38, ArrowDown: 40, PageUp: 33, PageDown: 34 }
   const key = async (key, modifiers = 0) => {
     const init = { key, modifiers, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key] }
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...init, text: key === ' ' ? key : undefined })
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...init, text: key === ' ' ? key : key === 'Enter' ? '\r' : undefined })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...init })
     await tick()
   }

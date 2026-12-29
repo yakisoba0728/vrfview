@@ -6,6 +6,10 @@ A 2D tactical replay viewer for [vrfkit](https://github.com/yakisoba0728/vrfkit)
 
 **한국어로 시작하기** · [한국어 데모](http://127.0.0.1:4173/?lang=ko)에서 **Space**로 재생하고, 라운드 번호나 킬 피드를 눌러 원하는 시점으로 이동하세요. 킬을 선택하고 **B**를 누르면 3초 전부터 해당 장면까지 다시 볼 수 있습니다. 플레이어 카드를 누르면 해당 플레이어를 추적하고, 사망 후에는 사망 위치를 표시합니다. **도움말**에서 지도 기호와 단축키를 확인하고, **리플레이 열기**로 내 경기를 불러올 수 있습니다.
 
+**[Coaching and recorded evidence](docs/REVIEW.md)** · Open **More → Review** to compare rounds, find opening fights or inspect coverage. **Recorded evidence** appears when a bundle includes additional observations.
+
+**[경기 분석과 관측 기록](docs/REVIEW.md)** · **설정·정보 → 경기 분석**에서 라운드를 비교하고 첫 교전과 실측 스킬 범위를 확인하세요. 추가 관측 정보가 있는 파일에서는 **관측 기록**도 열 수 있습니다.
+
 ## Run the viewer
 
 Use Node.js 22 or newer, npm and Python 3. A modern browser with module workers, Canvas 2D and native gzip decompression is recommended.
@@ -17,9 +21,9 @@ npm run dev
 
 Open [the viewer on localhost](http://127.0.0.1:4173/). **한국어 / EN** changes the interface and game catalogue language during playback. An explicit [Korean](http://127.0.0.1:4173/?lang=ko) or [English](http://127.0.0.1:4173/?lang=en) query takes priority over the saved `vrfview:lang` preference. Otherwise, a Korean browser starts in Korean and other browsers start in English.
 
-For **zero external requests from the first page load**, use [the offline view](http://127.0.0.1:4173/?assets=off). Otherwise the viewer loads game artwork by default. Toggle it in **More → Game artwork**. The setting persists in this browser, with `?assets=on` or `?assets=off` taking priority at page load.
+For **zero external requests from the first page load**, use [the offline view](http://127.0.0.1:4173/?assets=off). Otherwise the viewer loads game artwork by default. Toggle it in **More → Game artwork**. The setting persists in this browser. Explicit URL settings take priority at page load. If they conflict, `assets=off` wins. Changing the setting updates any explicit URL override.
 
-For a standalone build, run `npm run build`. Serve the whole `dist/` directory over HTTP, including `LICENSE` and `NOTICE.md` linked from **More → About vrfview**. Both scenarios work offline. TypeScript is the only npm development dependency.
+For a standalone build, run `npm run build`. Serve the whole `dist/` directory over HTTP, including `LICENSE` and `NOTICE.md` linked from **More → About vrfview**. Both scenarios work offline. The viewer has no runtime npm dependencies. The [optional local decoder](docs/LOCAL_IMPORT.md) is a separately verified build input.
 
 ```sh
 python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
@@ -48,6 +52,10 @@ vrfview-pack --export "$WORK/export" --out "$WORK/review.vrfview.json.gz"
 vrfview-pack --export "$WORK/export" --tools "$VRFKIT/tools" \
   --out "$WORK/analysis.vrfview.json.gz"
 
+# Also collect verified review evidence when available.
+vrfview-pack --export "$WORK/export" --tools "$VRFKIT/tools" --review \
+  --out "$WORK/evidence.vrfview.json.gz"
+
 # Export with checkpoints, pack, then remove the temporary export.
 vrfview-pack --vrf "$WORK/input.vrf" --vrfkit "$VRFKIT/target/release/vrfkit" \
   --tools "$VRFKIT/tools" --out "$WORK/analysis.vrfview.json.gz"
@@ -57,25 +65,29 @@ vrfview-pack --vrf "$WORK/input.vrf" --vrfkit "$VRFKIT/target/release/vrfkit" \
 | --- | --- |
 | `--export DIR` or `--vrf FILE` | Choose one. The replay route runs `vrfkit export` with checkpoints. `--vrfkit PATH` selects the executable, defaulting to `vrfkit` on PATH. |
 | `--tools DIR` | Run [trusted upstream extractors](docs/BUNDLE_SCHEMA.md#source-coverage) in temporary directories. Defaults to `VRFKIT_TOOLS` when set. The packer never downloads tools. |
+| `--review` | Include [optional evidence](docs/REVIEW.md) from trusted tools. Requires `--tools` or `VRFKIT_TOOLS`. Use Python 3.11+ with current upstream tools. |
 | `--hz N` | Integer from 0 to 1000. The default 12 Hz bins preserve observed timestamps, XYZ, yaw, pitch and discontinuities. Zero keeps every distinct valid time after filtering. |
 | `--redact` / `--no-redact` | Anonymous `Player 1` through `Player N` labels in player-state order by default. Only the full `--no-redact` switch exposes available account subjects. Choose at most one of these flags. |
 | `-o`, `--out`, `--output` | Write strict JSON to `.json` or `.json.gz`, defaulting to `replay.vrfview.json.gz`. Choose a destination outside the export directory, separate from every input. The packer replaces the destination atomically and reserves `manifest.json` and its compressed form in any letter case. |
 
-For the most complete review, use checkpoints and `--tools`. This adds engagement and assist evidence, map targeting, blinds, ground geometry and other recorded details. **More → Replay details** shows layer coverage, extractor status and source counters. To prepare a new export separately, run `vrfkit export "$WORK/input.vrf" --out "$WORK/export" --checkpoints`.
+For the most complete review, use checkpoints, `--tools` and `--review`. This adds engagement and assist evidence, map targeting, blinds, ground geometry and other recorded details. **More → Replay details** shows layer coverage, extractor status and source counters. To prepare a new export separately, run `vrfkit export "$WORK/input.vrf" --out "$WORK/export" --checkpoints`.
 
-**Keep replay material private.** With redaction on, the packer excludes replay filenames, local paths, match and account identifiers, wire payloads and manifest free text. Gzip headers omit filenames and timestamps. Movement and match details can still identify a match.
+**Keep replay material private.** The packer publishes plain and compressed outputs with owner-only permissions on POSIX systems. With redaction on, the packer excludes replay filenames, local paths, match and account identifiers, wire payloads and manifest free text. Gzip headers omit filenames and timestamps. Movement and match details can still identify a match.
 
 ## Browser imports
 
 | Select together | What the viewer can recover |
 | --- | --- |
+| One local `*.vrf` | [Optional browser decoder](docs/LOCAL_IMPORT.md). Confirm at 48 MiB, use native conversion above 64 MiB. No raw URLs or outer gzip wrappers. |
 | `*.vrfview.json` or `*.vrfview.json.gz` | The [v1 contract](docs/BUNDLE_SCHEMA.md), validated in a worker before playback. Gzip is detected by its magic bytes. |
 | Valplay `manifest.json`, `events.ndjson` and `movement.ndjson` | Ownership, movement, server events and supported property and combat records. Include the matching `net_guids.jsonl` for equipment class lookups. Include both `net_guids.jsonl` and `fields.jsonl` for typed changes such as shield balances and repeated same-tick writes. |
 | `movement.jsonl` with optional `events.jsonl`, `actors.jsonl`, `fields.jsonl`, `net_guids.jsonl` and export `manifest.json` | Streamed vrfkit tables. Supply all five tables for the most coverage. Without player ownership, moving actors appear as independent anonymous paths. |
 
 Older v1 files still open. Files with explicit Spike timer or checkpoint clears need reader `0d446a8` or later. See [reader compatibility](docs/BUNDLE_SCHEMA.md#vrfview-replay-bundle-v1).
 
-The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Raw `.vrf` and `.parquet` files need the Python packer.
+The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Use the Python packer for Parquet. Direct `.vrf` import also shows partial coverage. The optional module uses the native main stream and skips checkpoints. **Cancel** keeps the current replay and drawings. The source-only build shows a local CLI command when the decoder is absent.
+
+**브라우저에서 직접 열기** · [선택 디코더](docs/LOCAL_IMPORT.md)를 포함한 빌드에서 원본 `.vrf` 하나를 여세요. 48 MiB부터 확인이 필요하며 64 MiB를 넘으면 로컬 명령으로 변환하세요. **취소**하면 기존 경기와 그림이 유지됩니다. 체크포인트와 일부 효과는 직접 열기에 포함되지 않습니다. `?assets=off`로 열면 외부 요청이 없습니다.
 
 For typed Valplay imports, keep the Valplay manifest and use the complete registry and field schemas from the same export. The viewer checks column encodings, values and adapter row counts. It requires a matching nonzero player or equipment handoff, consistent final bindings and matching damage calls before replacing grouped records. If the companions fail these checks, open the three Valplay files alone for grouped playback. A verified registry can also be used without the fields table.
 
@@ -100,7 +112,8 @@ done
 - **Player cards** show identity, role, weapon or equipped ability, ammunition, credits, health, armor, ultimate and K/D/A as space and evidence permit. Hover for details including reloads, regeneration reserve and overheal. A dash means unknown. A shield icon can have an unknown balance. An active interval or explicit ready state lights the ultimate.
 - **Follow** a card or map token to inspect round kills, enemy damage and aim. Click **Stop following** to leave. A faded portrait marks a known death location until revival or the next round. Select it to review the kill. A temporary return or knockdown has its own status.
 - **Display** groups map, player and combat options. **Watch** keeps names, view cones and damage off except for the followed player. **Analyze** adds these details, equipment, health, trajectories and three-second trails. Individual switches allow a custom view. Toggle **Map callouts** to see localized area and site names where space permits. The cones show facing direction and ignore walls. Shot traces show recorded projectile directions, including pellet spread, without estimating impact points.
-- **Heatmap** toggles density. Its adjacent arrow opens filters for positions, kills or deaths, by player or side, for one round or the whole match. Position counts depend on the recording rate.
+- **Heatmap** toggles the selected overlay. Its arrow opens the filters. Use **More → Review** for round ranges, team, side and player filters, opening fights, plants, utility, economy, trades and anonymous exports. Position density depends on the recording rate. Coverage counts each affected cell at most once per round.
+- **Recorded evidence** lets you step through measured wall points, inspect weapon handoffs and read other optional observations. See the [bilingual guide and schema](docs/REVIEW.md) for the evidence behind each label.
 - **Draw** opens the floating tools for moving the map, freehand lines, arrows, circles and measuring distance or angle. Undo and clear apply to the current round. Drawings stay in memory until the replay is replaced.
 - **Map targeting** shows observed cursors and confirmed locations separately from deployed abilities. A target selection alone cannot confirm a cast. An actor lifetime can include setup and cleanup. Dashed paths or circles mark an estimate, a planned path or an unknown size. Recorded wall segments can break independently.
 - **Help → Agents in this replay** shows the selected agent's role, abilities and available passives. Follow a player first to open their agent by default. **Weapons and shields** shows current shop prices, weapon stats, damage by range and shield descriptions. Both references require game artwork and reflect the current catalogue, which can differ from the recorded patch.
@@ -124,6 +137,8 @@ done
 Playback supports 0.25×, 0.5×, 1×, 2×, 4× and 8×. Playback continues across rounds, skipping unrecorded gaps. **Display → Skip buy phases** advances to observed live starts. Repeat loops the current round. Help pauses playback. With the timeline focused, arrows move one second, Shift + arrows move 100 ms, Page Up and Page Down move five seconds, and Home and End seek to the current round's limits. Scroll over the board to zoom around the pointer. Drag to pan. The scale bar is metric.
 
 ### Reading the numbers
+
+The round strip treats a side change as a switch. It labels a first half of at least two rounds when a continuous scoring history also shows a shared balance reset or a later tie after two equal halves and another switch. Hiding winners delays those labels until the supporting rounds end. Explicit score awards have no buy classification.
 
 **Loadout** totals a team's observed primary, sidearm and shield at the end of buying using current public shop prices. This measures replacement value, including retained items. It excludes abilities and does not establish purchases or historical patch prices. Older files may show **Equipped** for the currently held firearm and shield only. Missing player observations, unidentified slots or missing prices suppress the affected total. The separate card balance is the recorded player's credits.
 
@@ -176,6 +191,9 @@ The original viewer controls, code and fictional scenarios are [Apache-2.0](LICE
 | `src/playback.ts`, `src/lives.ts`, `src/vitals.ts`, `src/motion.ts`, `src/spike.ts`, `src/time.ts` | Movement, life changes, combat and effect intervals and seekable round state |
 | `src/rounds.ts`, `src/economy.ts`, `src/tactics.ts` | Round results, observed equipment values, engagements and tactical tags |
 | `src/geometry.ts`, `src/terrain.ts`, `src/heat.ts` | World transforms, occupancy contours, elevation and density |
+| `src/coaching/` | Filtered review, heatmaps, economy, trades, comparisons, view codes and frame export |
+| `src/review/` | Validation, time-indexed evidence, map annotations and inspector |
+| `src/wasm-drop/` | Optional local conversion, worker handoff and validation |
 | `src/board.ts`, `src/board-input.ts`, `src/markers.ts`, `src/effects.ts`, `src/drawing.ts` | Canvas, hit testing, overlays and per-round drawings |
 | `src/assets.ts`, `src/catalog.ts`, `src/names.ts`, `src/map-controls.ts` | Runtime imagery, catalogue matching, local storage and calibration |
 | `src/i18n.ts`, `src/descriptions.ts`, `src/controls.ts`, `src/reference.ts`, `src/details.ts` | Korean and English text, tooltips, agent and equipment references, legend and replay information |
@@ -186,7 +204,8 @@ npm run typecheck
 npm test
 npm run audit:privacy
 CHROMIUM_PATH=chromium npm run test:browser
-python -B -W error -m unittest discover -s python/tests -v
+CHROMIUM_PATH=chromium npm run test:perf
+PYTHONPATH=python python -B -W error -m unittest discover -s python/tests -v
 ruff check python scripts
 ruff format --check python scripts
 ```

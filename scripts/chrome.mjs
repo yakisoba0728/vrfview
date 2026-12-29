@@ -14,7 +14,7 @@ export async function until(predicate, label, timeout = 15000) {
   throw new Error('Timed out waiting for ' + label)
 }
 
-export async function chromium(profile) {
+export async function chromium(profile, { localOnly = false } = {}) {
   const portFile = join(profile, 'DevToolsActivePort')
   // A directory handle keeps long scratch paths below the Linux socket name limit.
   const temp = join(profile, 'temp')
@@ -25,6 +25,7 @@ export async function chromium(profile) {
   const env = { ...process.env, TMPDIR: directory, TEMP: directory, TMP: directory,
     XDG_CONFIG_HOME: join(profile, 'config'), XDG_CACHE_HOME: join(profile, 'cache') }
   const chrome = spawn(process.env.CHROMIUM_PATH || 'chromium', [
+    ...(localOnly ? ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] : []),
     '--headless', '--disable-background-networking', '--disable-extensions', '--no-default-browser-check',
     '--no-first-run', '--disable-component-update', '--disable-sync', '--disable-dev-shm-usage',
     '--renderer-process-limit=2', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', '--user-data-dir=' + profile,
@@ -61,9 +62,9 @@ export async function chromium(profile) {
         const callback = pending.get(message.id)
         pending.delete(message.id)
         callback?.(message)
-      } else listeners.get(message.method)?.(message.params)
+      } else listeners.get(message.method)?.(message.params, message.sessionId)
     })
-    function send(method, params = {}) {
+    function send(method, params = {}, sessionId) {
       return new Promise((resolve, reject) => {
         const id = ++serial
         const timer = setTimeout(() => { pending.delete(id); reject(new Error('No CDP response for ' + method)) }, 30000)
@@ -72,7 +73,7 @@ export async function chromium(profile) {
           if (error) reject(new Error(method + ' · ' + error.message))
           else resolve(result)
         })
-        socket.send(JSON.stringify({ id, method, params }))
+        socket.send(JSON.stringify({ id, method, params, sessionId }))
       })
     }
     async function evaluate(expression) {

@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { assertSeeks, player } from './seeks.mjs'
 import { readFileSync } from 'node:fs'
+import classes from '../dist/classes.js'
 import { loadFiles } from '../dist/importers.js'
+import { labelFor } from '../dist/names.js'
 import { Replay } from '../dist/playback.js'
+import { CoachingEngine } from '../dist/coaching/index.js'
 import {
   actor, call, close, field, fieldSchema, fullRow, manifest, move, ndjson, property, registrySchema, rpc, spawn, table, valMove,
 } from './inputs.mjs'
@@ -1472,6 +1475,39 @@ test('Valplay fabricated origins suppress ambiguous zero points while preserving
   }
 })
 
+test('long single-interval tables preserve actors and unusual roster sizes without inventing sides', async () => {
+  for (const count of [1, 14, 20]) {
+    const roster = Array.from({ length: count }, (_, i) => ({
+      actor_net_guid: 2 * (i + 1), character_net_guid: 100 + 2 * (i + 1),
+    }))
+    const movement = [0, 719999].flatMap(t => roster.map((p, i) => move(p.character_net_guid, t, i * 100)))
+    for (const actors of [false, true]) {
+      const data = await loadFiles([manifest({ players: actors ? [] : roster.toReversed(), duration_ms: 720000 }),
+        table('movement', movement, true)])
+      assert.equal(data.players.length, count)
+      assert.equal(data.tracks.length, count)
+      assert.ok(data.players.every(p => p.team === null && p.agent === null))
+      assert.equal(data.provenance.roster, actors ? 'actors' : 'players')
+      assert.equal(data.provenance.diagnostics.unsegmented, 1)
+      assert.equal(data.rounds.length, 1)
+      assert.equal(data.rounds[0].start, 0)
+      assert.ok(data.rounds[0].end >= 719999)
+      for (const k of ['attack','winner','result','live','post','sourceNumber']) assert.ok(data.rounds[0][k] == null)
+      const replay = new Replay(data), engine = new CoachingEngine(replay)
+      for (const t of [0,719999,1,719999]) {
+        const frame = replay.frame(t)
+        assert.equal(frame.players.length, count)
+        assert.equal(frame.aliveKnown, false)
+      }
+      assert.equal(engine.compute({}, { mode: 'positions' }).grid.observations, 2 * count)
+      for (const side of ['attack', 'defense']) {
+        const { grid, scope, wins } = engine.compute({ side }, { mode: 'positions' })
+        assert.deepEqual([grid.observations,scope.selected,scope.unknown,wins.eligible], [0,0,1,0])
+      }
+    }
+  }
+})
+
 test('roster membership survives an absent or parked track and respawn cuts follow the moving player ID', async () => {
   const players = [{ actor_net_guid: 2, character_net_guid: 20 }, { actor_net_guid: 1, character_net_guid: 10 }]
   const actors = table('actors', [actor(10, '/Characters/Phoenix/Phoenix_PC'), actor(20, '/Characters/Grenadier/Grenadier_PC')])
@@ -1501,6 +1537,21 @@ test('a menu and repeated map root permit automatic alignment while two played m
   const doc = await project([...roots, '/Game/Maps/Duality/Duality'])
   assert.deepEqual(doc.map, { name: 'Unknown map' })
   assert.equal(doc.provenance.diagnostics.multipleMaps, 2)
+})
+
+test('nested mode and training maps have offline names in both languages without implying sides', async () => {
+  for (const level of classes.mapLevels) {
+    const url = '/Game/Maps/' + level, name = level.split('/').at(-1)
+    const doc = await loadFiles([manifest({ level_names_and_times: [{ name: url.toLowerCase() }] }),
+      table('movement', [move(10), move(20)])])
+    assert.deepEqual(doc.map, { name, url })
+    const en = labelFor('maps', name, 'en'), ko = labelFor('maps', name, 'ko')
+    assert.match(en, /[a-z]/i)
+    assert.match(ko, /[가-힣]/)
+    assert.equal(labelFor('maps', ko, 'en'), en)
+    assert.ok(doc.players.every(p => p.team === null))
+    assert.equal(doc.rounds[0].attack, undefined)
+  }
 })
 
 test('duplicate boundaries collapse and conflicting or repeated source numbers cannot seed round joins', async () => {
@@ -1598,4 +1649,16 @@ test('controlled-form casts require the state and body to share a separate curre
     table('events', [{ time1: 0, group: 'roundStarted', word0: 0 }])])
   assert.deepEqual(doc.events.map(e => e.t), [500])
   assert.equal(doc.provenance.diagnostics.unplacedCast, 3)
+})
+
+test('opposing agent classes on one roster entry never select the last observed portrait', async () => {
+  for (const history of [[10, 12], [12, 10]]) {
+    const players = [{ actor_net_guid: 2, character_net_guids: history }]
+    const actors = table('actors', [actor(10, '/Characters/Hunter/Hunter_PC'), actor(12, '/Characters/Wushu/Wushu_PC')])
+    const data = await loadFiles([manifest({ players }), actors, table('movement', [move(10), move(12, 100)])])
+    assert.deepEqual(data.players.map(p => p.agent), [null])
+    assert.equal(data.provenance.diagnostics.ambiguousAgents, 1)
+    assert.equal(data.provenance.layers.players, 'present')
+    assert.deepEqual(data.tracks.map(track => track.p), [1])
+  }
 })

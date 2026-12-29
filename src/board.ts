@@ -1,10 +1,12 @@
+import type { HeatGrid, Trade } from './coaching/index.js'
+import { Observations } from './review/observations.js'
+import { EvidenceLayer } from './review/overlay.js'
 import { Art } from './assets.js'
 import type { ImageLayer } from './assets.js'
 import { Descriptions, join, lifeStatus } from './descriptions.js'
 import { Sketch } from './drawing.js'
 import { apply, boundsOf, Camera, clamp, distance, imageBounds } from './geometry.js'
 import type { Matrix } from './geometry.js'
-import { heatRaster } from './heat.js'
 import { displayOptions, t } from './i18n.js'
 import { Labels } from './labels.js'
 import { callouts } from './callouts.js'
@@ -12,9 +14,10 @@ import { drawEffects } from './effects.js'
 import { combat, drawSpike } from './markers.js'
 import { color, cone, disc, heading, project, ring, TAU, text } from './paint.js'
 import type { Ctx } from './paint.js'
-import { side, STRIDE } from './model.js'
+import { side } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
-import { angleDelta, continuous, heatmap, Replay, sampleAfter } from './playback.js'
+import { angleDelta, Replay } from './playback.js'
+import { fullTrail, Trail } from './trails.js'
 import type { Frame, Heat, PlayerFrame, Pose } from './playback.js'
 import { Terrain, polyline } from './terrain.js'
 
@@ -41,7 +44,9 @@ export class Board {
   get reduceMotion() { return this.motion.matches }
   heat: Heat = { mode: 'positions', who: 'all', all: false }
   trail = 0
+  private trails = new Map<number, Trail>()
   readonly info: Descriptions
+  readonly evidence?: EvidenceLayer
   follow?: number
   selectedEvent?: ReplayEvent
   spotlight?: ReplayEvent
@@ -51,10 +56,9 @@ export class Board {
   private background = document.createElement('canvas')
   private redraw = true
   private previousIndex = -1
-  private heatKey = ''
   private heatImage = document.createElement('canvas')
-  private heatCell = 1
-  heatCount = 0
+  reviewGrid?: HeatGrid
+  fightGuide?: { event: ReplayEvent, fight: Trade['fight'] }
   private lastMatrix = ''
   private pixelRatio = 1
   readonly ctx: Ctx
@@ -67,13 +71,15 @@ export class Board {
 
   constructor(readonly canvas: HTMLCanvasElement, readonly replay: Replay) {
     this.info = new Descriptions(this)
+    if (replay.data.review) this.evidence = new EvidenceLayer(new Observations(replay.data, replay.data.review))
     this.overlays = Array.from(canvas.parentElement!.querySelectorAll<HTMLElement>(
       '#zoom, #following, #scale, #tools, #heat-legend, #spotlight'))
     const bounds = boundsOf(replay)
     this.camera = new Camera(bounds)
     this.terrain = new Terrain(replay, bounds)
-    this.ctx = canvas.getContext('2d', { alpha: false })!
-    this.resize()
+    const context = canvas.getContext('2d', { alpha: false })
+    if (!context) throw new Error('Canvas unavailable')
+    this.ctx = context
   }
 
   resize() {
@@ -90,6 +96,9 @@ export class Board {
   invalidate() { this.redraw = true }
   dispose() {
     this.art.dispose()
+    this.evidence?.clear()
+    this.trails.clear()
+    this.reviewGrid = this.fightGuide = undefined
     this.background.width = this.background.height = this.heatImage.width = this.heatImage.height = 0
     this.sketch.cancel()
   }
@@ -164,7 +173,7 @@ export class Board {
       bg.setTransform(pixelX, 0, 0, pixelY, 0, 0)
       const image = layers.image ? this.custom ?? this.art.map : undefined
       this.terrain.draw(bg, camera, image, layers.grid, layers.corridors)
-      if (layers.heat) this.paintHeat(bg, frame, matrix)
+      if (layers.heat) this.paintHeat(bg, matrix)
       this.redraw = false
       this.lastMatrix = key
       this.previousIndex = frame.index
@@ -192,17 +201,19 @@ export class Board {
     if (layers.markers && !official) this.terrain.annotations(ctx, matrix, camera.scale, this.labels)
     if (this.trail > 0 && layers.players) {
       for (const p of players) this.trace(frame, p, matrix)
-    }
+    } else this.trails.clear()
+    this.evidence?.draw(this, frame, matrix)
     drawEffects(this, frame, matrix)
     if (layers.players) {
-      for (const p of players) if (p.deadAt === undefined && p.temporary !== 'down' &&
+      for (const p of players) if (p.id !== this.fightGuide?.event.p && p.deadAt === undefined && p.temporary !== 'down' &&
           (layers.cones || this.preset === 'watch' && p.id === this.follow)) {
         cone(ctx, position(p), heading(matrix, p.pose!.yaw), p.id === this.follow ? clamp(camera.scale * 1580, 55, 165) : clamp(camera.scale * 1100, 36, 105), color(side(p.team, frame.round)))
       }
     }
     if (layers.spike) drawSpike(this, frame, matrix)
-    if (this.spotlight) combat(this, this.spotlight, frame, matrix)
-    for (const e of frame.flashes) if (e !== this.spotlight) combat(this, e, frame, matrix)
+    const marked = this.fightGuide?.event ?? this.spotlight
+    if (marked) combat(this, marked, frame, matrix)
+    for (const e of frame.flashes) if (e !== marked) combat(this, e, frame, matrix)
     if (layers.players) {
       const ordered = players.sort((a, b) => Number(a.id === this.follow) - Number(b.id === this.follow) ||
         Number(b.deadAt !== undefined) - Number(a.deadAt !== undefined))
@@ -220,39 +231,38 @@ export class Board {
     const samples = this.replay.tracks.get(p.id)
     if (!samples) return
     const end = Math.min(p.deadAt ?? t, t)
-    const start = Math.max(t - this.trail * 1000, this.replay.motionBounds(p.id, end, round)[0])
+    const full = this.trail === fullTrail
+    const start = Math.max(full ? round.start : t - this.trail * 1000, this.replay.motionBounds(p.id, end, round)[0])
     if (start >= end) return
     const { ctx } = this
     ctx.beginPath()
-    let last: Point | undefined
-    for (let i = sampleAfter(samples, start - 1); i < samples.length && samples[i] <= end; i += STRIDE) {
-      const q = apply(matrix, samples[i + 1], samples[i + 2])
-      if (!last || !continuous(samples, i - STRIDE, i)) ctx.moveTo(...q)
-      else ctx.lineTo(...q)
-      last = q
-    }
+    let trail = this.trails.get(p.id)
+    if (!trail) this.trails.set(p.id, trail = new Trail(samples))
+    trail.draw(ctx, matrix, start, end, this.pixelRatio, full)
     ctx.lineWidth = 2
     ctx.strokeStyle = color(side(p.team, round)) + '91'
     ctx.stroke()
   }
 
-  private paintHeat(ctx: Ctx, frame: Frame, matrix: Matrix) {
-    const key = JSON.stringify([this.heat.all ? -1 : frame.index, this.heat])
-    const image = this.heatImage
-    const bounds = this.camera.bounds
-    if (key !== this.heatKey) {
-      const bins = heatmap(this.replay, frame.round, this.heat)
-      this.heatCount = bins.reduce((n, bin) => n + bin.count, 0)
-      const { pixels, width, height, size } = heatRaster(bins, bounds, this.heat.mode === 'positions' ? 185 : 320)
-      image.width = width
-      image.height = height
-      this.heatCell = size
-      image.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0)
-      this.heatKey = key
-    }
+  /** The engine loans one grid. Release it before another query reuses its storage. */
+  setReview(grid?: HeatGrid) {
+    this.reviewGrid = grid
+    this.invalidate()
+    const r = grid?.raster, image = this.heatImage
+    if (!r) { image.width = image.height = 0; return }
+    image.width = r.width
+    image.height = r.height
+    const pixels = new Uint8ClampedArray(r.pixels.buffer as ArrayBuffer, r.pixels.byteOffset, r.pixels.byteLength)
+    image.getContext('2d')!.putImageData(new ImageData(pixels, r.width, r.height), 0, 0)
+  }
+
+  private paintHeat(ctx: Ctx, matrix: Matrix) {
+    const g = this.reviewGrid, raster = g?.raster
+    if (!g || !raster) return
     ctx.save()
     ctx.transform(...matrix)
-    ctx.drawImage(image, bounds.minX, bounds.minY, image.width * this.heatCell, image.height * this.heatCell)
+    ctx.imageSmoothingEnabled = g.mode !== 'coverage'
+    ctx.drawImage(this.heatImage, g.x, g.y, raster.width * raster.size, raster.height * raster.size)
     ctx.restore()
   }
 

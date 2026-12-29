@@ -28,6 +28,7 @@ DISALLOWED = {
     ".mp3",
     ".wav",
     ".wasm",
+    ".tgz",
     ".woff",
     ".woff2",
 }
@@ -41,14 +42,23 @@ CHECKS = {
         r'(?i)"(?:subject|account_id|puuid|match_id|matchId)"\s*:\s*"[a-z0-9_-]{24,}"'
     ),
 }
-ORIGINS = {"https://valorant-api.com", "https://media.valorant-api.com", "https://www.riotgames.com"}
-# Public media and validated same-origin replay downloads have separate owners.
-FETCH_SOURCES = {"src/assets.ts", "src/reader.ts"}
+ORIGINS = {
+    "src/assets.ts": {"https://valorant-api.com"},
+    "src/catalog.ts": {"https://media.valorant-api.com"},
+    "web/index.html": {
+        "https://valorant-api.com",
+        "https://media.valorant-api.com",
+        "https://www.riotgames.com",
+    },
+}
+DECODER_OUTPUTS = {"vrfkit_wasm.js", "vrfkit_wasm.d.ts", "vrfkit_wasm_bg.wasm.d.ts"}
+# Artwork, same-origin JSON downloads and the fixed optional decoder have separate owners.
+FETCH_SOURCES = {"src/assets.ts", "src/reader.ts", "src/wasm-drop/module.ts"}
 LINK = re.compile(r"https?://[a-z0-9.-]+(?::\d+)?", re.IGNORECASE)
 
 
 def inspect(path: Path, data: bytes) -> list[str]:
-    if path.suffix.lower() in DISALLOWED or path.name in {"manifest.json", ".env"}:
+    if path.suffix.lower() in DISALLOWED or path.name in {"manifest.json", ".env"} | DECODER_OUTPUTS:
         return ["replay, media or local data file"]
     if path.name.endswith(".vrfview.json") or len(data) > 1_000_000 or b"\0" in data:
         return ["bundle, large file or binary"]
@@ -58,7 +68,7 @@ def inspect(path: Path, data: bytes) -> list[str]:
         return ["non-text file"]
     findings = [label for label, pattern in CHECKS.items() if pattern.search(text)]
     if path.parts[0] in {"src", "web"}:
-        if set(LINK.findall(text)) - ORIGINS:
+        if set(LINK.findall(text)) - ORIGINS.get(path.as_posix(), set()):
             findings.append("unexpected runtime origin")
         if path.as_posix() not in FETCH_SOURCES and re.search(r"\bfetch\s*\(", text):
             findings.append("unexpected runtime fetch")

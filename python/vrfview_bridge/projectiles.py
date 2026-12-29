@@ -5,7 +5,7 @@ from __future__ import annotations
 import struct
 from collections import defaultdict
 from itertools import pairwise
-from math import dist
+from math import dist, fsum
 
 from .observations import class_name, item, xyz
 from .source import INDICATOR_LOCATION, PROJECTILE_PATH, finite, timestamp
@@ -97,7 +97,9 @@ MAX_MOTION = 512
 def _deviation(a, b, c):
     """Squared error at b's own clock, so a reversal on a straight line also counts."""
     u = (b[0] - a[0]) / (c[0] - a[0])
-    return sum((b[k] - (a[k] + (c[k] - a[k]) * u)) ** 2 for k in (1, 2, 3))
+    # Equal turns must stay tied regardless of axis order. Python 3.12
+    # changed float sum(), which could otherwise change the selected sample.
+    return fsum((b[k] - (a[k] + (c[k] - a[k]) * u)) ** 2 for k in (1, 2, 3))
 
 
 def _segment(points, first, last, kept):

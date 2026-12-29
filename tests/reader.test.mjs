@@ -55,9 +55,10 @@ test('startup, postMessage, uncloneable data and worker exceptions restore a usa
 test('superseding an initial fetch discards a late response body and a late network error', async t => {
   const { reader, workers, errors } = setup()
   const downloads = []
-  t.mock.method(globalThis, 'fetch', (url, { signal, redirect }) => {
+  t.mock.method(globalThis, 'fetch', (url, { signal, redirect, referrerPolicy }) => {
     assert.equal(url.pathname, '/viewer/sample.vrfview.json')
     assert.equal(redirect, 'error')
+    assert.equal(referrerPolicy, 'no-referrer')
     const { promise, resolve, reject } = Promise.withResolvers()
     downloads.push({ signal, resolve, reject })
     return promise

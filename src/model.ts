@@ -1,4 +1,5 @@
 import classes from './classes.js'
+import type { Review, Warning } from './review/types.js'
 
 /** Portable v1 wire types. Coordinates are Unreal centimetres, time is replay milliseconds. */
 export type Team = 'Red' | 'Blue'
@@ -144,6 +145,9 @@ export type Bundle = {
   events: ReplayEvent[]
   states: State[]
   provenance: Provenance
+  review?: Review
+  /** Local reader status. Never accept this field from the source. */
+  reviewWarnings?: Warning[]
 }
 
 export function side(team: Team | null | undefined, round: Round): Side {

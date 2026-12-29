@@ -44,11 +44,15 @@ export class RoundAnalysis {
   private readonly tally = new Map<number, Tally[]>()
   private readonly empty: Tally
 
-  constructor(data: Bundle, round: Round, events: ReplayEvent[], credited: Set<ReplayEvent>, present: Present) {
+  constructor(data: Bundle, round: Round, events: ReplayEvent[], credited: Set<ReplayEvent>, present: Present, uncertainAt = Infinity) {
     this.damage = new Map([...lethalContacts(events, round)].map(([event, hit]) => [event, hit.amount!]))
     const verified = round.tactics
     const played = !scoreOnly(round)
-    if (verified?.clutches) this.clutches.push(...verified.clutches.map(c => played ? c : { ...c, won: undefined }))
+    for (const c of verified?.clutches ?? []) {
+      if (c.t >= uncertainAt) continue
+      this.clutches.push(uncertainAt < (c.end ?? round.end) ? { ...c, end: uncertainAt, won: undefined } :
+        played ? c : { ...c, won: undefined })
+    }
     const { players, provenance } = data
     const teams = new Map(players.map(p => [p.id, p.team]))
     const known = (e: ReplayEvent): e is Attributed => Boolean(e.p && e.target && teams.get(e.p) && teams.get(e.target))
@@ -81,6 +85,7 @@ export class RoundAnalysis {
       const group = events.slice(i, j)
       i = j
       const losses = group.filter(e => e.kind === 'kill')
+      if (t >= uncertainAt) confident = false
       const started = t >= (round.live ?? round.start), live = started && t <= (round.post ?? round.end)
       const ambiguous = losses.some(e => !known(e))
       const candidates = losses.filter(e => credited.has(e) && enemy(e))
@@ -108,7 +113,7 @@ export class RoundAnalysis {
           if (verified ? openingKill && e.t === openingKill.t && e.p === openingKill.p && e.target === openingKill.target : e === first) tags.first = true
           const prior = recent.get(id)
           if (verified && e.tradeMs) tags.trade = e.tradeMs
-          if (!verified && prior && prior.target !== e.p && teams.get(prior.target) === teams.get(e.p) && t > prior.t && t - prior.t <= 5000) {
+          if (!verified && t < uncertainAt && prior && prior.target !== e.p && teams.get(prior.target) === teams.get(e.p) && t > prior.t && t - prior.t <= 5000) {
             tags.trade = t - prior.t
           }
           const set = victims.get(e.p) ?? new Set<number>()

@@ -2,7 +2,7 @@
 import { findGear, findWeapon } from './catalog.js'
 import type { AssetRecord } from './catalog.js'
 import type { Bundle, Loadout, State, Team } from './model.js'
-import { roundInfo } from './rounds.js'
+import { roundInfo, scoreOnly } from './rounds.js'
 import { inRound } from './time.js'
 
 export type Buy = 'pistol' | 'eco' | 'half' | 'full'
@@ -26,7 +26,7 @@ function equipped(changes: Map<number, State>, weapons: AssetRecord[]) {
   return items
 }
 
-export function matchEconomy(data: Bundle, weapons: AssetRecord[], gear: AssetRecord[]): Economy[] {
+export function matchEconomy(data: Bundle, weapons: AssetRecord[], gear: AssetRecord[], info = roundInfo(data.rounds)): Economy[] {
   const teams = (['Red', 'Blue'] as const).map(team =>
     ({ team, members: data.players.filter(p => p.team === team).map(p => p.id) }))
   const inventory = data.rounds.some(r => r.loadouts !== undefined) || data.provenance?.layers?.loadouts !== undefined
@@ -60,13 +60,12 @@ export function matchEconomy(data: Bundle, weapons: AssetRecord[], gear: AssetRe
     return { total, buy, basis: inventory ? 'inventory' : 'equipped' }
   }
 
-  const info = roundInfo(data.rounds)
   const known = data.players.every(p => p.team) && data.provenance?.roster !== 'actors' &&
     !['partial', 'unavailable'].includes(data.provenance?.layers?.players)
   let cursor = 0
   return data.rounds.map((r, i) => {
     const result: Economy = {}
-    if (!known || r.live === undefined || !inRound(data.rounds, i, r.live) || !weapons.length) return result
+    if (!known || scoreOnly(r) || r.live === undefined || !inRound(data.rounds, i, r.live) || !weapons.length) return result
     const changes = new Map<number, State>()
     if (!inventory) {
       while (cursor < data.states.length && data.states[cursor].t <= r.live) {

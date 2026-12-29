@@ -83,7 +83,7 @@ Ammo and reload observations require a matching component and outer item. Modern
 
 Death and revival are events. Only credits, ultimate points, readiness and assists can seed play from pre-roll or gaps. HP, overheal and temporary conditions expire at every round start. A new temporary state discards stale HP and overheal while preserving same-tick readings.
 
-Revival, death before the next round, uncertain life continuity and gaps in time or source numbering clear gear and shields. Across consecutive rounds a side change resets equipment, credits and ultimate state when the preceding round records a switch and multiple players receive the same positive opening credit balance at the same time by buy-end. New writes at the boundary apply after the reset.
+Revival, death before the next round, uncertain life continuity and gaps in time or source numbering clear gear and shields. Across consecutive rounds a side change resets equipment, credits and ultimate state when a switch occurs after the preceding start and through the new start, and multiple players receive the same positive opening credit balance at the same time by buy-end. A marker on the new start applies only to that boundary. New writes at the boundary apply after the reset.
 
 A handoff to a new body invalidates the old hand. After any equipment reset, ammunition requires a new equip and all three priced slots need fresh contents for a loadout. Binding an empty inventory slot differs from observing a depleted shield. An item-only measurement requires a unique matching attached section. A revival clears visible shield values and any Plasma reserve. A new measured value can identify the same live shield again through the same pawn’s attached section, or through an item-only write when both its owner and instigator identify that pawn. A rebind, transfer or closure prevents recovery by the old holder. Plasma reserves otherwise follow a live item across transfers and expire on closure. See [the seek index](../src/vitals.ts) for the reset order.
 
@@ -106,7 +106,7 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `kind` | Additional members and interpretation |
 | --- | --- |
 | `kill` | `p?`, `target?`, `at?`, `weapon?`, `head?`, `wallbang?`, `assists?`, `postPlant?` and `tradeMs?` (1–5000). A missing or self killer earns no kill. A self-attributed Spike death ends the life without adding a scoreboard death. |
-| `revive` | `p?` is the revived player and `caster?` identifies the rescuer. A new round also clears the death marker. |
+| `revive` | `p?` is the revived player and `caster?` identifies the rescuer. An unresolved target keeps the event time without assigning a player. A new round also clears the death marker. |
 | `damage` | `p?` dealt `amount?` to `target?`, who lost `taken?`. A separate `credit?` can identify the credited killer. Also `at?`, `lethal?`, `head?`, `wallbang?`, `weapon?` and `estimate?`. Never derive health by subtraction. |
 | `shot` | `p?`, `at?`, `vector?`, `extraVectors?`, `projectileCount?`, `weapon?`, `ammo?` and `burst?`. Among the first 15 numbered slots, `vector` holds the first valid direction and `extraVectors` the remaining valid directions in slot order. The independent nonnegative `projectileCount` can be zero or absent. Drawing a ray requires a recorded origin. One firing record stays one event. |
 | `smoke`, `ground`, `trap` | `at?`, `motion?`, `radius?`, `referenceRadius?`, `fadeAt?` and `end?`. Paired wire anchors can supply `points`. A ground radius is an outer extent. A verified zero scale with zero final count and no cells gives `emptyPatch: true` on a ground event. It stays in the log without a coverage shape. |
@@ -120,6 +120,8 @@ Every event has `{t, kind}`. Optional player references are `p` for the actor an
 | `fuse`, `progress` | `seconds?` records remaining fuse or measured defuse progress. Zero is a measurement. An explicit `null` clears it. An omitted fuse value preserves the last reading. A progress `section` of 0 resets the checkpoint and older progress, 1 records half, 2 marks completion and `null` clears the checkpoint. Omitting `section` preserves the last checkpoint. |
 | `defuse`, `explode` | `p?` and `at?`. These terminate the objective state. |
 | `switch` | An observed team switch marker. The round's `attack` field controls side assignment. |
+
+Exact alive counts require a current body observation or a recorded death for every listed participant. A death with no victim or a revival with no target suspends exact counts and clutch inference at its timestamp. An unplaced `unknownRevive` diagnostic with no matching marker leaves the timing uncertain throughout the recording. A missing caster alone (`unknownReviver`) preserves a verified target.
 
 Custody and attempts have independent lifetimes. At equal times the viewer applies custody, attempts and measured updates before terminal markers. An open plant has an unknown end and lasts at most until the known custody end, another objective transition or the end of the segment. Only a unique completed defuse ending exactly at the terminal marker can supply a missing operator. The gold ring uses measured fuse time. The teal arc uses recorded progress against seven seconds and honors the checkpoint. A dashed ring marks an attempt without measured progress.
 
@@ -144,6 +146,12 @@ An effect may include a roster index `p` for its caster or a public character co
 `viaProxy: "Wingman"` on `carry`, `planting`, `plant`, `defusing` or `defuse` preserves the proxy separately from its optional owner `p`. Custody ends at the first handoff or closure of the item or proxy. Reusing a proxy ID starts a new position and caster history. `progress.section` is 1 at halfway and 2 on completion. `defusing.section: 1` records a resumed attempt. Cancellation clears attempt time while retaining a known checkpoint. A late fuse update provides remaining time only.
 
 Site evidence comes from the rounds report, `PlantedAtSite` and `BombPlantedRPC.PlantSite`. Only adjacent location and nonzero planter fields in that order, with matching packet, time, channel, actor and component, can establish an omitted default A. Truncated calls or conflicting sites prevent this inference. A grouped Valplay call without the original field rows cannot prove adjacency. An explicit site can stand alone.
+
+## Optional review evidence
+
+A v1 bundle can include a top-level `review` object with numeric `revision: 1`. It leaves the core event vocabulary, strides and timing unchanged. A core-only reader can ignore this object. The viewer checks the core first, discards unknown review revisions and isolates malformed families. [The bilingual review guide](REVIEW.md) includes a working extension for the minimal example, limits, links and field definitions.
+
+v1 파일에는 `review` 객체를 추가할 수 있습니다. `revision: 1`은 기본 이벤트와 시간 단위를 그대로 사용합니다. 뷰어는 기본 자료를 먼저 검사하고, 알 수 없는 기록 버전이나 잘못된 기록 종류를 제외합니다. [경기 분석 안내](REVIEW.md)에서 예제와 제한 사항을 확인하세요.
 
 ## Provenance
 
@@ -175,6 +183,8 @@ The direct packer reads `manifest.json`, `movement.parquet` and available `actor
 | `armor`, `patch_geometry`, `ground_volumes`, `cellular_patches` | Checkpoint-dependent shield ownership, measured outer radii, terrain fragments and cells |
 
 The bridge reuses the ground report bundled with patch geometry and enables unresolved targeting recovery when checkpoint fields are present. Checkpoint snapshots stay out of the main movement timeline. Each extractor reports `ok`, `missing`, `requires checkpoints`, `unsupported`, `rejected` or `invalid`. Missing or rejected reports leave available direct observations intact. [Browser interchange imports](../README.md#browser-imports) never invoke these tools.
+
+Add `--review` to collect the supported review families. Coverage uses the same `layers`, `counts`, `diagnostics` and `extractors` records as other observations. `projection` describes the core source. A partial projection may carry independent evidence.
 
 ## Calibration
 

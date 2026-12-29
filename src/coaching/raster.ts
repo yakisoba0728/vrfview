@@ -15,6 +15,8 @@ export function* rasterize(grid: HeatGrid, scratch: HeatScratch) {
   const pixels = new Uint8ClampedArray(field.buffer, 0, field.byteLength)
   const sigma = grid.mode === 'positions' ? 185 : 320
   const r = sigma * 2.75 / size, scale = size * size / (2 * sigma * sigma)
+  // Coverage marking is complete. Borrow the same storage for a single horizontal Gaussian kernel.
+  const weights = new Float64Array(scratch.touched.buffer, 0, maxSide)
   let max = 0, work = 0
   for (let k = 0; k < grid.counts.length; k++) {
     if (!(k % 512)) yield
@@ -29,13 +31,14 @@ export function* rasterize(grid: HeatGrid, scratch: HeatScratch) {
     const cy = (Math.floor(k / grid.width) + 0.5) * binSize / size - 0.5
     const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(width, Math.ceil(cx + r))
     const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(height, Math.ceil(cy + r))
+    for (let x = x0; x < x1; x++) weights[x] = Math.exp(-scale * (x - cx) ** 2)
     for (let y = y0; y < y1; y++) {
       work += x1 - x0
       if (work >= 512) { yield; work = 0 }
       const vertical = count * Math.exp(-scale * (y - cy) ** 2)
       for (let x = x0; x < x1; x++) {
         const index = x + y * width
-        field[index] += vertical * Math.exp(-scale * (x - cx) ** 2)
+        field[index] += vertical * weights[x]
         max = Math.max(max, field[index])
       }
     }

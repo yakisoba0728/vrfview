@@ -27,6 +27,8 @@ def coverage(bundle, export, views, direct_resets=()):
             events[kind] += 1
             if kind == "kill" and event.get("target"):
                 events["identifiedDeaths"] += 1
+            if kind == "revive" and (not event.get("p") or not event.get("caster")):
+                partial.add(kind)
             if (kind in INTERVALS and "end" not in event) or (kind in RADIAL and "radius" not in event):
                 partial.add(kind)
     snapshots = Counter(

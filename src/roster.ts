@@ -115,7 +115,8 @@ export class Roster {
     this.rosterKey = key
     const sets: PlayerFrame[][] = [[], []]
     const actors = this.board.replay.data.provenance.roster === 'actors'
-    const known = !!frame.round.attack && frame.players.every(p => p.team)
+    const assignedTeams = frame.players.every(p => p.team)
+    const known = !!frame.round.attack && assignedTeams
     for (const p of frame.players) {
       const group = known ? Number(side(p.team, frame.round) === 'defend') :
         p.team ? Number(p.team === 'Blue') : Number(sets[0].length > sets[1].length)
@@ -123,22 +124,23 @@ export class Roster {
     }
     for (const [index, key] of ['attack', 'defend'].entries()) {
       const list = sets[index]
-      setText(key + '-title', known ? t(index ? 'defenders' : 'attackers') :
-        list.every(p => p.team) ? t(index ? 'Blue' : 'Red') : t('tracks'))
+      const assigned = list.length > 0 && list.every(p => p.team)
+      const title = known ? t(index ? 'defenders' : 'attackers') : assigned ? t(index ? 'Blue' : 'Red') : t('tracks')
+      setText(key + '-title', title)
       const count = list.filter(p => actors ? p.pose : p.deadAt === undefined).length
-      const team = known ? t(index ? 'defend' : 'attack') : list.length && list.every(p => p.team) ?
-        t(index ? 'Blue' : 'Red') : t('tracks')
+      const team = known ? t(index ? 'defend' : 'attack') : assigned ? title : t('paths')
       const stable = list[0]?.team
       const name = known && stable ? t(stable) : ''
-      const certain = frame.aliveKnown && list.length > 0 && list.every(p => p.team)
-      const live = actors ? t('activeTracks', count) : certain ? count + '/' + list.length : '—'
-      const status = actors ? live : certain ? t('alive', count, list.length) : t('aliveUnknown')
+      // An unassigned path can belong to either team, regardless of the column used to display it.
+      const certain = frame.aliveKnown && assignedTeams && assigned
+      const status = actors ? t('activeTracks', count) : certain ? t('alive', count, list.length) : t('aliveUnknown')
+      const live = actors ? (assigned ? status : number(count)) : certain ? count + '/' + list.length : '—'
       setText(key + '-alive', status)
       setText(key + '-role', team)
       setText(key + '-count', live)
-      el(key + '-count').title = join(name, status)
+      el(key + '-count').title = join(name || title, status)
       setText('compact-' + key, join(team, live))
-      button('compact-' + key).title = join(t('viewRoster'), name, team, live)
+      button('compact-' + key).title = join(t('viewRoster'), name, title, status)
       const players = el(key + '-players')
       const cards = list.map(p => this.playerCard(p))
       if (players.children.length !== cards.length || cards.some((node, i) => players.children[i] !== node)) {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0e141d">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://valorant-api.com https://media.valorant-api.com; object-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; worker-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://valorant-api.com https://media.valorant-api.com; object-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./style.css">
   <title>vrfview</title>
@@ -52,7 +52,7 @@
     </section>
     <section id="stage" data-label="tactical">
       <canvas id="board" tabindex="0" data-label="board"></canvas>
-      <div id="heat-legend" hidden>
+      <div id="heat-legend" role="img" hidden>
         <b id="heat-count"></b>
         <div><span data-i18n="low"></span><i></i><span data-i18n="high"></span></div>
       </div>
@@ -142,7 +142,7 @@
       </div>
       <p data-i18n="logHelp"></p>
       <small id="browsing" hidden></small>
-      <div id="log"></div>
+      <div id="log" tabindex="-1" role="group" data-label="events"></div>
     </section>
     <section class="panel" id="heat-panel" hidden>
       <label class="line"><span data-i18n="heat"></span><input id="heat-on" type="checkbox" data-layer="heat"></label>
@@ -156,6 +156,99 @@
       <label class="line"><span data-i18n="heatWho"></span><select id="heat-who"></select></label>
       <label class="line"><span data-i18n="allRounds"></span><input type="checkbox" id="heat-all"></label>
       <p data-i18n="heatGuide"></p>
+      <button id="heat-scope" data-panel="review" aria-controls="review-panel" class="wide" data-i18n="chooseRounds"></button>
+    </section>
+    <section class="panel analysis" id="review-panel" hidden>
+      <select id="review-page" data-label="reviewPage">
+        <option value="scope" data-i18n="reviewFilters"></option>
+        <option value="summary" data-i18n="reviewSummary"></option>
+        <option value="economy" data-i18n="economyReview"></option>
+        <option value="fights" data-i18n="reviewTrades"></option>
+        <option value="output" data-i18n="reviewOutput"></option>
+      </select>
+      <p id="review-caption" role="status" aria-atomic="true"></p>
+      <div id="review-scope">
+        <label class="line"><span data-i18n="rounds"></span>
+          <select id="review-round">
+            <option value="all" data-i18n="reviewAllRounds"></option>
+            <option value="current" data-i18n="currentRound"></option>
+            <option value="range" data-i18n="reviewRange"></option>
+          </select>
+        </label>
+        <div id="review-range" class="line" hidden>
+          <select id="review-from" data-label="reviewFrom"></select>–<select id="review-to" data-label="reviewTo"></select>
+        </div>
+        <label class="line"><span data-i18n="reviewTeam"></span>
+          <select id="review-team">
+            <option value="all" data-i18n="both"></option>
+            <option value="Red" data-i18n="Red"></option>
+            <option value="Blue" data-i18n="Blue"></option>
+          </select>
+        </label>
+        <label class="line"><span data-i18n="reviewSide"></span>
+          <select id="review-side">
+            <option value="all" data-i18n="allOption"></option>
+            <option value="attack" data-i18n="attack"></option>
+            <option value="defend" data-i18n="defend"></option>
+          </select>
+        </label>
+        <label class="line"><span data-i18n="heatWho"></span><select id="review-player"></select></label>
+        <label class="line"><span data-i18n="measure"></span><select id="review-mode"></select></label>
+        <div class="presets">
+          <button id="review-clear" data-i18n="clearFilters"></button>
+          <button class="primary" id="review-apply" data-i18n="applyFilters"></button>
+        </div>
+        <p id="review-legend"></p>
+        <p data-i18n="reviewGuide"></p>
+        <p id="review-cell" role="status"></p>
+        <button class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
+      </div>
+      <div id="review-summary" hidden>
+        <div id="review-metrics"></div>
+        <div id="review-comparison">
+          <div class="presets">
+            <button id="review-pin" data-i18n="pinComparison"></button>
+            <button id="review-unpin" data-i18n="clearComparison"></button>
+          </div>
+          <button id="review-import" class="wide" data-i18n="reviewImport"></button>
+          <input type="file" id="review-input" accept=".json" hidden>
+          <div id="review-imported" class="review-result" role="status" hidden></div>
+          <label class="line"><span data-i18n="reviewPinned"></span><input type="checkbox" id="review-carry"></label>
+        </div>
+        <p data-i18n="reviewExportHelp"></p>
+        <button class="wide" id="review-export" data-i18n="reviewExport"></button>
+      </div>
+      <div id="review-fight" hidden></div>
+      <div id="review-series" hidden></div>
+      <div id="review-output" hidden></div>
+    </section>
+    <section class="panel analysis" id="evidence-panel" hidden>
+      <select id="evidence-family" data-label="evidenceFamily" hidden></select>
+      <p id="evidence-issues" role="status" hidden></p>
+      <div id="evidence-body">
+        <label class="line"><span data-i18n="pathButton"></span><input id="evidence-paths" type="checkbox"></label>
+        <label class="line"><span data-i18n="evidenceMap"></span><input id="evidence-points" type="checkbox"></label>
+        <label class="line"><span data-i18n="annotations"></span><input id="evidence-annotations" type="checkbox"></label>
+        <p id="evidence-guide"></p>
+        <p id="evidence-limited" data-i18n="evidenceLimited" hidden></p>
+        <div class="review-result" id="evidence-selection" hidden>
+          <strong id="evidence-chosen"></strong>
+          <div id="evidence-vertex" hidden>
+            <p id="evidence-position"></p>
+            <div class="presets">
+              <button id="point-previous" data-i18n="pathPrevious"></button>
+              <button id="point-next" data-i18n="pathNext"></button>
+            </div>
+          </div>
+          <button class="wide" id="evidence-before" data-i18n="leadIn" data-title="leadInHint"></button>
+        </div>
+        <div class="pager">
+          <button id="evidence-prev" data-title="reviewPrevious" data-label="reviewPrevious">‹</button>
+          <span id="evidence-caption" role="status" aria-atomic="true"></span>
+          <button id="evidence-next" data-title="reviewNext" data-label="reviewNext">›</button>
+        </div>
+        <div id="evidence-records" role="list" data-label="evidenceAll"></div>
+      </div>
     </section>
     <section class="panel" id="layers-panel" hidden>
       <div class="line"><span data-i18n="displayHint"></span><button id="defaults" data-title="defaultHint" data-i18n="defaults"></button></div>
@@ -173,9 +266,12 @@
       <label class="line"><span><span data-i18n="trail"></span><small data-i18n="trailHint"></small></span>
         <select id="trail"><option value="0" data-i18n="none"></option><option value="3"></option><option value="8"></option><option value="99999" data-i18n="fullRound"></option></select>
       </label>
+      <button class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
       <div id="layer-options"></div>
     </section>
     <section class="panel" id="map-panel" hidden>
+      <button id="review" class="wide primary" data-panel="review" aria-controls="review-panel" data-i18n="review"></button>
+      <button id="evidence" class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
       <h3 data-i18n="assetTitle"></h3>
       <label class="line"><span data-i18n="assetToggle"></span><input id="assets" type="checkbox"></label>
       <p id="asset-state" role="status"></p>
@@ -223,20 +319,39 @@
       <p>
         <a href="./LICENSE" target="_blank" rel="noreferrer" data-i18n="codeLicense"></a> ·
         <a href="./NOTICE.md" target="_blank" rel="noreferrer" data-i18n="projectNotice"></a>
+        <!-- decoder-notices -->
       </p>
       <a href="https://www.riotgames.com/en/legal" target="_blank" rel="noreferrer" data-i18n="legal"></a>
     </section>
   </aside>
-  <input id="file" type="file" multiple accept=".json,.json.gz,.gz,.jsonl,.ndjson" hidden>
+  <input id="file" type="file" multiple accept=".vrf,.json,.json.gz,.gz,.jsonl,.ndjson" hidden>
   <input id="image-file" type="file" accept="image/png,image/webp,image/svg+xml" hidden>
   <input id="cal-file" type="file" accept=".json" hidden>
   <div id="drop" hidden><div data-i18n="dropFiles"></div></div>
   <div id="round-tip" role="tooltip" hidden></div>
   <div role="status" id="round-banner" hidden></div>
   <div role="status" id="toast" hidden></div>
+  <section id="raw-import" aria-labelledby="raw-status" hidden>
+    <div class="raw-copy">
+      <span id="raw-status" role="status" aria-live="polite" aria-atomic="true"></span>
+      <b aria-hidden="true" id="raw-message"></b>
+      <progress id="raw-progress" max="100" aria-labelledby="raw-status"></progress>
+      <p id="raw-privacy" data-i18n="rawPrivacy"></p>
+      <div id="raw-fallback" hidden>
+        <p data-i18n="rawCLI"></p>
+        <code>vrfkit vrfview input.vrf --sample-hz 12 &gt; replay.vrfview.json</code>
+      </div>
+    </div>
+    <div class="raw-actions">
+      <button type="button" id="raw-cancel" data-i18n="cancel"></button>
+      <button type="button" class="primary" id="raw-continue" data-i18n="rawContinue" hidden></button>
+      <button type="button" id="raw-dismiss" data-i18n="close" hidden></button>
+    </div>
+  </section>
   <dialog id="shortcuts" aria-labelledby="guide-title">
     <div class="panel-head"><h2 id="guide-title" data-i18n="guide"></h2><button id="dismiss" data-title="close"><i data-icon="close"></i></button></div>
     <p class="intro" data-i18n="gettingStarted"></p>
+    <p class="intro" data-i18n="rawArt"></p>
     <p class="intro touch-help" data-i18n="touchHelp"></p>
     <details id="agent-guide" class="reference" hidden>
       <summary data-i18n="agentGuide"></summary>

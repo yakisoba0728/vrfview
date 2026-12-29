@@ -46,6 +46,42 @@ test('scope resolves display numbers and player identities at each half and over
   assert.equal(query(data, { side: 'attack', playerIds: [1] }).scope.unknown, 7)
 })
 
+test('halftime waits for independent grants or two revealed halves, including long overtime and partial clips', () => {
+  for (const half of [4, 12]) {
+    const data = bundle([], Array.from({ length: 40 }, (_, i) =>
+      i < half || i >= 2 * half && i % 2 === 0 ? 'Red' : 'Blue'))
+    const hidden = i => query(data, {}, { hideWinners:true, playhead: data.rounds[i].post })
+    assert.equal(hidden(half).economy[half].reset, undefined)
+    assert.equal(hidden(2 * half - 1).economy[half].reset, undefined)
+    const full = query(data)
+    assert.equal(full.economy[half].reset, 'halftime')
+    assert.ok(full.economy.slice(2 * half).every(entry => entry.reset === 'overtime'))
+    assert.equal(new Replay(data).rounds.filter(r => r.divider === 'overtime').length, 1)
+    data.events = [{ t: data.rounds[half].start, kind: 'switch' }]
+    data.states = [1,2].map(p => ({ t: data.rounds[half].live, p, credits: 800 }))
+    assert.equal(hidden(half).economy[half].reset, 'halftime')
+    data.rounds.forEach(r => r.sourceNumber += 6)
+    assert.equal(hidden(half).economy[half].reset, 'confirmed')
+    assert.ok(new Replay(data).rounds.every(r => !r.opener && (!r.divider || r.divider === 'switch')))
+  }
+})
+
+test('only a current-round filter needs a fresh unrestricted grid on a forward round change', () => {
+  const engine = new CoachingEngine(validate(bundle([kill(1000), kill(11000)], ['Red', 'Blue'])))
+  for (const rounds of ['all', [1, 2]]) {
+    const first = engine.compute({ rounds }, { playhead: 1000 })
+    assert.equal(engine.compute({ rounds }, { playhead: 19000 }), first)
+    assert.notEqual(engine.compute({ rounds }, { playhead: 18000 }), first)
+  }
+  const current = playhead => engine.compute({ rounds: 'current' }, { playhead })
+  const first = current(1000)
+  assert.deepEqual(first.rounds, [1])
+  const second = current(11000)
+  assert.notEqual(first, second)
+  assert.deepEqual(second.rounds, [2])
+  assert.equal(second, current(19000))
+})
+
 test('gate precedes filters, captions, grids, comparisons and exports through forward and reverse seeks', () => {
   const data = bundle([kill(1000), kill(11000), kill(21000)], ['Red', 'Blue', 'Red'])
   data.tracks[0].samples.push(...sample(11000), ...sample(21000))
@@ -240,6 +276,21 @@ test('unknown coverage, censored streams and round ends never turn into failed r
   assert.equal(trades().replies, 1)
   assert.equal(trades().rate.eligible, 0)
   assert.equal(trades({ killObservedThrough: 1999 }).replies, 0)
+})
+
+test('a partial life stream blocks derived replies from the first unresolved return', () => {
+  const data = bundle([kill(1000),kill(1200,4,1)])
+  data.provenance.diagnostics.unknownRevive = 1
+  const missing = query(data).trades
+  assert.equal(missing.replies,0)
+  assert.equal(missing.rate.eligible,0)
+  data.events.push({ t:1600, kind:'revive' })
+  assert.equal(query(data).trades.replies,1)
+  data.events = [{ t:900, kind:'revive' },...data.events.slice(0,-1)]
+  assert.equal(query(data).trades.replies,0)
+  data.events[0].p=2
+  data.provenance.diagnostics = { unknownReviver:1 }
+  assert.equal(query(data).trades.replies,1)
 })
 
 test('life breaks, self, friendly, estimated, ambiguous and cross-round chains fail closed', () => {

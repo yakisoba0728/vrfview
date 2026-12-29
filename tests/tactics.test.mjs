@@ -634,12 +634,45 @@ test('an explicit checkpoint reset and an invalid reading differ from a missing 
 test('unknown victims and returns suspend exact alive counts only until the next confirmed setup', () => {
   for (const marker of [kill(1600), revive(1600)]) {
     const match = replay([kill(1200, 1, 6), marker])
-    assert.deepEqual([1599, 1600, 5000, 15000, 1600, 1200].map(t => match.frame(t).aliveKnown),
-      [true, false, false, true, false, true])
+    assert.deepEqual([1599, 1600, 5000, 15000, 15100, 1600, 1200].map(t => match.frame(t).aliveKnown),
+      [true, false, false, false, true, false, true])
     assertSeeks(match, [[5000, 6, { deadAt: 1200 }], [5000, 1, { kills: 1 }]])
   }
   const { provenance } = replay([]).data
   for (const layers of [{}, { kill: 'unavailable' }, { kill: 'present', players: 'partial' }]) {
     assert.equal(replay([], { provenance: { ...provenance, layers } }).frame(900).aliveKnown, false)
+  }
+})
+
+test('an extra roster slot cannot stand in for a participant and an observed 5v4 stays measurable', () => {
+  const present = tracks.slice(0, 9)
+  assert.equal(replay([], { tracks:present }).frame(900).aliveKnown, false)
+  assert.equal(replay([], { players:players.slice(0, 9), tracks:present }).frame(900).aliveKnown, true)
+  const late = replay([], { tracks:[...present, {p:10, samples:tracks[9].samples.slice(6)}] })
+  assert.deepEqual([900,1100,1099].map(t => late.frame(t).aliveKnown), [false,true,false])
+  const down = replay([], { states:[{ t:1000,p:1,temporary:'down' },{ t:2000,p:1,temporary:null }] })
+  assert.deepEqual([999,1000,2000].map(t => down.frame(t).aliveKnown), [true,false,true])
+})
+
+test('unknown revival targets suspend counts, carried gear and clutches but a missing caster alone does not', () => {
+  const base = replay([]).data.provenance
+  const events = [kill(400,6,2),kill(800,6,3),kill(1200,6,4),kill(1600,6,5)]
+  const states = [{t:300,p:1,weapon:'Vandal'}]
+  for (const build of ['13.09','13.10','13.11','china-13.11']) {
+    const provenance = { ...base, build, diagnostics:{ unknownRevive:1 } }
+    const missing = replay(events, { rounds:contiguous, provenance, states })
+    assert.equal(missing.frame(1700).aliveKnown,false)
+    assert.equal(missing.analysis[0].clutches.length,0)
+    assert.equal(at(missing,12500).weapon,undefined)
+    const timed = replay([...events,revive(1800)], { rounds:contiguous, provenance, states })
+    assert.deepEqual([1700,1800,12100].map(t => timed.frame(t).aliveKnown),[true,false,true])
+    assert.equal(at(timed,1700).clutch,5)
+    assert.equal(at(timed,1800).clutch,undefined)
+    assert.equal(at(timed,12500).weapon,undefined)
+    const caster = replay([...events,revive(1800,5)], { rounds:contiguous,
+      provenance:{ ...base, build, diagnostics:{ unknownReviver:1 } }, states })
+    assert.equal(caster.frame(1800).aliveKnown,false)
+    assert.equal(caster.frame(2100).aliveKnown,true)
+    assert.equal(at(caster,12500).weapon,'Vandal')
   }
 })

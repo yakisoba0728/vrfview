@@ -332,12 +332,16 @@ test('a dropped spike follows its held position and Wingman gets one head even w
   assert.deepEqual(lines(draw(replaced, 450)), [])
   const carry = { ...drop, p: 1, kind: 'carry', viaProxy: 'Wingman' }
   const summon = { ...flight, projectile: undefined, summon: true }
-  const delivery = simulate([summon, carry], 'AggroBot')
-  const b = draw(delivery, 440)
-  assert.deepEqual(lines(b), [[300, 100]])
-  assert.equal(calls(b, 'fillText').length, 0)
-  assert.equal(calls(b, 'arc').length, 1)
-  assert.deepEqual(head(draw(delivery, 440, { spike: false })), [300, 240])
+  for (const agent of ['AggroBot', 'Aggrobot']) {
+    const delivery = simulate([summon, carry], agent)
+    const b = draw(delivery, 440)
+    assert.deepEqual(lines(b), [[300, 100]])
+    assert.equal(calls(b, 'fillText').length, 0)
+    assert.equal(calls(b, 'arc').length, 1)
+    assert.deepEqual(head(draw(delivery, 440, { spike: false })), [300, 240])
+  }
+  const other = simulate([{ ...summon, effectAgent: 'Hunter' }, carry], 'Aggrobot')
+  assert.equal(calls(draw(other, 440), 'arc').length, 2)
 })
 
 test('the renderer honors the first available point, same-clock updates and missing movement intervals', () => {
@@ -388,4 +392,36 @@ test('a long or far offscreen track has bounded work and clipped hover targets',
   for (const b of [dense, crossing]) {
     for (const [x, y] of [...lines(b), ...b.hotspots.map(x => x.q)]) assert.ok(x >= 0 && x <= 800 && y >= 0 && y <= 600)
   }
+})
+
+test('the bounded trail preserves observed turns, breaks at hidden jumps and never invents a launch', () => {
+  const motion = []
+  for (let i = 1; i <= 600; i++) {
+    // The 598th sample is a split-second portal. Its neighbours are close to each other.
+    const x = i === 598 ? 4100 : i < 598 ? 100 : i === 599 ? 400 : 480
+    motion.push(i + 100, x, 100, 0)
+  }
+  const dense = simulate([{ ...flight, motion }])
+  const b = draw(dense, 700)
+  assert.deepEqual(calls(b, 'moveTo').map(x => x.args), [[400, 100]])
+  assert.deepEqual(lines(b), [[480, 100]])
+  assert.deepEqual(head(b), [480, 100])
+  assert.equal(hint(b, [200, 100]), '')
+  assert.ok(calls(b, 'arc').every(x => x.args[2] !== 2.6))
+  const interpolated = draw(dense, 699.5)
+  assert.deepEqual(head(interpolated), [440, 100])
+  assert.deepEqual(draw(dense, 550).hotspots.map(h => h.q), [[100, 100]])
+  assert.deepEqual(draw(dense, 699.5).paint, interpolated.paint)
+})
+
+test('overlapping smoke timers respect reserved positions with icons off and reduced motion holds opacity', () => {
+  const replay = simulate([{ ...smoke }, { ...smoke, end: 2500 }], 'Wraith')
+  const b = draw(replay, 2099, { ability: false }, true)
+  const timers = calls(b, 'fillText')
+  assert.equal(timers.length, 1)
+  assert.equal(timers[0].alpha, 1)
+  assert.ok(calls(b, 'stroke').every(stroke => stroke.alpha === 1))
+  assert.ok(calls(draw(replay, 2099, { ability: false }), 'stroke').some(stroke => stroke.alpha < 0.1))
+  assert.equal(calls(b, 'arc').length, 4)
+  assert.deepEqual(draw(replay, 2500).paint, [])
 })

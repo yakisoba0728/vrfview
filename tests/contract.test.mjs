@@ -101,3 +101,18 @@ test('inventory snapshots distinguish an observed empty slot from absent evidenc
   delete segment.live
   await assert.rejects(read, /loadout/)
 })
+
+test('the documented review adds independent evidence to the unchanged minimal v1 match', async () => {
+  const guide = readFileSync(new URL('../docs/REVIEW.md', import.meta.url), 'utf8')
+  const extension = JSON.parse(guide.match(/```json\n([\s\S]*?)\n```/)[1])
+  const original = await parseBundle(new Blob([example]))
+  const bundle = await parseBundle(new Blob([JSON.stringify({ ...JSON.parse(example), ...extension })]))
+  assert.equal(bundle.reviewWarnings, undefined)
+  assert.deepEqual(bundle.review, extension.review)
+  const { review, ...core } = bundle
+  assert.equal(review.wallPaths[0].pieces[0][1][0], 700)
+  assert.deepEqual(core, original)
+  for (const t of [0, 700, 999, 2000, 500]) {
+    assert.deepEqual(new Replay(bundle).frame(t), new Replay(original).frame(t))
+  }
+})

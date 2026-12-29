@@ -163,9 +163,17 @@ def identity(export, redact):
         subjects.pop(key)
     for pawn in conflicts:
         pawns.pop(pawn, None)
+    # One roster entry can own several bodies. The encounter order cannot resolve
+    # conflicting agent classes and must not determine the portrait or skill attribution.
+    agents = {}
     for pawn, player in pawns.items():
-        row = players[player - 1]
-        row["agent"] = agent(export.classes.get(pawn)) or row["agent"]
+        if code := agent(export.classes.get(pawn)):
+            agents.setdefault(player, set()).add(code)
+    for player, choices in agents.items():
+        if len(choices) == 1:
+            players[player - 1]["agent"] = next(iter(choices))
+        else:
+            export.diag["ambiguousAgents"] += 1
     export.diag["ambiguousPawns"] += len(conflicts)
     return players, states, pawns, subjects
 
