@@ -1,5 +1,5 @@
 /** A local preview can describe a view, never identify or load a source. */
-import { palette } from '../drawing.js'
+import { drawingEligibility, inkTools as tools, limits, palette } from '../drawing-limits.js'
 import type { Stroke } from '../drawing.js'
 import type { Point, Round } from '../model.js'
 import { inRound, roundIndex } from '../time.js'
@@ -9,9 +9,8 @@ import type { HeatMode } from './heat.js'
 import { heatLabels } from './strings.js'
 
 const fields = ['review', 'r', 'ms', 'rs', 'team', 'side', 'who', 'hm', 'ink']
-const tools = { a: 'arrow', p: 'pen', c: 'circle', r: 'ruler' } as const
 type Kind = keyof typeof tools
-export const maxCode = 1800
+export const maxCode = limits.characters
 
 function check(ok: unknown): asserts ok {
   if (!ok) throw new TypeError('Invalid view code')
@@ -48,13 +47,13 @@ export function rangeText(rounds: readonly number[] | 'all' | 'current') {
 
 function coordinate(value: string) {
   const n = Number(value)
-  check(/^(?:0|-?[1-9][0-9]*)$/.test(value) && Math.abs(n) <= 32767)
-  return n * 25
+  check(/^(?:0|-?[1-9][0-9]*)$/.test(value) && Math.abs(n) <= limits.coordinate)
+  return n * limits.cm
 }
 
 function drawings(ink: string) {
   const records = ink.split('~')
-  check(records.length <= 6)
+  check(records.length <= limits.strokes)
   let size = 0
   return records.map((record): Stroke => {
     const [tag, ...values] = record.split('.')
@@ -62,7 +61,7 @@ function drawings(ink: string) {
     const tool = tools[tag[0] as Kind], color = palette[Number(tag[1])]
     const count = values.length / 2
     size += count
-    check(Number.isInteger(count) && count >= 2 && count <= (tool === 'pen' ? 32 : 2) && size <= 64)
+    check(Number.isInteger(count) && count >= 2 && count <= (tool === 'pen' ? limits.pen : 2) && size <= limits.total)
     const points: Point[] = []
     for (let i = 0; i < values.length; i += 2) points.push([coordinate(values[i]), coordinate(values[i + 1])])
     check(points.some(([x, y]) => x !== points[0][0] || y !== points[0][1]))
@@ -101,16 +100,9 @@ export function encodeView(rounds: Round[], time: number, filter: CoachingFilter
   if (scope.team) text += '&team=' + scope.team
   if (scope.playerIds !== 'all') text += '&who=pick'
   text += '&hm=' + mode
-  if (strokes.length) {
-    check(strokes.length <= 6)
-    text += '&ink=' + strokes.map(s => {
-      check(s.points.length <= 32)
-      const key = (Object.keys(tools) as Kind[]).find(k => tools[k] === s.tool)
-      check(key)
-      const values = s.points.flat().map(n => Math.round(n / 25))
-      return key + palette.indexOf(s.color) + '.' + values.join('.')
-    }).join('~')
-  }
+  const ink = drawingEligibility(strokes, text.length)
+  check(!ink.rule)
+  text += ink.wire
   parseView(text, rounds)
   return text
 }

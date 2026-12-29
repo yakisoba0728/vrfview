@@ -426,6 +426,24 @@ export const messages = {
   registryError: ['Use net_guids.jsonl and the valplay manifest from the same export.', '같은 내보내기에서 생성한 net_guids.jsonl과 valplay의 manifest.json을 선택하세요.'],
   fieldCompanionError: ['Select full fields.jsonl and net_guids.jsonl tables from the same export as the Valplay files.', 'Valplay 파일과 같은 내보내기에서 모든 열을 포함한 fields.jsonl과 net_guids.jsonl을 선택하세요.'],
   urlError: ['Use a replay URL on this server.', '이 서버에 있는 리플레이 주소를 사용하세요.'],
+
+  // R9 render-perf
+  inkCounts: ['With drawings · {0}/6 strokes · longest pen stroke {1}/32 points · {2}/64 points total',
+    '그림 포함 시 · 선 {0}/6개 · 가장 긴 펜 선 {1}/32점 · 총 {2}/64점'],
+  inkPrecision: ['Each stroke needs two distinct points after rounding to 25 cm.',
+    '25cm 단위로 반올림한 뒤 각 선에 서로 다른 점이 2개 이상 있어야 합니다.'],
+  inkMaxCode: ['Up to 1,800 characters', '코드 최대 1,800자'],
+  inkLength: ['Code {0}/1,800 characters', '코드 {0}/1,800자'],
+  inkStrokeLimit: ['Share up to 6 strokes.', '선은 최대 6개까지 공유할 수 있습니다.'],
+  inkPenLimit: ['A pen stroke exceeds 32 points.', '점이 32개를 넘는 펜 선이 있습니다.'],
+  inkTotalLimit: ['Total exceeds 64 points.', '점의 총 개수가 64개를 넘습니다.'],
+  inkCodeLimit: ['Code exceeds 1,800 characters.', '코드 길이가 1,800자를 넘습니다.'],
+  inkInvalid: ['A stroke is outside the supported range.', '지원 범위를 벗어난 선이 있습니다.'],
+  inkCollapsed: ['A stroke becomes a single point. Draw it longer or omit drawings.',
+    '한 점으로 줄어드는 선이 있습니다. 더 길게 그리거나 그림을 제외하세요.'],
+  inkCopy: ['Simplified copy', '간소화한 사본'],
+  inkSimplify: ['Simplify a copy of pen strokes only. Keep endpoints and stay within 12.5 cm of the rounded path.',
+    '펜 선만 사본에서 간소화합니다. 양 끝점은 유지하고 반올림한 경로와의 오차는 12.5cm 이내입니다.'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

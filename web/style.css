@@ -989,3 +989,8 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 @media (max-width: 440px), (max-height: 500px) {
   #raw-import { padding: 9px; gap: 6px; font-size: 13px; }
 }
+
+/* R9 render-perf */
+.ink-gate { border: 0; margin: 0; padding: 0; min-width: 0; }
+#ink-usage { font-variant-numeric: tabular-nums; line-height: 1.55; }
+#ink-usage.limit { color: #ffda84; }
