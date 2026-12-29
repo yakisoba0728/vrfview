@@ -151,7 +151,7 @@ export class ReplayReader {
     }
   }
 
-  read(files: File[]) {
+  read(files: File[], preview?: (data: Bundle) => void) {
     this.cancel()
     if (files.some(file => rawCandidate(file.name))) return this.admit(files)
     this.events.loading('reading')
@@ -166,7 +166,10 @@ export class ReplayReader {
         if (data?.progress !== undefined) { this.events.progress(data.progress); return }
         if (!data?.bundle) { fail(data?.error); return }
         this.cancel()
-        try { this.events.ready(data.bundle) } catch (reason) { this.events.fail(errorNotice(reason)) }
+        try {
+          if (preview) preview(data.bundle)
+          else this.events.ready(data.bundle)
+        } catch (reason) { this.events.fail(errorNotice(reason)) }
       }
       current.onerror = event => {
         event.preventDefault()

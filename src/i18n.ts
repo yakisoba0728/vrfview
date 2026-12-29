@@ -433,6 +433,22 @@ export const messages = {
   lastStep: ['Last step · {0}', '마지막 단계 · {0}'],
   singleKeys: ['Enable single-key shortcuts', '단일 키 단축키 사용'],
   shortcutSpeed: ['Slower / faster', '재생 속도 낮추기 / 높이기'],
+  recordedHere: ['Observed', '관측됨'],
+  noRecordsHere: ['No records', '기록 없음'],
+  utilityAreas: ['Measured areas', '실측 범위'],
+  openEnriched: ['Open enriched bundle', '추가 분석 번들 열기'],
+  enrichedGuide: ['Direct imports and native CLI exports use the main stream. For additional reports, use a checkpoint / Parquet export with trusted tools (--tools). Add --review for optional evidence. Some reports may be missing.',
+    '직접 열기와 기본 CLI 내보내기는 주 데이터만 사용합니다. 추가 보고서가 필요하면 체크포인트가 포함된 Parquet 내보내기와 신뢰할 수 있는 도구(--tools)를 사용하세요. 선택 증거를 포함하려면 --review를 추가하세요. 일부 보고서는 없을 수 있습니다.'],
+  artEnabled: ['Online game artwork is on.', '온라인 게임 이미지 사용 중입니다.'],
+  artDisabled: ['Online game artwork is off.', '온라인 게임 이미지가 꺼져 있습니다.'],
+  switchWarning: ['Opening the new file clears all drawings and bookmarks. Players are never matched between files.',
+    '새 파일을 열면 모든 그림과 북마크가 지워집니다. 파일 간에 플레이어를 연결하지 않습니다.'],
+  verifyRound: ['Check the match yourself. The viewer cannot verify a match from the round or time.',
+    '같은 경기인지 직접 확인하세요. 라운드나 시간만으로 같은 경기인지 확인할 수 없습니다.'],
+  resumeHere: ['Resume at R{0} + {1}', '{0}라운드 + {1}에서 계속'],
+  startFile: ['Open at start', '처음부터 열기'],
+  invalidResume: ['This round or offset is outside the new recording.', '이 라운드 또는 시점이 새 기록의 범위를 벗어납니다.'],
+  pickBundle: ['Choose local bundle', '로컬 번들 선택'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

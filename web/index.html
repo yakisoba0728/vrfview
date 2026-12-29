@@ -211,6 +211,10 @@
         <button class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
       </div>
       <small id="review-applied"></small>
+      <div class="recording" id="review-source">
+        <small id="review-recording"></small>
+        <button class="wide" data-enriched data-i18n="openEnriched" aria-haspopup="dialog"></button>
+      </div>
       <div id="review-summary" hidden>
         <div id="review-metrics"></div>
         <div id="review-comparison">
@@ -278,6 +282,10 @@
         <select id="trail"><option value="0" data-i18n="none"></option><option value="3"></option><option value="8"></option><option value="99999" data-i18n="fullRound"></option></select>
       </label>
       <button class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
+      <div class="recording">
+        <small id="display-recording"></small>
+        <button class="wide" data-enriched data-i18n="openEnriched" aria-haspopup="dialog"></button>
+      </div>
       <div id="layer-options"></div>
     </section>
     <section class="panel" id="map-panel" hidden>
@@ -391,6 +399,20 @@
       </section>
     </div>
     <p class="camera-guide" data-i18n="cameraGuide"></p>
+  </dialog>
+  <dialog id="handoff" aria-labelledby="handoff-title" aria-describedby="handoff-warning">
+    <h2 id="handoff-title" data-i18n="openEnriched"></h2>
+    <p data-i18n="enrichedGuide"></p>
+    <p id="handoff-art"></p>
+    <p id="handoff-warning" data-i18n="switchWarning"></p>
+    <p data-i18n="verifyRound"></p>
+    <p id="handoff-source" hidden></p>
+    <p id="handoff-offset"></p>
+    <input id="enriched-file" type="file" accept=".json,.json.gz,.gz" hidden>
+    <button class="wide primary" id="handoff-pick" data-i18n="pickBundle"></button>
+    <button class="wide primary" id="handoff-resume" hidden></button>
+    <button class="wide" id="handoff-start" data-i18n="startFile" hidden></button>
+    <button class="wide" id="handoff-cancel" data-i18n="cancel" autofocus></button>
   </dialog>
   <script type="module" src="./main.js"></script>
 </body>

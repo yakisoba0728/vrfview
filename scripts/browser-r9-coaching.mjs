@@ -557,6 +557,87 @@ async function pathPreview({ js, click, select, load, ready, check, value, t, te
   assert.ok(await js('!document.getElementById("frame-image")'))
 }
 
+async function handoff(a, host, client) {
+  const { js, file, click, check, text, value, field, seekTime, key, ready, select, t, resize } = a
+  host.mode = 'mock'
+  const direct = async () => {
+    const before = await js('dropResults.direct')
+    await file('#file', [generatedRaw()])
+    await check('document.getElementById("raw-import").hidden && dropResults.direct>' + before)
+    await client.settled()
+    assert.ok((await text('display-recording')).startsWith(t('rawSource')))
+    assert.ok((await text('display-recording')).includes(t('movement') + ' · ' + t('limited')))
+    assert.ok((await text('display-recording')).includes(t('utilityAreas') + ' · ' + t('unavailable')))
+    assert.ok(await js('[...document.querySelectorAll("[data-panel=evidence]")].every(el=>el.hidden)'))
+  }
+  await resize(1280, 720)
+  await direct()
+  await seekTime(110)
+  await click('#draw')
+  await addInk(a)
+  await click('#draw')
+  await click('[data-panel=layers]')
+  await resize(320, 480)
+  await click('#layers-panel [data-enriched]')
+  assert.ok(await field('handoff', 'open'))
+  assert.equal(await text('handoff-art'), t('artDisabled'))
+  assert.equal(await text('handoff-warning'), t('switchWarning'))
+  assert.ok((await text('handoff')).includes('--review'))
+  assert.ok(await js('document.getElementById("handoff").scrollWidth<=document.getElementById("handoff").clientWidth'))
+  await file('#enriched-file', [generatedRaw()])
+  assert.equal(await text('handoff-source'), t('filesError'))
+  const data = wallDrill()
+  data.map.name = 'Enriched'
+  Object.assign(data.provenance, { source: 'vrfkit', projection: 'enriched',
+    layers: { movement: 'present', kill: 'empty', smoke: 'present', patch: 'empty', wall: 'present' } })
+  data.review.orbPickups = null
+  const enriched = fixture(data)
+  const preview = async path => {
+    await file('#enriched-file', [path])
+    await check('document.getElementById("handoff").open && !document.getElementById("handoff-start").hidden')
+    assert.ok(!await field('undo', 'disabled'))
+    assert.equal(await value('seek'), '110')
+    assert.ok((await text('display-recording')).startsWith(t('rawSource')))
+  }
+  await preview(enriched)
+  assert.equal(await field('handoff-resume', 'hidden'), false)
+  assert.ok((await text('handoff-source')).includes(t('enrichedParquet')))
+  assert.ok((await text('handoff-source')).includes(t('evidence') + ' · ' + t('limited')))
+  await key('Escape')
+  assert.ok(!await field('handoff', 'open') && !await field('undo', 'disabled'))
+  const short = synthetic()
+  delete short.review
+  short.rounds = [{ number: 1, start: 0, end: 100 }]
+  short.events = short.states = []
+  await click('#layers-panel [data-enriched]')
+  await preview(fixture(short))
+  assert.equal(await field('handoff-resume', 'hidden'), true)
+  assert.equal(await text('handoff-offset'), t('invalidResume'))
+  await click('#handoff-cancel')
+  await resize(1280, 720)
+  await click('#map-settings')
+  await click('#review')
+  await ready()
+  assert.ok((await text('review-recording')).startsWith(t('rawSource')))
+  await click('#review-source [data-enriched]')
+  await preview(enriched)
+  await click('#handoff-resume')
+  await check('document.getElementById("map-name").textContent==="Enriched"')
+  assert.equal(await value('seek'), '110')
+  assert.ok(await field('undo', 'disabled'))
+  assert.ok(await field('following', 'hidden'))
+  assert.ok(await js('[...document.querySelectorAll("[data-panel=evidence]")].some(el=>!el.hidden)'))
+  await click('#map-settings')
+  await click('#review')
+  await ready()
+  assert.ok((await text('review-recording')).includes(t('recordedHere')))
+  await select('#review-page', 'output')
+  assert.equal(await field('review-source', 'hidden'), false)
+  assert.equal(await text('review-recording'), await text('display-recording'))
+  await direct()
+  await client.settled()
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -575,6 +656,7 @@ async function suite(client, host, lang) {
   await drawingTools(a)
   await keyboard(a)
   await pathPreview(a)
+  await handoff(a, host, client)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

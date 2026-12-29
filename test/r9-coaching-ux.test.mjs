@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { recordingLine, recordingStatus } from '../dist/details.js'
+import { resumeTime } from '../dist/file-controls.js'
 import { framePath } from '../dist/review/view.js'
 import { browserGlobal } from '../tests/browser-globals.mjs'
 import { synthetic } from '../tests/fixtures/review.mjs'
@@ -128,4 +130,29 @@ test('the path handoff rechecks the installation, playhead, revealed prefix, lay
     assert.equal(panel.takePath(), valid ? item.trace : undefined)
     assert.equal(panel.takePath(), undefined, 'each offer can be consumed once')
   }
+})
+
+test('coverage distinguishes missing capability, a measured zero, gaps and observations', () => {
+  const layers = { smoke: 'present', patch: 'empty', kill: 'partial', wall: 'unavailable' }
+  assert.equal(recordingStatus(layers, ['movement']), 'unavailable')
+  assert.equal(recordingStatus(layers, ['wall'], 0), 'unavailable')
+  assert.equal(recordingStatus(layers, ['kill'], 0), 'partial')
+  assert.equal(recordingStatus(layers, ['smoke', 'ground']), 'partial')
+  assert.equal(recordingStatus(layers, ['smoke', 'patch'], 0), 'empty')
+  assert.equal(recordingStatus(layers, ['smoke', 'patch'], 1), 'present')
+  assert.equal(recordingStatus(layers, ['smoke', 'patch'], 1, true), 'partial')
+  const data = synthetic()
+  setLanguage('en')
+  assert.match(recordingLine(data), /Recorded evidence · Observed/)
+  data.reviewWarnings = [{ family: 'gunRequests', reason: 'invalid' }]
+  assert.match(recordingLine(data), /Recorded evidence · Partial/)
+  assert.doesNotMatch(recordingLine(data, undefined, undefined, true), /Observed|evidence/)
+})
+
+test('manual resume requires a valid offset within that ordinal round, including the final endpoint only', () => {
+  const rounds = [{ number: 1, start: 40, end: 100 }, { number: 2, start: 100, end: 150 }]
+  for (const offset of [-1, 60, 61, 0.25, NaN, Infinity]) assert.equal(resumeTime(rounds, { round: 1, offset }), undefined)
+  assert.equal(resumeTime(rounds, { round: 1, offset: 59 }), 99)
+  assert.equal(resumeTime(rounds, { round: 2, offset: 50 }), 150)
+  assert.equal(resumeTime(rounds, { round: 3, offset: 0 }), undefined)
 })

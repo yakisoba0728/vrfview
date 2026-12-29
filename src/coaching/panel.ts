@@ -527,6 +527,7 @@ export class CoachingPanel {
     const page = select('review-page').value, s = this.snapshot
     const series = el('review-series'), metrics = el('review-metrics')
     el('review-scope').hidden = page !== 'scope'
+    el('review-source').hidden = page !== 'scope' && page !== 'output'
     el('review-output').hidden = page !== 'output'
     if (page === 'output') void this.openOutput()
     else this.invalidateFrame()

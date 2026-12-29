@@ -13,7 +13,7 @@ import { Hud } from './hud.js'
 import { active, button, el, input, select, setDisabled } from './ui.js'
 import { errorNotice, initialLanguage, language, number, setLanguage, t as tr } from './i18n.js'
 import type { InlineValue, MessageKey, Notice } from './i18n.js'
-import { fileControls, ImportStrip } from './file-controls.js'
+import { BundleHandoff, fileControls, ImportStrip } from './file-controls.js'
 import { MapControls } from './map-controls.js'
 import type { Origin } from './wasm-drop/types.js'
 import { ReplayReader } from './reader.js'
@@ -214,6 +214,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   // Finish all data-dependent preparation before changing the shared canvas or the active controls.
   const { data } = replay
   const next = new Board(canvas, replay)
+  handoff.close()
   const carry = coaching?.dispose(!synthetic)
   const installed = ++generation
   evidence?.dispose()
@@ -227,7 +228,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   board.hideResults = input('hide-results').checked
   hud = new Hud(board, origin)
   transport = new Transport(board, hud, {
-    refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open,
+    refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open || handoff.open,
     seek: time => { coaching.seek(time); evidence.clear() },
     playing: () => { coaching.invalidateFrame(); evidence.clear() },
   }, start)
@@ -239,7 +240,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   })
   coaching = new CoachingPanel(board, hud, transport, installed, {
     refresh, syncLayers, current: () => installed === generation && board === next,
-    canApply: () => !synthetic && !maps.calibrating && !dialog.open &&
+    canApply: () => !synthetic && !maps.calibrating && !dialog.open && !handoff.open &&
       el('workspace').ariaBusy !== 'true' && el('raw-import').hidden,
   }, carry)
   pointer = new BoardInput(board, maps, transport, { refresh, follow, inspect: world => coaching.inspect(world) })
@@ -285,8 +286,15 @@ const reader = new ReplayReader({
   fail: notice => { workspace.ariaBusy = 'false'; showAfterLoadError(); message(notice.key, false, ...notice.values) },
 })
 
+// R9 coaching-ux · manual, local round/offset handoff with no match or player inference.
+const handoff = new BundleHandoff({
+  transport: () => transport,
+  read: (file, preview) => reader.read([file], data => { workspace.ariaBusy = 'false'; message(); preview(data) }),
+  install: (replay, time) => { install(replay); transport.jump(time) },
+})
+
 fileControls({
-  replay: files => reader.read(files),
+  replay: files => { handoff.close(); reader.read(files) },
   image: file => maps.open(file).then(syncLayers),
   calibration: file => maps.import(file),
   error,
@@ -413,7 +421,7 @@ document.addEventListener('click', event => {
 })
 
 window.onkeydown = e => {
-  if (dialog.open || e.defaultPrevented || e.isComposing) return
+  if (dialog.open || handoff.open || e.defaultPrevented || e.isComposing) return
   const key = shortcutKey(e)
   if (e.repeat && /^(?:escape|\?|h|\d)$/.test(key)) return
   if (e.key === 'Escape') {
@@ -467,7 +475,7 @@ window.onkeydown = e => {
 document.body.classList.toggle('pending', !!requested)
 install(new Replay(demo(demoMap)), true, !!requested)
 document.addEventListener('visibilitychange', () => transport.resumeClock())
-window.addEventListener('pagehide', () => reader.cancel())
+window.addEventListener('pagehide', () => { handoff.close(); reader.cancel() })
 window.addEventListener('pageshow', e => { if (e.persisted) showAfterLoadError() })
 window.addEventListener('online', () => {
   if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()

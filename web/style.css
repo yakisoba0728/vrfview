@@ -999,3 +999,10 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 .raw-actions button { white-space: normal; overflow-wrap: anywhere; }
 #tools button:focus-visible { outline-offset: -3px; }
 body:has(#single-keys:not(:checked)) :is(#keys [data-single], #keys [data-single] + dd, #jump-controls kbd) { display: none; }
+.recording { margin-block: 10px; border-block: 1px solid var(--line); padding-block: 6px; }
+.recording small { color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
+#handoff { width: min(440px, calc(100vw - 24px)); padding: 16px; overflow-wrap: anywhere; }
+#handoff p { margin: 10px 0; color: var(--muted); line-height: 1.5; }
+#handoff #handoff-warning { color: var(--gold); }
+#handoff #handoff-offset { color: var(--mint); }
+#handoff button, .recording button { min-height: 44px; white-space: normal; }

@@ -1,3 +1,9 @@
+import { recordingLine } from './details.js'
+import { rawCandidate } from './file-format.js'
+import type { Bundle, Round } from './model.js'
+import { Replay } from './playback.js'
+import { inRound, preciseTime } from './time.js'
+import type { Transport } from './transport.js'
 import type { Status } from './wasm-drop/types.js'
 import { language, t } from './i18n.js'
 import { button, el, input, setText } from './ui.js'
@@ -125,4 +131,96 @@ export class ImportStrip {
   }
 
   localize() { if (this.state) this.show(this.state) }
+}
+
+type Moment = { round: number, offset: number }
+export function resumeTime(rounds: Round[], { round, offset }: Moment) {
+  const index = round - 1, start = rounds[index]?.start
+  if (start === undefined || !Number.isSafeInteger(offset) || offset < 0) return
+  const time = start + offset
+  return Number.isSafeInteger(time) && inRound(rounds, index, time) ? time : undefined
+}
+
+type SwitchHost = {
+  transport(): Transport
+  read(file: File, preview: (data: Bundle) => void): void
+  install(replay: Replay, time: number): void
+}
+
+/** Keep the old installation (including its ink) until an explicit choice after validation. */
+export class BundleHandoff {
+  private dialog = el<HTMLDialogElement>('handoff')
+  private candidate?: Replay
+  private moment?: Moment
+
+  constructor(private host: SwitchHost) {
+    for (const entry of document.querySelectorAll<HTMLButtonElement>('[data-enriched]')) {
+      entry.onclick = () => {
+        if (el('workspace').ariaBusy === 'true') return
+        const transport = host.transport()
+        transport.play(false)
+        const { round, t } = transport.frame()
+        this.moment = { round: round.number, offset: Math.floor(t - round.start) }
+        this.show()
+      }
+    }
+    const picker = input('enriched-file')
+    button('handoff-pick').onclick = () => picker.click()
+    picker.onchange = () => {
+      const file = picker.files?.[0]
+      picker.value = ''
+      if (!file || !this.dialog.open || this.candidate || !this.moment) return
+      if (rawCandidate(file.name) || !/\.(json|gz)$/i.test(file.name)) {
+        el('handoff-source').hidden = false
+        setText('handoff-source', t('filesError'))
+        return
+      }
+      const point = this.moment
+      this.close()
+      host.read(file, data => {
+        const candidate = new Replay(data)
+        this.moment = point
+        this.candidate = candidate
+        this.show()
+      })
+    }
+    button('handoff-start').onclick = () => this.accept(false)
+    button('handoff-resume').onclick = () => this.accept(true)
+    button('handoff-cancel').onclick = this.dialog.oncancel = () => this.close()
+  }
+
+  get open() { return this.dialog.open }
+
+  close() {
+    this.candidate = this.moment = undefined
+    this.dialog.close()
+    setText('handoff-source', '')
+    setText('handoff-offset', '')
+    setText('handoff-resume', '')
+  }
+
+  private show() {
+    const data = this.candidate?.data, point = this.moment!
+    const available = !data || resumeTime(data.rounds, point) !== undefined
+    setText('handoff-art', t(input('assets').checked ? 'artEnabled' : 'artDisabled'))
+    el('handoff-source').hidden = button('handoff-start').hidden = !data
+    setText('handoff-source', data ? recordingLine(data, undefined, undefined, input('hide-results').checked) : '')
+    const cue = t('resumeHere', point.round, preciseTime(point.offset))
+    setText('handoff-offset', available ? data ? '' : cue : t('invalidResume'))
+    setText('handoff-resume', cue)
+    button('handoff-resume').hidden = !data || !available
+    button('handoff-pick').hidden = !!data
+    this.dialog.showModal()
+    this.dialog.scrollTop = 0
+  }
+
+  private accept(resume: boolean) {
+    const replay = this.candidate
+    if (!replay || !this.moment || !this.dialog.open) return
+    const time = resume ? resumeTime(replay.data.rounds, this.moment) : replay.data.rounds[0].start
+    if (time === undefined) return
+    this.close()
+    this.host.install(replay, time)
+    el('board').focus({ preventScroll: true })
+  }
 }
