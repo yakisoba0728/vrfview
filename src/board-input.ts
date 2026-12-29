@@ -75,6 +75,11 @@ export class BoardInput {
       else if (click) this.choose(q, e.pointerType === 'touch')
       ui.refresh()
     }, { signal })
+    // On short maps the new menu can cover the tap. Suppress the compatibility click
+    // from that touch only, leaving the next touch on a menu button intact.
+    canvas.addEventListener('touchend', e => {
+      if (!this.choices.hidden) e.preventDefault()
+    }, { signal, passive: false })
     const cancel = (e: PointerEvent) => {
       if (this.pointer?.id !== e.pointerId) return
       this.cancel()

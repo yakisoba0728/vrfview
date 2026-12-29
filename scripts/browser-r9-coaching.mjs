@@ -92,7 +92,7 @@ async function privacy({ load, resize, click, select, ready, js, text, value, t,
   assert.ok(await js('!document.getElementById("assets").checked'))
 }
 
-async function mapClicks({ js, load, click, select, ready, seekTime, rect, clickAt, touch, value, text, t, key, check, tick }) {
+async function mapClicks({ js, load, click, select, ready, seekTime, rect, clickAt, touch, point: buttonPoint, value, text, t, key, check, tick }) {
   const data = drill()
   data.map.name = 'Overlaps'
   await load(data)
@@ -130,7 +130,7 @@ async function mapClicks({ js, load, click, select, ready, seekTime, rect, click
   await seekTime(1500)
   await ready()
   await shared(touch)
-  await click('#player-choices [data-player="2"]')
+  await touch(...await buttonPoint('#player-choices [data-player="2"]'))
   assert.equal(await value('seek'), '1500')
   assert.ok((await text('following')).includes('2'))
   await click('#reset')
@@ -151,7 +151,7 @@ async function mapClicks({ js, load, click, select, ready, seekTime, rect, click
   await click('#review-apply')
   await ready()
   await shared(touch)
-  await click('#player-choices [data-cell]')
+  await touch(...await buttonPoint('#player-choices [data-cell]'))
   assert.equal(await value('seek'), '0')
   await ready()
   await seekTime(1500)
@@ -1244,7 +1244,12 @@ async function suite(client, host, lang) {
     assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'))
   }
   await privacy(a)
-  await mapClicks(a)
+  for (const size of sizes) {
+    await resize(...size)
+    await mapClicks(a)
+    await a.key('Escape')
+  }
+  await resize(1280, 720)
   await presets(a)
   await drafts(a)
   await rawImport(a, host, client)
