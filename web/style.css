@@ -1135,7 +1135,8 @@ body:has(#map-inspection:not([hidden])) footer { visibility: hidden; }
 }
 @container (max-width: 309px) and (max-height: 212px) {
   #zoom { padding: 1px; right: 4px; }
-  #following { max-width: calc(100% - 193px); padding-inline: 3px; }
+  #following { max-width: calc(100% - 193px); padding-inline: 3px; grid-template-columns: minmax(0, 1fr); }
+  #following strong { white-space: normal; overflow-wrap: anywhere; font-size: 10px; }
 }
 
 /* The inspector keeps its selection, form state and scroll offset behind the action sheet. */
