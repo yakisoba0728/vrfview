@@ -17,7 +17,7 @@ import { BundleHandoff, fileControls, ImportStrip } from './file-controls.js'
 import { MapControls } from './map-controls.js'
 import type { Origin } from './wasm-drop/types.js'
 import { ReplayReader } from './reader.js'
-import { Transport } from './transport.js'
+import { BookmarkControls, Transport } from './transport.js'
 import { roundEntry } from './time.js'
 import { Replay } from './playback.js'
 import type { Heat } from './playback.js'
@@ -34,7 +34,7 @@ let reviewUI: typeof import('./review/panel.js') | undefined
 let generation = 0
 let animation = 0, toastTimeout = 0
 let imageryDirty = false
-let pointer: BoardInput, utility: UtilityLayers
+let pointer: BoardInput, utility: UtilityLayers, bookmarks: BookmarkControls
 const assetKey = 'vrfview:runtime-imagery'
 let assetsEnabled = !query.getAll('assets').includes('off')
 try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
@@ -77,6 +77,7 @@ function render(now: number) {
   }
   const frame = transport.tick(now)
   coaching.watch(frame)
+  bookmarks.watch(frame)
   evidence?.watch(frame)
   const timeline = hud.timeline.measure()
   board.draw(frame, now)
@@ -196,6 +197,7 @@ function switchLanguage() {
   evidence?.localize()
   maps.localize()
   transport.localize()
+  bookmarks.localize()
   syncLayers()
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
   el('tip').hidden = true
@@ -240,6 +242,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
     seek: time => { coaching.seek(time); evidence?.clear() },
     playing: () => { coaching.invalidateFrame(); evidence?.clear() },
   }, start)
+  bookmarks = new BookmarkControls(board, transport, message)
   utility = new UtilityLayers(board, syncLayers, () => message('layerUnavailable'))
   evidence = reviewUI && new reviewUI.EvidencePanel(board, transport, refresh, () => { utility.custom(); syncLayers() })
   maps = new MapControls(board, {
@@ -449,7 +452,7 @@ document.addEventListener('click', event => {
 window.onkeydown = e => {
   if (dialog.open || handoff.open || e.defaultPrevented || e.isComposing || el('event-jumps').matches(':popover-open')) return
   const key = shortcutKey(e)
-  if (e.repeat && /^(?:escape|\?|[hsgwt]|\d)$/.test(key)) return
+  if (e.repeat && /^(?:escape|\?|[hsgwtm]|\d)$/.test(key)) return
   if (e.key === 'Escape') {
     if (strip.escape()) { e.preventDefault(); return }
     if (pointer.dismiss()) return
@@ -487,6 +490,7 @@ window.onkeydown = e => {
   else if (key === 'p') button('plant').click()
   else if (key === 'u') transport.navigate('utility', e.shiftKey ? -1 : 1)
   else if (key === 'f') button('first-hit').click()
+  else if (key === 'm') button('bookmark-toggle').click()
   else if (key === 'b') button('lead-in').click()
   else if (key === ',' || key === '.') transport.navigate('marker', key === ',' ? -1 : 1)
   else if (key === '[' || key === ']') transport.step(key === '[' ? -1 : 1)

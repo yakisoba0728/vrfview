@@ -467,6 +467,18 @@ export const messages = {
   restoreHint: ['Restore smoke, walls, ground, cells and traps. Ability icons and heat stay separate.',
     '연막, 장벽, 지면 효과, 세부 범위, 함정을 복원합니다. 스킬 아이콘과 히트맵은 별도로 유지됩니다.'],
   layerUnavailable: ['This layer is unavailable in this recording.', '이 기록에서는 해당 레이어를 사용할 수 없습니다.'],
+  bookmarks: ['Drill bookmarks', '연습 북마크'],
+  toggleBookmark: ['Bookmark this moment', '현재 시점 북마크'],
+  prevBookmark: ['Previous bookmark', '이전 북마크'],
+  nextBookmark: ['Next bookmark', '다음 북마크'],
+  bookmarkHelp: ['Up to 64 bookmarks in this recording. They stay in this tab and clear on replacement or reload.',
+    '이 기록에 북마크를 최대 64개까지 만들 수 있습니다. 이 탭에만 보관되며 파일을 바꾸거나 새로고침하면 사라집니다.'],
+  bookmarkAdded: ['Bookmark added.', '북마크를 추가했습니다.'],
+  bookmarkRemoved: ['Bookmark removed.', '북마크를 삭제했습니다.'],
+  bookmarkFull: ['64 bookmarks saved. Remove one before adding another.', '북마크가 64개입니다. 하나를 삭제한 뒤 추가하세요.'],
+  bookmarkEvent: ['Event {0}', '이벤트 {0}'],
+  bookmarkEmpty: ['No visible bookmarks.', '표시할 북마크가 없습니다.'],
+  deleteMark: ['Delete', '삭제'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

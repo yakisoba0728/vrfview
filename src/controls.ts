@@ -105,6 +105,7 @@ const keys: [MessageKey, string[]][] = [
   ['jumpLive', ['V']], ['firstHit', ['F']], ['jumpPlant', ['P']], ['nextKill', ['K']], ['leadIn', ['B']], ['nextMarker', [',', '.']],
   ['nextUtility', ['U']], ['prevUtility', ['Shift', 'U']], ['laterPlant', ['Shift', 'P']],
   ['shortcutRound', ['←', '→']], ['shortcutFollow', ['1–9', '0']], ['shortcutReset', ['R']],
+  ['toggleBookmark', ['M']],
   ['toggleSmokes', ['S']], ['toggleWalls', ['W']], ['toggleGround', ['G']], ['toggleTraps', ['T']],
   ['shortcutHeat', ['H']], ['shortcutUndo', ['Ctrl / ⌘', 'Z']], ['shortcutClose', ['Esc']], ['shortcutHelp', ['?']],
 ]

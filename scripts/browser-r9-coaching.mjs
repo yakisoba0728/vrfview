@@ -905,6 +905,126 @@ async function isolation(a) {
   await key('Escape')
 }
 
+async function bookmarks(a) {
+  const { js, key, load, file, click, text, check, field, value, seekTime, select, ready, resize, t } = a
+  await resize(1280, 720)
+  await load(tiedDrill())
+  await click('#map-settings')
+  await click('#review')
+  await ready()
+  const open = async () => {
+    if (await field('review-panel', 'hidden')) { await click('#map-settings'); await click('#review') }
+    await select('#review-page', 'bookmarks')
+  }
+  const focus = () => js('document.getElementById("board").focus()')
+  const count = () => js('document.querySelectorAll("#bookmark-list li").length')
+  const exported = async () => {
+    await select('#review-page', 'output')
+    await check('!!document.getElementById("view-create") && !document.getElementById("view-create").disabled')
+    await click('#view-create')
+    const code = await value('view-text')
+    assert.ok(code.startsWith('#review=1'))
+    await select('#review-page', 'summary')
+    await ready()
+    const report = await js(`(async()=>{
+      const click=HTMLAnchorElement.prototype.click, create=URL.createObjectURL
+      let result
+      try {
+        URL.createObjectURL=blob=>{ result=blob.text();return create(blob) }
+        HTMLAnchorElement.prototype.click=()=>{}
+        document.getElementById('review-export').click()
+      } finally { HTMLAnchorElement.prototype.click=click;URL.createObjectURL=create }
+      return result
+    })()`)
+    assert.ok(report && !/bookmark/i.test(report))
+    return [code, report, await text('provenance'), await js('JSON.stringify([localStorage,sessionStorage])')]
+  }
+  const baseline = await exported()
+  await open()
+  assert.equal(await count(), 0)
+  await focus()
+  await key('u')
+  const first = await text('spotlight')
+  await key('m')
+  await key('u')
+  const second = await text('spotlight')
+  await key('m')
+  await seekTime(730)
+  await click('#bookmark-toggle')
+  assert.equal(await count(), 3)
+  assert.ok((await text('bookmark-list')).includes(t('bookmarkEvent', 3)))
+  assert.ok((await text('bookmark-list')).includes(t('bookmarkEvent', 4)))
+  assert.ok((await text('bookmark-list')).includes('0:00.730'))
+  assert.equal(await field('bookmark-next', 'disabled'), true)
+  for (const size of sizes) {
+    await resize(...size)
+    assert.ok(await js(`(()=>{
+      const ticks=[...document.querySelectorAll('#bookmark-ticks i')]
+      const track=document.getElementById('timeline').getBoundingClientRect()
+      const r=ticks[2].getBoundingClientRect(), x=r.x+r.width/2
+      return ticks.length===3 && getComputedStyle(ticks[2]).pointerEvents==='none' &&
+        getComputedStyle(ticks[2]).backgroundColor==='rgba(0, 0, 0, 0)' && r.bottom<=track.y+0.1 &&
+        Math.abs(x-track.x-(5+(track.width-10)*730/12000))<1 &&
+        document.getElementById('review-panel').scrollWidth<=document.getElementById('review-panel').clientWidth
+    })()`), 'hollow ticks outside event lanes at ' + size)
+  }
+  await click('#bookmark-prev')
+  assert.equal(await value('seek'), '200')
+  assert.equal(await text('spotlight'), second)
+  await click('#bookmark-prev')
+  assert.equal(await text('spotlight'), first)
+  assert.ok(await field('bookmark-prev', 'disabled'))
+  await click('#bookmark-next')
+  assert.equal(await text('spotlight'), second)
+  await js(`(async()=>{
+    const proto=(await import('./transport.js')).Transport.prototype, tick=proto.tick
+    window.setupTimes=[]
+    proto.tick=function(now){const f=tick.call(this,now);setupTimes.push(f.t);return f}
+    window.stopTimes=()=>{proto.tick=tick}
+  })()`)
+  await key('b')
+  await check('document.getElementById("seek").value==="200" && !document.getElementById("spotlight").hidden')
+  assert.equal(await text('spotlight'), second)
+  assert.ok(await js('setupTimes.includes(0)'))
+  await js('stopTimes()')
+  await click('[data-mark="0"][data-action=lead]')
+  await check('document.getElementById("seek").value==="200" && !document.getElementById("spotlight").hidden')
+  assert.equal(await text('spotlight'), first)
+  await js('document.querySelector("[data-mark=\\\"0\\\"][data-action=remove]").focus()')
+  await key('Enter')
+  assert.equal(await count(), 2)
+  assert.deepEqual(await js('[document.activeElement.dataset.mark,document.activeElement.dataset.action]'), ['0', 'remove'])
+  assert.ok(!(await text('bookmark-list')).includes(t('bookmarkEvent', 3)))
+  await seekTime(100)
+  await ready()
+  assert.deepEqual(await exported(), baseline, 'marks stay out of codes, reports, storage and diagnostics')
+  await open()
+  await click('#hide-results')
+  assert.equal(await count(), 0)
+  assert.equal(await js('document.getElementById("bookmark-ticks").childElementCount'), 0)
+  await seekTime(200)
+  assert.equal(await count(), 1)
+  await click('#bookmark-next')
+  assert.equal(await text('spotlight'), second)
+  assert.equal(await field('bookmark-next', 'disabled'), true)
+  await click('#hide-results')
+  assert.equal(await count(), 2)
+  await file('#file', [generatedRaw(48 * 1024 ** 2)])
+  await check('document.getElementById("raw-import").dataset.stage==="confirm"')
+  await key('Escape')
+  assert.equal(await count(), 2)
+  await click('[data-mark="0"][data-action=jump]')
+  assert.equal(await text('spotlight'), second)
+  await focus()
+  await key('m')
+  assert.equal(await count(), 1)
+  await load(drill())
+  await open()
+  assert.equal(await count(), 0)
+  assert.equal(await js('document.getElementById("bookmark-ticks").childElementCount'), 0)
+  await key('Escape')
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -927,6 +1047,7 @@ async function suite(client, host, lang) {
   await bundleImport(a, host, client)
   await eventSteps(a)
   await isolation(a)
+  await bookmarks(a)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

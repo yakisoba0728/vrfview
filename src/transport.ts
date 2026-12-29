@@ -4,10 +4,10 @@ import { svg } from './glyphs.js'
 import type { Hud } from './hud.js'
 import { t } from './i18n.js'
 import type { MessageKey } from './i18n.js'
-import type { JumpKind } from './playback.js'
+import type { Frame, JumpKind } from './playback.js'
 import type { ReplayEvent } from './model.js'
 import { speeds } from './playback.js'
-import { lastSeekTime, liveStart, roundIndex } from './time.js'
+import { lastSeekTime, liveStart, preciseTime, roundIndex } from './time.js'
 import { active, button, el, input, select, setDisabled } from './ui.js'
 
 type Controls = { message?: (key: MessageKey) => void, refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean, playing?: () => void, seek?: (time: number) => void }
@@ -164,6 +164,14 @@ export class Transport {
     this.ui.showStage()
   }
 
+  goToMark(mark: Bookmark, lead: boolean) {
+    if (this.ui.blocked()) return
+    const { replay } = this.board
+    const time = replay.data.rounds[mark.round].start + mark.offset
+    this.jump(time, mark.ordinal === undefined ? undefined : replay.events[mark.round][mark.ordinal])
+    if (lead) this.replayLead()
+  }
+
   private replayLead() {
     const cue = this.lead ?? { time: this.time, event: this.board.selectedEvent }
     const start = this.board.replay.data.rounds[this.index].start
@@ -259,5 +267,142 @@ export class Transport {
       timeline.hide()
     }
     slider.onpointerleave = () => { if (!drag) timeline.hide() }
+  }
+}
+
+type Bookmark = { round: number, offset: number, ordinal?: number }
+const order = (a: Bookmark, b: Bookmark) =>
+  a.round - b.round || a.offset - b.offset || (a.ordinal ?? -1) - (b.ordinal ?? -1)
+
+/** One installation owns these numeric cues. They never become part of the replay or coaching data. */
+export class Bookmarks {
+  readonly entries: Bookmark[] = []
+
+  position(mark: Bookmark) {
+    let lo = 0, hi = this.entries.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (order(this.entries[mid], mark) < 0) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+
+  visible(mark: Bookmark, hidden: boolean) {
+    return hidden ? this.position({ ...mark, ordinal: Infinity }) : this.entries.length
+  }
+
+  toggle(mark: Bookmark) {
+    const i = this.position(mark)
+    if (this.entries[i] && !order(this.entries[i], mark)) {
+      this.entries.splice(i, 1)
+      return 'bookmarkRemoved'
+    }
+    if (this.entries.length >= 64) return 'bookmarkFull'
+    this.entries.splice(i, 0, mark)
+    return 'bookmarkAdded'
+  }
+}
+
+export class BookmarkControls {
+  private readonly marks = new Bookmarks()
+  private readonly list = el('bookmark-list')
+  private readonly ticks = el('bookmark-ticks')
+  private visible = -1
+  private round = -1
+  private selected = -1
+
+  constructor(private board: Board, private transport: Transport, private notify: (key: MessageKey) => void) {
+    button('bookmark-toggle').onclick = () => this.toggle(this.here(transport.frame()))
+    button('bookmark-prev').onclick = () => this.move(-1)
+    button('bookmark-next').onclick = () => this.move(1)
+    this.list.onclick = e => {
+      const target = e.target instanceof Element && e.target.closest('button')
+      if (!target) return
+      const i = Number(target.dataset.mark), mark = this.marks.entries[i]
+      if (!mark || i >= this.marks.visible(this.here(transport.frame()), board.hideResults)) return
+      if (target.dataset.action === 'remove') {
+        this.toggle(mark)
+        const next = this.list.querySelectorAll<HTMLButtonElement>('[data-action=remove]')
+        const focus = next[Math.min(i, next.length - 1)] ?? button('bookmark-toggle')
+        focus.focus()
+      } else transport.goToMark(mark, target.dataset.action === 'lead')
+    }
+    this.localize()
+  }
+
+  private here(frame: Frame): Bookmark {
+    return { round: frame.index, offset: Math.floor(frame.t - frame.round.start),
+      ordinal: this.board.replay.ordinal(frame.index, this.board.selectedEvent) }
+  }
+
+  private toggle(mark: Bookmark) {
+    this.notify(this.marks.toggle(mark))
+    this.localize()
+  }
+
+  private move(step: -1 | 1) {
+    const current = this.here(this.transport.frame()), position = this.marks.position(current)
+    const here = this.marks.entries[position]
+    const index = step < 0 ? position - 1 : position + Number(!!here && !order(here, current))
+    const mark = this.marks.entries[index]
+    if (mark && index < this.marks.visible(current, this.board.hideResults)) {
+      this.transport.goToMark(mark, false)
+      this.list.querySelector<HTMLButtonElement>('[data-mark="' + index + '"]')?.focus()
+    }
+  }
+
+  localize() {
+    this.visible = -1
+    this.watch(this.transport.frame())
+  }
+
+  watch(frame: Frame) {
+    const { entries } = this.marks
+    if (!entries.length && !this.visible) return
+    const current = this.here(frame), count = this.marks.visible(current, this.board.hideResults)
+    const i = this.marks.position(current), same = i < count && !order(entries[i], current)
+    const selected = same ? i : -1
+    if (this.visible !== count || this.round !== frame.index) {
+      this.round = frame.index
+      // Match the scrubber’s 5px inset. Ticks stay outside its event lanes and hit testing.
+      this.ticks.replaceChildren(...entries.slice(0, count).filter(e => e.round === frame.index).map(mark => {
+        const tick = document.createElement('i')
+        tick.style.left = 100 * mark.offset / (frame.round.end - frame.round.start) + '%'
+        return tick
+      }))
+    }
+    if (this.visible !== count) {
+      this.visible = count
+      const focused = this.list.contains(document.activeElement)
+      this.list.replaceChildren(...entries.slice(0, count).map((entry, index) => this.row(entry, index)))
+      el('bookmark-empty').hidden = count !== 0
+      if (focused) button('bookmark-toggle').focus({ preventScroll: true })
+      this.selected = -2
+    }
+    if (selected !== this.selected) {
+      this.list.children[this.selected]?.removeAttribute('aria-current')
+      this.list.children[selected]?.setAttribute('aria-current', 'true')
+      this.selected = selected
+      active(button('bookmark-toggle'), same)
+    }
+    setDisabled('bookmark-prev', i === 0 || !count)
+    setDisabled('bookmark-next', i + Number(same) >= count)
+  }
+
+  private row(mark: Bookmark, index: number) {
+    const row = document.createElement('li')
+    const label = [t('round', mark.round + 1), preciseTime(mark.offset)]
+    if (mark.ordinal !== undefined) label.push(t('bookmarkEvent', mark.ordinal + 1))
+    const title = label.join(' · ')
+    for (const [action, text] of [['jump', title], ['lead', t('leadIn')], ['remove', t('deleteMark')]]) {
+      const node = document.createElement('button')
+      node.dataset.mark = String(index)
+      node.dataset.action = action
+      node.textContent = text
+      if (action !== 'jump') node.setAttribute('aria-label', text + ' · ' + title)
+      row.append(node)
+    }
+    return row
   }
 }

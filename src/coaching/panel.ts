@@ -528,6 +528,7 @@ export class CoachingPanel {
     el('review-scope').hidden = page !== 'scope'
     el('review-source').hidden = page !== 'scope' && page !== 'output'
     el('review-output').hidden = page !== 'output'
+    el('review-bookmarks').hidden = page !== 'bookmarks'
     if (page === 'output') void this.openOutput()
     else this.invalidateFrame()
     el('review-summary').hidden = page !== 'summary' || !s

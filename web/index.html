@@ -99,6 +99,7 @@
         <time id="elapsed" data-title="roundElapsed"></time>
         <div id="scrubber">
           <canvas id="timeline" aria-hidden="true"></canvas>
+          <div id="bookmark-ticks" aria-hidden="true"></div>
           <input type="range" id="seek" step="1" data-label="seek">
           <output id="tip" role="tooltip" hidden></output>
         </div>
@@ -173,6 +174,7 @@
         <option value="summary" data-i18n="reviewSummary"></option>
         <option value="economy" data-i18n="economyReview"></option>
         <option value="fights" data-i18n="reviewTrades"></option>
+        <option value="bookmarks" data-i18n="bookmarks"></option>
         <option value="output" data-i18n="reviewOutput"></option>
       </select>
       <p id="review-caption" role="status" aria-atomic="true"></p>
@@ -241,6 +243,16 @@
       </div>
       <div id="review-fight" hidden></div>
       <div id="review-series" hidden></div>
+      <div id="review-bookmarks" hidden>
+        <button class="wide" id="bookmark-toggle" data-i18n="toggleBookmark" aria-keyshortcuts="M"></button>
+        <div class="presets">
+          <button id="bookmark-prev" data-i18n="prevBookmark"></button>
+          <button id="bookmark-next" data-i18n="nextBookmark"></button>
+        </div>
+        <p data-i18n="bookmarkHelp"></p>
+        <small id="bookmark-empty" data-i18n="bookmarkEmpty"></small>
+        <ol id="bookmark-list" data-label="bookmarks"></ol>
+      </div>
       <div id="review-output" hidden></div>
     </section>
     <section class="panel analysis" id="evidence-panel" hidden>

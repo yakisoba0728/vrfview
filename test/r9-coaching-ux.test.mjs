@@ -8,7 +8,7 @@ import { resumeTime } from '../dist/file-controls.js'
 import { browserGlobal } from '../tests/browser-globals.mjs'
 import { synthetic } from '../tests/fixtures/review.mjs'
 import { Replay } from '../dist/playback.js'
-import { Transport } from '../dist/transport.js'
+import { Bookmarks, Transport } from '../dist/transport.js'
 import { shortcutKey } from '../dist/controls.js'
 import { setLanguage } from '../dist/i18n.js'
 import { failure, progress } from '../dist/wasm-drop/messages.js'
@@ -276,4 +276,22 @@ test('superseding a bundle during optional UI loading discards the pending insta
   gate.resolve()
   await pending
   assert.deepEqual(installed, [2])
+})
+
+test('bookmarks sort by round, millisecond and event identity, hide the future and cap the session', () => {
+  const marks = new Bookmarks()
+  const tied = [undefined, 0, 1].map(ordinal => ({ round: 1, offset: 250, ordinal }))
+  const later = { round: 2, offset: 1 }
+  for (const mark of [later, ...[...tied].reverse()]) assert.equal(marks.toggle(mark), 'bookmarkAdded')
+  assert.deepEqual(marks.entries, [...tied, later])
+  assert.equal(marks.visible(tied[0], true), 3)
+  assert.equal(marks.visible({ round: 1, offset: 249 }, true), 0)
+  assert.equal(marks.visible(tied[0], false), 4)
+  assert.equal(marks.toggle({ ...tied[1] }), 'bookmarkRemoved')
+  for (let i = 0; i < 61; i++) assert.equal(marks.toggle({ round: 0, offset: i }), 'bookmarkAdded')
+  assert.equal(marks.toggle(tied[1]), 'bookmarkFull')
+  assert.equal(marks.entries.length, 64)
+  assert.equal(marks.toggle(later), 'bookmarkRemoved')
+  assert.equal(marks.toggle(tied[1]), 'bookmarkAdded')
+  assert.equal(new Bookmarks().entries.length, 0)
 })
