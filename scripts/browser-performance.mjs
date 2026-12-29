@@ -242,7 +242,7 @@ async function frameBudget(scenario) {
   })
   timing.observe({ type: 'event', durationThreshold: 16 })
   const original = render
-  let previous, begin, end, index = 0
+  let previous, begin, end, origin, index = 0
   const update = () => {
     if (scenario === 'rapid reverse scrub') seek(46500 - 42 * index)
     if (scenario === 'paused ink') board.sketch.move([-1200 + 9 * index, Math.sin(index / 18) * 800])
@@ -252,8 +252,12 @@ async function frameBudget(scenario) {
     render = now => {
       // The last playing render has already queued its successor.
       if (index === warm + frames) return original(now)
+      // Keep the replay trajectory comparable even if one build misses
+      // frames under load. Scheduling and all measurements use real time.
+      origin ??= now
+      const playheadClock = origin + index * (1000 / 60)
       const t = performance.now()
-      original(now)
+      original(playheadClock)
       const duration = performance.now() - t
       if (index >= warm) {
         begin ??= t
@@ -278,6 +282,12 @@ async function frameBudget(scenario) {
     else update()
   })
   transport.play(false)
+  const finalTime = transport.frame().t
+  if (playing && !(finalTime > 32100 && finalTime < 47000)) throw new Error('Left the execute')
+  if (scenario === 'full-trail follow' && (board.follow !== 1 || board.trail !== 99999)) throw new Error('Follow inactive')
+  if (scenario === 'paused ink' && (!board.layers.drawings || board.sketch.draft?.points.length !== warm + frames))
+    throw new Error('Pen draft inactive')
+  if (scenario === 'rapid reverse scrub' && finalTime !== 46500 - 42 * (warm + frames - 1)) throw new Error('Scrub inactive')
   board.sketch.cancel()
   await next()
   await next()
@@ -357,7 +367,9 @@ async function budgetSource(root) {
     const { send, evaluate: js } = client
     const faults = []
     client.on('Runtime.exceptionThrown', () => faults.push('uncaught'))
+    let complete
     client.on('Runtime.bindingCalled', async ({ name, payload }) => {
+      if (name === 'budgetComplete') return complete?.(JSON.parse(payload))
       if (name !== 'budgetInput') return
       const down = payload !== '0'
       const key = down ? 'ArrowDown' : 'ArrowUp'
@@ -367,6 +379,7 @@ async function budgetSource(root) {
     })
     await send('Runtime.enable')
     await send('Runtime.addBinding', { name: 'budgetInput' })
+    await send('Runtime.addBinding', { name: 'budgetComplete' })
     await send('Page.navigate', { url: base + '/vrfview/?lang=en&assets=off&bundle=sample.vrfview.json.gz' })
     await check('document.getElementById("map-name")?.textContent==="Training grid" && !!window.frameBudget', 60000)
     return {
@@ -381,7 +394,21 @@ async function budgetSource(root) {
           'return c.width===Math.round(r.width*devicePixelRatio) && c.height===Math.round(r.height*devicePixelRatio)})')
       },
       async sample(scenario) {
-        const sample = await js('window.frameBudget(' + JSON.stringify(scenario) + ')')
+        // A slow software-rendered DPR 3 trial can outlive the 30 s CDP
+        // response deadline. Await one completion binding without polling.
+        const done = Promise.withResolvers()
+        complete = done.resolve
+        const timer = setTimeout(() => done.reject(new Error('Timed out in ' + scenario)), 120000)
+        let sample
+        try {
+          await js('void window.frameBudget(' + JSON.stringify(scenario) + ').then(' +
+            'x=>budgetComplete(JSON.stringify(x)),e=>budgetComplete(JSON.stringify({error:String(e)})))')
+          sample = await done.promise
+        } finally {
+          clearTimeout(timer)
+          complete = undefined
+        }
+        if (sample.error) throw new Error(sample.error)
         assert.equal(sample.frames, 300)
         assert.equal(sample.presses, 30)
         assert.equal(sample.changes, 30)
