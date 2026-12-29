@@ -1,6 +1,6 @@
 /** Exercise the production viewer with generated recordings. Monitor page and worker requests via CDP. */
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -9,6 +9,7 @@ import { guard, site } from './browser-drop-tools.mjs'
 import { controls } from './browser-tools.mjs'
 import { Camera, boundsOf, apply } from '../dist/geometry.js'
 import { Replay } from '../dist/playback.js'
+import { rawMessages } from '../dist/wasm-drop/messages.js'
 import { format } from '../dist/i18n.js'
 
 const sizes = [[320, 480], [931, 480], [1280, 720], [1920, 1080]]
@@ -271,6 +272,114 @@ async function drafts({ load, js, click, select, ready, field, text, value, chec
   assert.ok((await text('review-applied')).includes('R2–3, R6'))
 }
 
+function generatedRaw(size = 100, code = 1) {
+  const path = join(work, 'generated-' + ++counter + '.vrf')
+  writeFileSync(path, Buffer.from([code, 0, 1, 2]))
+  truncateSync(path, size)
+  return path
+}
+
+// Delay the transfer and validation independently without changing production deadlines.
+function observeImport() {
+  const post = Worker.prototype.postMessage, after = window.setTimeout
+  const history = window.importSteps = []
+  const read = id => document.getElementById(id)
+  const record = () => {
+    const label = read('raw-status').textContent
+    if (history.at(-1)?.[0] !== label) history.push([label, read('raw-progress').getAttribute('value')])
+  }
+  Worker.prototype.postMessage = function(message, ...rest) {
+    if (message.type === 'start') {
+      const receive = this.onmessage
+      this.onmessage = event => {
+        const data = event.data
+        if (data.type === 'progress' && data.phase < 3 && data.done === data.total) {
+          for (let done = 1; done < data.total; done++) {
+            receive({ data: { ...data, done } })
+            record()
+          }
+        }
+        receive(event)
+        record()
+      }
+    }
+    if (message.type === 'send') {
+      window.finishTransfer = () => post.call(this, message, ...rest)
+      return
+    }
+    if (message.type !== 'parse') post.call(this, message, ...rest)
+  }
+  window.setTimeout = (fn, ms, ...args) => {
+    if (ms === 60000) window.validationTimeout = fn
+    return after(fn, ms, ...args)
+  }
+  window.stopObservation = () => {
+    window.setTimeout = after
+    Worker.prototype.postMessage = post
+    delete window.finishTransfer
+    delete window.validationTimeout
+  }
+}
+
+async function rawImport({ js, file, t, resize, pointerClick, click, check, field, text, key, lang }, host, client) {
+  host.mode = 'mock'
+  const stage = s => check('!document.getElementById("raw-import").hidden && document.getElementById("raw-import").dataset.stage === "' + s + '"')
+  const start = await js('dropResults.starts')
+  for (const [i, size] of [48, 64].entries()) {
+    await resize(...sizes[i])
+    await file('#file', [generatedRaw(size * 1024 ** 2)])
+    await stage('confirm')
+    assert.equal(await js('dropResults.starts'), start)
+    assert.equal(await js('document.activeElement.id'), 'raw-cancel')
+    assert.equal(await text('raw-status'), t('rawLarge', size))
+    if (i) await key('Escape')
+    else await pointerClick('#raw-cancel')
+    assert.ok(await field('raw-import', 'hidden'))
+  }
+  const path = generatedRaw()
+  await js('(' + observeImport.toString() + ')()')
+  await file('#file', [path])
+  await stage('handoff')
+  assert.equal(await js('document.getElementById("raw-progress").hasAttribute("value")'), false)
+  const progress = await js('importSteps')
+  const label = key => rawMessages[key][lang === 'en' ? 0 : 1]
+  for (const key of ['evidence', 'motion']) {
+    const pass = progress.filter(([s]) => s.startsWith(label(key).split('{0}')[0]))
+    assert.equal(pass.length, 11, 'announce each decile only once')
+    assert.deepEqual(pass.at(-1), [label(key).replace('{0}', '100'), '100'])
+  }
+  assert.ok(progress.some(([s, v]) => s === label('build') && v === null))
+  assert.equal(await text('raw-status'), label('handoff'))
+  assert.equal(await js('document.getElementById("raw-progress").getAttribute("aria-labelledby")'), 'raw-status')
+  await js('finishTransfer()')
+  await stage('validate')
+  assert.equal(await text('raw-status'), label('validate'))
+  assert.equal(await js('document.getElementById("raw-progress").hasAttribute("value")'), false)
+  await js('validationTimeout();stopObservation()')
+  await stage('error')
+  assert.equal(await text('raw-status'), t('rawTimeout'))
+  assert.ok((await text('raw-last-step')).includes(label('validate')))
+  assert.equal(await field('raw-fallback', 'hidden'), false)
+  assert.equal(await text('raw-retry'), t('chooseAnother'))
+  await click('#language')
+  assert.ok((await text('raw-last-step')).includes(rawMessages.validate[lang === 'en' ? 1 : 0]))
+  await click('#language')
+  await js('document.getElementById("file").addEventListener("click",e=>{e.preventDefault();window.retryRequested=true},{once:true})')
+  await pointerClick('#raw-retry')
+  assert.ok(await js('window.retryRequested'))
+  await file('#file', [path])
+  await check('document.getElementById("raw-import").hidden && dropResults.ready.length > 0')
+  await client.settled()
+  assert.equal(await text('source'), t('partialReplay'))
+  await file('#file', [generatedRaw(100, 8)])
+  await stage('error')
+  assert.ok(await field('raw-fallback', 'hidden'))
+  assert.ok(!await js('document.body.innerText.includes("generated-") || document.body.innerText.includes("must never")'))
+  await key('Escape')
+  await client.settled()
+  await resize(1280, 720)
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -285,6 +394,7 @@ async function suite(client, host, lang) {
   await mapClicks(a)
   await presets(a)
   await drafts(a)
+  await rawImport(a, host, client)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

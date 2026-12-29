@@ -429,6 +429,8 @@ export const messages = {
   // R9 coaching-ux
   chooseMapTarget: ['Choose a map action', '지도에서 할 작업 선택'],
   firstInCell: ['First record in cell', '이 칸의 첫 기록'],
+  chooseAnother: ['Choose another file', '다른 파일 선택'],
+  lastStep: ['Last step · {0}', '마지막 단계 · {0}'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

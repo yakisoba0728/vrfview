@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { setLanguage } from '../dist/i18n.js'
+import { failure, progress } from '../dist/wasm-drop/messages.js'
 import { sameScope } from '../dist/coaching/filter.js'
 import { applyPreset } from '../dist/controls.js'
 
@@ -56,4 +58,19 @@ test('draft equivalence normalizes scope while keeping mode, current rounds and 
   }
   assert.ok(!sameScope(range, 'first', same, 'deaths'))
   assert.ok(sameScope({}, 'first', { rounds: 'all', team: 'all', side: 'all', playerIds: 'all' }, 'first'))
+})
+
+test('pass labels, indeterminate assembly and recovery allowlist use only localized fixed messages', () => {
+  for (const lang of ['en', 'ko']) {
+    setLanguage(lang)
+    const first = progress(1, 1, 1), second = progress(2, 1, 1), assembly = progress(3, 0, 0)
+    assert.equal(first.percent, 100)
+    assert.equal(second.percent, 100)
+    assert.notEqual(first.text(), second.text())
+    assert.equal(assembly.percent, undefined)
+    assert.doesNotMatch(assembly.text(), /%/)
+    for (const code of [1, 10, 11, 12, 14, 'module', 'unsupported', 'trap', 'worker']) assert.ok(failure(code).cli)
+    for (const code of [2, 3, 4, 5, 6, 7, 8, 9, 13, 15, 'invalid', 'gzip']) assert.ok(!failure(code).cli)
+  }
+  setLanguage('en')
 })

@@ -29,7 +29,7 @@ export function bundleUrl(raw: string, base: string) {
 
 type RawSlot = {
   id: number, stage: Stage, controller: AbortController
-  blob?: Blob, dispose?: () => void, timer?: number
+  blob?: Blob, dispose?: () => void, timer?: number, lastStep?: () => string
 }
 
 function supported() {
@@ -91,14 +91,19 @@ export class ReplayReader {
     if (!slot || slot.stage !== 'confirm') return
     const { signal } = slot.controller
     const current = () => slot === this.raw && slot.id === this.generation && !signal.aborted
-    const timeout = () => {
+    const fail = (state: Status) => {
       if (!current()) return
+      // Capture only the fixed localized progress label before retiring both workers.
+      const { stage: failedAt, lastStep } = slot
       this.cancel()
-      this.reject('rawTimeout', true)
+      if (this.events.raw) this.events.raw({ ...state, failedAt, lastStep })
+      else this.events.fail({ key: 'workerError', values: [] })
     }
+    const timeout = () => fail({ stage: 'error', text: () => t('rawTimeout'), cli: true })
     slot.stage = 'loading'
     slot.timer = setTimeout(() => { if (slot.stage === 'loading') timeout() }, 30000)
-    this.events.raw?.({ stage: 'loading', text: () => t('rawReading') })
+    slot.lastStep = () => t('rawReading')
+    this.events.raw?.({ stage: 'loading', text: slot.lastStep })
     try {
       if (!current()) return
       const { job } = await this.load()
@@ -109,14 +114,10 @@ export class ReplayReader {
           if (!current() || state.stage === 'error') return
           if (state.stage !== 'loading') clearTimeout(slot.timer)
           slot.stage = state.stage
+          slot.lastStep = state.text
           this.events.raw?.(state)
         },
-        fail: state => {
-          if (!current()) return
-          this.cancel()
-          if (this.events.raw) this.events.raw(state)
-          else this.events.fail({ key: 'workerError', values: [] })
-        },
+        fail,
         ready: data => {
           if (!current() || slot.stage !== 'validate') return
           this.cancel()
@@ -128,9 +129,7 @@ export class ReplayReader {
       slot.blob = undefined
       active.start(blob)
     } catch {
-      if (!current()) return
-      this.cancel()
-      this.reject('rawModule', true)
+      fail({ stage: 'error', text: () => t('rawModule'), cli: true })
     }
   }
 

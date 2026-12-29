@@ -339,10 +339,11 @@
   <div id="round-tip" role="tooltip" hidden></div>
   <div role="status" id="round-banner" hidden></div>
   <div role="status" id="toast" hidden></div>
-  <section id="raw-import" aria-labelledby="raw-status" hidden>
+  <section id="raw-import" aria-labelledby="raw-status" aria-describedby="raw-last-step" hidden>
     <div class="raw-copy">
       <span id="raw-status" role="status" aria-live="polite" aria-atomic="true"></span>
       <b aria-hidden="true" id="raw-message"></b>
+      <p id="raw-last-step" hidden></p>
       <progress id="raw-progress" max="100" aria-labelledby="raw-status"></progress>
       <p id="raw-privacy" data-i18n="rawPrivacy"></p>
       <div id="raw-fallback" hidden>
@@ -353,6 +354,7 @@
     <div class="raw-actions">
       <button type="button" id="raw-cancel" data-i18n="cancel"></button>
       <button type="button" class="primary" id="raw-continue" data-i18n="rawContinue" hidden></button>
+      <button type="button" class="primary" id="raw-retry" data-i18n="chooseAnother" hidden></button>
       <button type="button" id="raw-dismiss" data-i18n="close" hidden></button>
     </div>
   </section>

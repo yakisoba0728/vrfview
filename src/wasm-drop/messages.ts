@@ -3,9 +3,12 @@ import type { Failure, Phase, Status } from './types.js'
 
 export const rawMessages = {
   loading: ['Loading the local replay decoder…', '이 기기에서 사용할 리플레이 디코더를 불러오는 중입니다…'],
-  evidence: ['Decoding player and round data… {0}%', '플레이어와 라운드 정보를 해석하는 중입니다… {0}%'],
-  motion: ['Decoding movement… {0}%', '이동 기록을 해석하는 중입니다… {0}%'],
-  build: ['Building and checking the replay…', '리플레이를 구성하고 확인하는 중입니다…'],
+  decode: ['Preparing the two passes…', '두 단계의 분석을 준비하는 중입니다…'],
+  evidence: ['Pass 1 of 2 · Round data · {0}%', '1/2단계 · 라운드 정보 · {0}%'],
+  motion: ['Pass 2 of 2 · Movement · {0}%', '2/2단계 · 이동 기록 · {0}%'],
+  build: ['Assembling the replay…', '리플레이 구성 중…'],
+  handoff: ['Transferring the replay for checks…', '검증을 위해 리플레이 전송 중…'],
+  validate: ['Validating the replay…', '리플레이 검증 중…'],
   3: ['The .vrf file is incomplete or has an invalid format.', '.vrf 파일의 내용이 일부 없거나 형식이 올바르지 않습니다.'],
   4: ['This replay version is unsupported.', '이 버전의 리플레이는 지원하지 않습니다.'],
   5: ['Encrypted replays are unsupported.', '암호화된 리플레이는 지원하지 않습니다.'],

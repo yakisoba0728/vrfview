@@ -1,5 +1,5 @@
 import type { Status } from './wasm-drop/types.js'
-import { language } from './i18n.js'
+import { language, t } from './i18n.js'
 import { button, el, input, setText } from './ui.js'
 
 type FileHandlers = {
@@ -61,12 +61,14 @@ export class ImportStrip {
   private cancel = button('raw-cancel')
   private proceed = button('raw-continue')
   private dismiss = button('raw-dismiss')
+  private retry = button('raw-retry')
   private state?: Status
   private announced = ''
   private opener?: HTMLElement
 
   constructor(confirm: () => void, close: (cancelled: boolean) => void) {
     this.proceed.onclick = () => confirm()
+    this.retry.onclick = () => input('file').click()
     this.dismiss.onclick = this.cancel.onclick = () => close(this.state?.stage !== 'error')
   }
 
@@ -106,6 +108,8 @@ export class ImportStrip {
       this.announced = milestone
       setText('raw-status', label)
     }
+    setText('raw-last-step', state.lastStep ? t('lastStep', state.lastStep()) : '')
+    el('raw-last-step').hidden = !state.lastStep
     this.progress.hidden = prompt || error
     if (state.percent === undefined) this.progress.removeAttribute('value')
     else this.progress.value = state.percent
@@ -113,7 +117,8 @@ export class ImportStrip {
     el('raw-fallback').hidden = !state.cli
     this.proceed.hidden = !prompt
     this.cancel.hidden = error
-    this.dismiss.hidden = !error
+    this.dismiss.hidden = this.retry.hidden = !error
+    if (opening && error) this.retry.focus({ preventScroll: true })
     if (opening && prompt || focused && document.activeElement === this.proceed && !prompt) {
       this.cancel.focus({ preventScroll: true })
     }
