@@ -8,7 +8,7 @@ import type { Point, ReplayEvent } from '../model.js'
 import type { Frame } from '../playback.js'
 import type { Observation } from '../review/observations.js'
 import type { Transport } from '../transport.js'
-import { preciseTime, roundIndex } from '../time.js'
+import { preciseTime } from '../time.js'
 import type { TradeFilter } from './trades.js'
 import { button, el, input, select, setText } from '../ui.js'
 import { framePath, normalizeFilter, sameScope } from './filter.js'
@@ -96,7 +96,6 @@ export class CoachingPanel {
       this.resetContext()
       this.page = this.panel.scrollTop = 0
       this.content()
-      this.showFight(true)
       this.ui.refresh()
     })
     on('review-trade-filter', 'change', () => { this.page = 0; this.content(); this.ui.refresh() })
@@ -261,7 +260,6 @@ export class CoachingPanel {
     mode.replaceChildren(...Object.entries(heatLabels).map(([value, key]) => new Option(t(key), value)))
     mode.value = chosen || 'first'
     this.content()
-    this.showFight(true)
   }
 
   private resetContext() {
@@ -570,11 +568,14 @@ export class CoachingPanel {
     node.replaceChildren()
     if (series.contains(node)) series.before(node)
     if (e?.kind !== 'kill' || !e.p || !e.target || !this.board.replay.lives.credited.has(e) ||
-        !this.runtime || this.panel.hidden || select('review-page').value !== 'fights') return
-    if (this.contextRound && (!this.snapshot?.rounds.includes(this.contextRound) ||
-        roundIndex(this.board.replay.data.rounds, e.t) + 1 !== this.contextRound)) return
+        !this.runtime || this.panel.hidden || series.hidden || select('review-page').value !== 'fights') return
     const id = this.board.replay.killIndex.get(e)
-    if (select('review-trade-filter').value !== 'all' && !series.querySelector('[data-kill="' + id + '"]')) return
+    if (id === undefined || !this.snapshot) return
+    // A selected event can outlive its applied round, side or player scope. Keep off-page details
+    // only in the full list, and only when the event is still an included loss or reply.
+    if (!series.querySelector('[data-kill="' + id + '"]') &&
+        (select('review-trade-filter').value !== 'all' || !this.snapshot.trades.losses.some(row =>
+          (!this.contextRound || row.round === this.contextRound) && (row.lossIndex === id || row.replyIndex === id)))) return
     const f = this.runtime.api.fight(this.board.replay, e, this.board.hideResults ? e.t : Infinity)
     this.board.fightGuide = { event: e, fight: f }
     // Keep details after the selected row's actions so returning does not push the link off screen.
@@ -619,7 +620,11 @@ export class CoachingPanel {
       ? this.importing ? t(this.importing) : this.imported?.describe(this.board.replay.data, s, false) ?? '' : ''
     imported.hidden = !imported.textContent
     this.cellText()
-    if (!s || !this.runtime) { setText('review-caption', t(this.warning ?? 'reviewBuilding')); return }
+    if (!s || !this.runtime) {
+      this.showFight(true)
+      setText('review-caption', t(this.warning ?? 'reviewBuilding'))
+      return
+    }
     const { economy, pageSize, summary, tradeRows, trades } = this.runtime.view
     if (this.baseline?.scope.individual && this.filter.playerIds?.length === 0) {
       setText('review-caption', t('reviewPickNew'))
