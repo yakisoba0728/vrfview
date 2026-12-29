@@ -347,28 +347,57 @@ def _destination(dest, inputs):
         raise ExportError("native output conflicts with an input")
 
 
-def pack_native(replay: Path, dest: Path, executable: str, hz: int):
+def _binding(backend):
+    if backend == "cli":
+        return None
+    if backend not in ("auto", "py"):
+        raise ExportError("unknown native backend")
+    try:
+        from vrfkit import to_vrfview_bytes
+    except (ImportError, OSError):
+        to_vrfview_bytes = None
+    if callable(to_vrfview_bytes):
+        return to_vrfview_bytes
+    if backend == "py":
+        raise ExportError("vrfkit Python binding unavailable. Install vrfkit-py or use --backend cli")
+    return None
+
+
+def _project(binding, replay, stage, hz, compressed):
+    # Never retry a decode or a rejected document under a different producer.
+    try:
+        data = binding(replay.resolve(), sample_hz=hz, gzip=compressed)
+    except Exception:  # noqa: BLE001 - binding errors can carry private input details.
+        raise ExportError("vrfkit Python projection failed") from None
+    _check(type(data) is bytes and len(data) <= MAX_ENCODED)
+    with stage.open("xb") as sink:
+        sink.write(data)
+
+
+def pack_native(replay: Path, dest: Path, executable: str, hz: int, *, backend="cli"):
     if type(hz) is not int or not 0 <= hz <= 1000:
         raise ExportError("native sample rate must be between 0 and 1000")
+    binding = _binding(backend)
     binary = shutil.which(executable)
-    if not binary:
+    if binding is None and not binary:
         raise ExportError("vrfkit unavailable. Set --vrfkit-bin or check PATH")
     if not replay.is_file():
         raise ExportError("choose a readable replay")
-    # Pin the actual program selected during preflight, even with a
-    # relative PATH entry. Do not search PATH again at process creation.
-    binary = os.path.abspath(binary)
-    inputs = (replay, Path(binary))
+    inputs = (replay, Path(binary)) if binary else (replay,)
     _destination(dest, inputs)
     dest.parent.mkdir(parents=True, exist_ok=True)
     compressed = dest.suffix.casefold() == ".gz"
-    command = [binary, "vrfview", "--sample-hz", str(hz)]
-    if compressed:
-        command.append("--gzip")
-    command.extend(["--", str(replay.resolve())])
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".vrfview-") as work:
         stage = Path(work) / "bundle"
-        _capture(command, stage)
+        if binding is None:
+            # Pin the program selected during preflight, even with a relative PATH entry.
+            command = [os.path.abspath(binary), "vrfview", "--sample-hz", str(hz)]
+            if compressed:
+                command.append("--gzip")
+            command.extend(["--", str(replay.resolve())])
+            _capture(command, stage)
+        else:
+            _project(binding, replay, stage, hz, compressed)
         try:
             summary = _validate(_document(stage, compressed), hz)
         except (
