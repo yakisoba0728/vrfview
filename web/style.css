@@ -1027,3 +1027,12 @@ body:has(#single-keys:not(:checked)) :is(#keys [data-single], #keys [data-single
 #bookmark-list li { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 6px 0; border-top: 1px solid var(--line); }
 #bookmark-list [data-action=jump] { grid-column: 1 / -1; font-variant-numeric: tabular-nums; }
 #bookmark-list [aria-current=true] [data-action=jump] { border-color: var(--mint); color: var(--mint); }
+#strip { min-width: 0; }
+.rounds > [data-review-at] { color: var(--mint); font-size: 13px; }
+@media (max-width: 430px) {
+  .rounds > [data-review-at] { padding-inline: 3px; font-size: 12px; }
+}
+#review-context { padding: 8px; margin: 6px 0; background: var(--card); border-radius: 8px; }
+#review-round-note { display: block; color: var(--mint); }
+#loss-context .presets { margin: 6px 0; }
+#review-series [data-buy-for] { color: var(--mint); margin-top: 5px; }

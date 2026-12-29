@@ -194,7 +194,7 @@ export class Inspector {
   }
 
   show(which?: Panel, trigger?: HTMLElement) {
-    if (trigger && this.current === which) { this.close(); return }
+    if (trigger && this.current === which && !trigger.dataset.reviewAt) { this.close(); return }
     this.current = which
     // A nested tool can be opened from another panel which becomes hidden.
     if (!trigger?.closest('.panel')) this.opener = trigger

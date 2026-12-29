@@ -151,7 +151,7 @@ export class Transport {
     if (event) this.jump(event.t, event)
   }
 
-  jump(time: number, event?: ReplayEvent) {
+  jump(time: number, event?: ReplayEvent, lead = false) {
     if (this.ui.blocked()) return
     this.play(false)
     this.seek(time)
@@ -162,14 +162,14 @@ export class Transport {
     }
     this.hud.log.resume(this.index)
     this.ui.showStage()
+    if (lead) this.replayLead()
   }
 
   goToMark(mark: Bookmark, lead: boolean) {
     if (this.ui.blocked()) return
     const { replay } = this.board
     const time = replay.data.rounds[mark.round].start + mark.offset
-    this.jump(time, mark.ordinal === undefined ? undefined : replay.events[mark.round][mark.ordinal])
-    if (lead) this.replayLead()
+    this.jump(time, mark.ordinal === undefined ? undefined : replay.events[mark.round][mark.ordinal], lead)
   }
 
   private replayLead() {

@@ -479,6 +479,23 @@ export const messages = {
   bookmarkEvent: ['Event {0}', '이벤트 {0}'],
   bookmarkEmpty: ['No visible bookmarks.', '표시할 북마크가 없습니다.'],
   deleteMark: ['Delete', '삭제'],
+  stripBuy: ['Buy', '구매'],
+  stripTrades: ['Trades', '트레이드'],
+  buyThisRound: ['Review buy for round {0}', '{0}라운드 구매 내역 분석'],
+  tradesThisRound: ['Review trades for round {0}', '{0}라운드 트레이드 분석'],
+  tradeFilter: ['Show losses', '데스 표시'],
+  tradeAll: ['All losses and reports', '모든 데스와 보고서'],
+  tradeUntraded: ['Untraded only', '트레이드 없는 데스만'],
+  tradeIncomplete: ['Incomplete and unlinked', '관측 불완전 및 연결 안 됨'],
+  tradeTotals: ['Totals for the applied filters', '적용한 필터의 전체 집계'],
+  lossBuy: ['Buy in R{0}', '{0}라운드 구매 내역'],
+  lossNumber: ['Loss {0}', '데스 {0}'],
+  jumpLoss: ['Jump to loss', '데스 시점으로 이동'],
+  returnLoss: ['Return to loss', '데스 목록으로 돌아가기'],
+  allApplied: ['Show all applied rounds', '적용한 모든 라운드 보기'],
+  beyondScope: ['Round {0} is outside the applied filters.', '{0}라운드는 적용한 필터의 범위 밖입니다.'],
+  hiddenContext: ['This round’s summary is hidden until the round ends.', '이 라운드가 종료될 때까지 요약은 숨겨집니다.'],
+  lossUnavailable: ['This loss is no longer in the current results.', '현재 결과에 이 데스가 없습니다.'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

@@ -59,6 +59,8 @@ export type Trade = {
   fight: ReturnType<typeof fight>
   round: number
   lossAt: number
+  lossIndex: number
+  replyIndex?: number
   killer: number
   victim: number
   status: 'reply' | 'missingObservationWindow' | 'noReply'
@@ -73,6 +75,18 @@ type TradeIndex = { losses: Trade[], reportedWithoutLink: Report[] }
 export function tradeSummary() {
   return { losses: [] as Trade[], replies: 0, noReply: 0, missingObservationWindow: 0,
     reportedWithoutLink: [] as Report[], rate: metric() }
+}
+
+export type TradeFilter = 'all' | 'untraded' | 'incomplete'
+
+/** A display filter never changes the denominator of the applied coaching query. */
+export function tradeRows(data: ReturnType<typeof tradeSummary>, mode: TradeFilter, round?: number) {
+  const losses = mode === 'all' && round === undefined ? data.losses : data.losses.filter(row =>
+    (round === undefined || row.round === round) && (mode === 'all' ||
+      (mode === 'untraded' ? row.eligible && row.status === 'noReply' : !row.eligible)))
+  const reports = mode === 'untraded' ? [] : round === undefined ? data.reportedWithoutLink :
+    data.reportedWithoutLink.filter(row => row.round === round)
+  return { losses, reports, count: losses.length + reports.length }
 }
 
 export class TradeCache {
@@ -190,13 +204,13 @@ function* tradeIndex(replay: Replay, scope: SelectedRound, killObservedThrough =
       if (!ambiguous && !interrupted && prior && !prior.blocked && delay && delay > 0 && delay <= tradeWindowMs &&
           prior.row.victim !== p && teams.get(prior.row.victim) === teams.get(p) &&
           (breaks.get(p) ?? -1) < prior.row.lossAt) {
-        Object.assign(prior.row, { status: 'reply', replyAt: t, responder: p, delayMs: delay,
+        Object.assign(prior.row, { status: 'reply', replyIndex: replay.killIndex.get(e), replyAt: t, responder: p, delayMs: delay,
           source: round.tactics ? 'reported' : 'derived' })
       } else if (round.tactics && e.tradeMs) {
         result.reportedWithoutLink.push({ round: round.number, t, responder: p, delayMs: e.tradeMs })
       }
       const eligible = complete && end - t >= tradeWindowMs && t + tradeWindowMs < uncertain
-      const loss: Loss = { row: { round: round.number, lossAt: t, killer: p, victim: target,
+      const loss: Loss = { row: { round: round.number, lossAt: t, lossIndex: replay.killIndex.get(e)!, killer: p, victim: target,
         fight: fight(replay, e, scope.through), status: 'missingObservationWindow', eligible },
         blocked: !!ambiguous || interrupted || count.get(p)! > 1 }
       losses.push(loss)

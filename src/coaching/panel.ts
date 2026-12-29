@@ -8,6 +8,8 @@ import type { Point, ReplayEvent } from '../model.js'
 import type { Frame } from '../playback.js'
 import type { Observation } from '../review/observations.js'
 import type { Transport } from '../transport.js'
+import { preciseTime, roundIndex } from '../time.js'
+import type { TradeFilter } from './trades.js'
 import { button, el, input, select, setText } from '../ui.js'
 import { framePath, normalizeFilter, sameScope } from './filter.js'
 import { heatLabels } from './strings.js'
@@ -35,6 +37,8 @@ export class CoachingPanel {
   private filter: CoachingFilter = {}
   private mode: HeatMode = 'first'
   private page = 0
+  private contextRound?: number
+  private loss?: { id: number, round?: number, top: number, page: number, returning: boolean }
   private quick = false
   private applied = false
   private dirty = false
@@ -66,6 +70,7 @@ export class CoachingPanel {
     const { signal } = this.events
     const on = (id: string, type: string, action: (e: Event) => void) => el(id).addEventListener(type, action, { signal })
     select('review-page').value = 'scope'
+    select('review-trade-filter').value = 'all'
     input('review-carry').checked = false
     for (const id of ['review-from', 'review-to']) {
       select(id).replaceChildren(...board.replay.data.rounds.map(r => new Option('R' + r.number, String(r.number))))
@@ -89,10 +94,31 @@ export class CoachingPanel {
     on('review-revert', 'click', () => { this.revert(); select('review-page').focus() })
     on('review-commit', 'click', () => { this.apply(); select('review-page').focus() })
     on('review-page', 'change', () => {
+      this.resetContext()
       this.page = this.panel.scrollTop = 0
       this.content()
       this.showFight(true)
       this.ui.refresh()
+    })
+    on('review-trade-filter', 'change', () => { this.page = 0; this.content() })
+    on('review-all-applied', 'click', () => {
+      this.resetContext()
+      this.content()
+      select('review-page').focus()
+    })
+    for (const action of ['jump', 'lead']) on('loss-' + action, 'click', () => {
+      if (!this.loss || this.loss.returning || el('loss-context').hidden) return
+      const event = board.replay.killList[this.loss.id]
+      transport.jump(event.t, event, action === 'lead')
+      if (!el('loss-context').hidden) button('loss-return').focus({ preventScroll: true })
+    })
+    on('loss-return', 'click', () => {
+      if (!this.loss || this.loss.returning) return
+      this.loss.returning = true
+      this.contextRound = this.loss.round
+      this.page = this.loss.page
+      select('review-page').value = 'fights'
+      this.content()
     })
     on('review-clear', 'click', () => { this.reset(); this.apply() })
     on('review-apply', 'click', () => this.apply())
@@ -100,6 +126,18 @@ export class CoachingPanel {
       if (!(e.target instanceof Element)) return
       const node = e.target.closest<HTMLButtonElement>('button')
       if (node?.hasAttribute('data-preroll')) button('lead-in').click()
+      if (node?.dataset.buyFor !== undefined && this.snapshot) {
+        const id = Number(node.dataset.buyFor)
+        const row = this.snapshot.trades.losses.find(r => r.lossIndex === id)
+        if (!row) return
+        this.loss = { id, round: this.contextRound, page: this.page, top: this.panel.scrollTop, returning: false }
+        this.contextRound = row.round
+        this.page = 0
+        select('review-page').value = 'economy'
+        this.content()
+        button('loss-jump').focus()
+        return
+      }
       if (!node?.dataset.page || !this.snapshot) return
       this.page += Number(node.dataset.page)
       this.content()
@@ -227,7 +265,18 @@ export class CoachingPanel {
     this.showFight(true)
   }
 
+  private resetContext() {
+    this.loss = this.contextRound = undefined
+    this.page = 0
+  }
+
   open(trigger: string) {
+    this.resetContext()
+    const quick = trigger === 'round-buy' ? 'economy' : trigger === 'round-trades' ? 'fights' : undefined
+    if (quick) {
+      this.contextRound = this.transport.index + 1
+      select('review-trade-filter').value = 'all'
+    }
     if (trigger === 'heat-scope' && !this.applied && !this.dirty) this.useQuick()
     if (trigger === 'path-to-frame' && !this.dirty) {
       const frame = this.transport.frame(), item = this.board.evidence?.selected
@@ -235,11 +284,12 @@ export class CoachingPanel {
         this.path = { generation: this.generation, time: frame.t, item }
       }
     }
-    select('review-page').value = this.path ? 'output' : 'scope'
+    select('review-page').value = quick ?? (this.path ? 'output' : 'scope')
     this.panel.scrollTop = 0
     this.watch(this.transport.frame())
     this.content()
     if (this.path) this.output?.showPath()
+    if (quick) el('review-round-note').focus()
   }
 
   invalidateFrame() {
@@ -320,7 +370,7 @@ export class CoachingPanel {
     this.viewHeat = this.dirty = false
     this.filter = this.draft()
     this.mode = select('review-mode').value as HeatMode
-    this.page = 0
+    this.resetContext()
     this.applied = true
     this.quick = quick
     this.board.layers.heat = heat
@@ -329,6 +379,8 @@ export class CoachingPanel {
   }
 
   defaults() {
+    this.resetContext()
+    select('review-trade-filter').value = 'all'
     this.invalidateFrame()
     this.reset()
     this.filter = {}
@@ -513,12 +565,18 @@ export class CoachingPanel {
     if (!force && e === this.inspected) return
     this.inspected = e
     this.board.fightGuide = undefined
-    const node = el('review-fight')
+    const node = el('review-fight'), series = el('review-series')
     node.replaceChildren()
+    if (series.contains(node)) series.before(node)
     if (e?.kind !== 'kill' || !e.p || !e.target || !this.board.replay.lives.credited.has(e) ||
         !this.runtime || this.panel.hidden || select('review-page').value !== 'fights') return
+    if (this.contextRound && (!this.snapshot?.rounds.includes(this.contextRound) ||
+        roundIndex(this.board.replay.data.rounds, e.t) + 1 !== this.contextRound)) return
     const f = this.runtime.api.fight(this.board.replay, e, this.board.hideResults ? e.t : Infinity)
     this.board.fightGuide = { event: e, fight: f }
+    // Keep details after the selected row's actions so returning does not push the link off screen.
+    const id = this.board.replay.killIndex.get(e)
+    series.querySelector('[data-buy-for="' + id + '"]')?.after(node)
     node.replaceChildren(this.runtime.view.fightDetails(this.board, e, f))
   }
 
@@ -532,8 +590,22 @@ export class CoachingPanel {
     if (page === 'output') void this.openOutput()
     else this.invalidateFrame()
     el('review-summary').hidden = page !== 'summary' || !s
-    el('review-fight').hidden = page !== 'fights'
-    series.hidden = !s || page !== 'economy' && page !== 'fights'
+    const round = this.contextRound
+    const linked = this.loss && !this.loss.returning
+    const outside = !!(round && s && !s.rounds.includes(round))
+    const hidden = this.board.hideResults && !!round && (round > this.transport.index + 1 ||
+      round === this.transport.index + 1 && this.transport.frame().phase !== 'POST-ROUND')
+    el('review-context').hidden = !round
+    el('review-all-applied').hidden = !!linked && !outside && !hidden
+    el('loss-context').hidden = !linked || outside || hidden
+    const cue = linked && this.loss ? this.board.replay.killList[this.loss.id] : undefined
+    setText('review-round-note', !round ? '' : hidden ? t('hiddenContext') : outside ? t('beyondScope', round) :
+      t('round', round) + (cue ? ' · ' + preciseTime(cue.t - this.board.replay.data.rounds[round - 1].start) : ''))
+    el('review-fight').hidden = page !== 'fights' || outside || hidden
+    el('review-losses').hidden = page !== 'fights' || outside || hidden
+    series.hidden = !s || outside || hidden || page !== 'economy' && page !== 'fights'
+    const fight = el('review-fight')
+    if (series.contains(fight)) series.before(fight)
     series.replaceChildren()
     metrics.replaceChildren()
     this.scopeStatus()
@@ -546,18 +618,36 @@ export class CoachingPanel {
     imported.hidden = !imported.textContent
     this.cellText()
     if (!s || !this.runtime) { setText('review-caption', t(this.warning ?? 'reviewBuilding')); return }
-    const { economy, pageSize, summary, trades } = this.runtime.view
+    const { economy, pageSize, summary, tradeRows, trades } = this.runtime.view
     if (this.baseline?.scope.individual && this.filter.playerIds?.length === 0) {
       setText('review-caption', t('reviewPickNew'))
       button('review-export').disabled = button('review-pin').disabled = true
       return
     }
     if (page === 'summary') metrics.replaceChildren(summary(s, this.baseline))
-    if (!series.hidden) {
-      const count = page === 'economy' ? s.economy.length : s.trades.losses.length + s.trades.reportedWithoutLink.length
-      this.page = Math.max(0, Math.min(this.page, Math.ceil(count / pageSize) - 1))
-      series.replaceChildren((page === 'economy' ? economy : trades)(this.board, s, this.page))
+    const clampPage = (count: number) => Math.max(0, Math.min(this.page, Math.ceil(count / pageSize) - 1))
+    const back = this.loss?.returning ? this.loss : undefined
+    if (!series.hidden && page === 'economy') {
+      const buys = round ? s.economy.filter(row => row.round === round) : s.economy
+      this.page = clampPage(buys.length)
+      series.replaceChildren(economy(this.board, buys, this.page))
+    } else if (!series.hidden && page === 'fights') {
+      const rows = tradeRows(s.trades, select('review-trade-filter').value as TradeFilter, round)
+      const position = back ? rows.losses.findIndex(row => row.lossIndex === back.id) : -1
+      this.page = position < 0 ? clampPage(rows.count) : Math.floor(position / pageSize)
+      series.replaceChildren(trades(this.board, s.trades, rows, this.page))
     }
     this.showFight(true)
+    if (back) {
+      this.loss = undefined
+      const target = series.querySelector<HTMLButtonElement>('[data-buy-for="' + back.id + '"]')
+      if (target) {
+        target.focus({ preventScroll: true })
+        this.panel.scrollTop = back.top
+      } else {
+        setText('review-caption', t('lossUnavailable'))
+        select('review-page').focus()
+      }
+    }
   }
 }

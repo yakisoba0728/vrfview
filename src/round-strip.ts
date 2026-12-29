@@ -106,6 +106,11 @@ export class RoundStrip {
     const key = [index, this.through, buying].join()
     if (this.last === key) return
     this.last = key
+    for (const [id, label] of [['round-buy', 'buyThisRound'], ['round-trades', 'tradesThisRound']] as const) {
+      const node = button(id)
+      node.title = t(label, round.number)
+      node.setAttribute('aria-label', node.title)
+    }
     if (this.weapons !== art.weaponCatalog || this.gear !== art.gearCatalog) {
       this.weapons = art.weaponCatalog
       this.gear = art.gearCatalog

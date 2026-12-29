@@ -1025,6 +1025,136 @@ async function bookmarks(a) {
   await key('Escape')
 }
 
+function tradeDrill() {
+  const data = drill()
+  data.map.name = 'Trades'
+  data.provenance.layers.loadouts = 'present'
+  data.events = data.rounds.flatMap((r, i) => {
+    r.loadouts = data.players.map(({ id: p }) => ({ p, primary: null,
+      sidearm: i === 16 && p === 1 ? 'Ghost' : 'Classic', armorType: null }))
+    const loss = { kind: 'kill', p: 1, target: 3, t: r.start + 1000 }
+    const reply = { kind: 'kill', p: 4, target: 1, t: r.start + 6000 }
+    if (i === 0) return [loss, reply]
+    if (i === 1) return [loss, { ...reply, t: reply.t + 1 }]
+    if (i === 2) return [{ ...loss, t: r.start + 10000 }]
+    if (i <= 4) {
+      r.tactics = {}
+      return i === 3 ? [{ ...loss, tradeMs: 600 }] : [loss, { ...reply, tradeMs: 5000 }]
+    }
+    return [loss, { kind: 'kill', p: 2, target: 4, t: r.start + 1500 }]
+  })
+  return data
+}
+
+async function lossReview(a) {
+  const { js, key, check, load, pointerClick, click, select, field, value, text, ready, resize, t, tick } = a
+  const data = tradeDrill()
+  await load(data)
+  // Use one synthetic shop record locally, keeping the external artwork switch off.
+  await js(`(async()=>{
+    const proto=(await import('./coaching/panel.js')).CoachingPanel.prototype, open=proto.open
+    proto.open=function(...args){
+      proto.open=open
+      this.board.art.weaponCatalog=[{displayName:'Classic',category:'EEquippableCategory::Sidearm',shopData:{cost:0}}]
+      return open.apply(this,args)
+    }
+  })()`)
+  for (const size of sizes) {
+    await resize(...size)
+    assert.ok(await js('document.getElementById("strip").clientWidth>=44 && document.documentElement.scrollWidth<=innerWidth'))
+    assert.equal(await js('document.getElementById("round-buy").getAttribute("aria-label")'), t('buyThisRound', 1))
+    await pointerClick('#round-buy')
+    await ready()
+    assert.equal(await value('review-page'), 'economy')
+    assert.equal(await js('document.querySelectorAll("#review-series tbody tr").length'), 1)
+    assert.ok((await text('review-series')).includes(t('reviewInventory')))
+    assert.ok((await text('review-series')).includes(t('equipmentGap') + ' · 0'))
+    await key('Escape')
+    await pointerClick('#round-trades')
+    await ready()
+    assert.equal(await value('review-page'), 'fights')
+    assert.equal(await js('document.querySelectorAll("#review-series tbody tr").length'), 2)
+    assert.ok((await text('review-series')).includes(t('tradeDerived')))
+    assert.ok((await text('review-series')).includes(t('replyAfter', '5,000')))
+    await key('Escape')
+  }
+  await resize(1280, 720)
+  await click('#round-trades')
+  await click('#review-all-applied')
+  const row = id => js('document.querySelector(\'#review-series [data-buy-for="' + id + '"]\')?.closest("tr")?.textContent ?? ""')
+  assert.ok((await row(2)).includes(t('noReply')), '5,001 ms is not a reply')
+  assert.ok((await row(3)).includes(t('missingObservationWindow')))
+  assert.ok((await row(6)).includes(t('reviewReported')))
+  await select('#review-trade-filter', 'incomplete')
+  assert.ok((await row(3)).includes(t('missingObservationWindow')))
+  assert.ok((await text('review-series')).includes(t('reviewUnknownLink')))
+  assert.ok(!(await row(2)))
+  await select('#review-trade-filter', 'untraded')
+  assert.ok((await row(2)).includes(t('noReply')))
+  assert.ok(!await row(0) && !await row(3) && !await row(6))
+  assert.ok(!(await text('review-series')).includes(t('reviewUnknownLink')))
+  await click('#review-series [data-page="1"]')
+  const time = data.rounds[16].start + 1500, id = data.events.findIndex(e => e.t === time)
+  const link = '[data-buy-for="' + id + '"]'
+  await js('document.querySelector(' + JSON.stringify(link) + ').focus()')
+  await tick()
+  const top = await field('review-panel', 'scrollTop')
+  assert.ok(top > 0)
+  const applied = await text('review-applied')
+  await key('Enter')
+  assert.equal(await value('review-page'), 'economy')
+  assert.equal(await js('document.activeElement.id'), 'loss-jump')
+  const context = await text('review-series')
+  assert.ok(context.includes(t('reviewIncomplete')) && context.includes(t('reviewInventory')))
+  assert.equal((context.split(t('equipmentGap') + ' · –').length - 1), 2)
+  assert.ok(await js('document.querySelector("#review-series tbody tr th").innerText.includes("R17")'))
+  await key('Enter')
+  assert.equal(await value('seek'), String(time))
+  assert.ok(!await field('spotlight', 'hidden'))
+  const selected = await text('spotlight')
+  await js('document.getElementById("loss-lead").focus()')
+  await key('Enter')
+  await check('document.getElementById("seek").value==="' + time + '" && !document.getElementById("spotlight").hidden')
+  await ready()
+  assert.equal(await text('spotlight'), selected)
+  assert.equal(await js('document.activeElement.id'), 'loss-return')
+  await key('Enter')
+  await ready()
+  assert.equal(await js('document.activeElement.dataset.buyFor'), String(id))
+  assert.equal(await value('review-page'), 'fights')
+  assert.equal(await value('review-trade-filter'), 'untraded')
+  assert.equal(await text('review-applied'), applied)
+  assert.equal(await field('review-panel', 'scrollTop'), top)
+  assert.ok(await js(`(()=>{
+    const r=document.activeElement.getBoundingClientRect(), panel=document.getElementById('review-panel').getBoundingClientRect()
+    return r.top>=panel.top-1 && r.bottom<=panel.bottom+1
+  })()`), 'return focus stays visible at the restored scroll position')
+  assert.ok((await text('review-series')).includes(t('reviewPageCount', 2, 2)))
+  assert.ok((await text('review-fight')).includes(t('visibilityUnknown')))
+  await select('#review-page', 'scope')
+  await select('#review-round', 'range')
+  await select('#review-to', '3')
+  await click('#review-apply')
+  await ready()
+  await pointerClick('#round-buy')
+  assert.equal(await text('review-round-note'), t('beyondScope', 17))
+  assert.equal(await value('review-to'), '3')
+  assert.equal(await text('review-series'), '')
+  await select('#review-page', 'scope')
+  await click('#review-clear')
+  await ready()
+  await click('#hide-results')
+  await pointerClick('#round-trades')
+  await ready()
+  assert.equal(await text('review-round-note'), t('hiddenContext'))
+  assert.equal(await text('review-series'), '')
+  assert.equal(await text('review-fight'), '')
+  await pointerClick('#round-buy')
+  assert.equal(await text('review-series'), '')
+  await click('#hide-results')
+  await key('Escape')
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -1048,6 +1178,7 @@ async function suite(client, host, lang) {
   await eventSteps(a)
   await isolation(a)
   await bookmarks(a)
+  await lossReview(a)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

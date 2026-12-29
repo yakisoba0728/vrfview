@@ -6,6 +6,8 @@ import { side } from '../model.js'
 import type { ReplayEvent, Team } from '../model.js'
 import { preciseTime } from '../time.js'
 import { difference, rate } from './index.js'
+import { tradeRows } from './trades.js'
+export { tradeRows }
 import type { CoachingDigest, CoachingSnapshot, EconomyRound, Metric, Trade } from './index.js'
 
 const value = (n?: number) => n === undefined ? '–' : number(n)
@@ -78,7 +80,7 @@ function equipment(board: Board, r: EconomyRound, code: Team) {
   const { equipment: eq, equipmentStatus, gap, heldPoints, streak, phaseStreak } = r[code]
   const role = side(code, board.replay.data.rounds[r.round - 1])
   const prices = eq ? join(t(eq.basis === 'inventory' ? 'reviewInventory' : 'equipped'),
-    eq.buy ? t(eq.buy) : '–', number(eq.total)) : t(reasons[equipmentStatus])
+    eq.buy ? t(eq.buy) : '–', number(eq.total)) : join('–', t(reasons[equipmentStatus]))
   const count = (s: typeof streak) => s ? t(s.outcome === 'win' ? 'winStreak' : 'lossStreak', number(s.length)) : '–'
   const heading = element('strong', join(t(code), t(role)))
   heading.className = role
@@ -107,8 +109,8 @@ function tableRow(heading: Child, ...body: Child[]) {
   return element('tr', th, element('td', ...body))
 }
 
-export function economy(board: Board, s: CoachingSnapshot, page: number) {
-  const rows = s.economy.slice(page * pageSize, (page + 1) * pageSize).map(r => {
+export function economy(board: Board, series: EconomyRound[], page: number) {
+  const rows = series.slice(page * pageSize, (page + 1) * pageSize).map(r => {
     const { start, live } = board.replay.data.rounds[r.round - 1]
     const reset = r.reset ? t(r.reset === 'confirmed' ? 'switch' : r.reset) : ''
     const first = r.team ?? 'Red'
@@ -118,7 +120,7 @@ export function economy(board: Board, s: CoachingSnapshot, page: number) {
     return tableRow(fragment(jump, reset ? note(reset) : ''), equipment(board, r, first),
       equipment(board, r, first === 'Red' ? 'Blue' : 'Red'), r.expired ? note(t('reviewExpired')) : '', balances(board, r))
   })
-  return fragment(pager(page, s.economy.length), note(t('reviewObservationsNote')),
+  return fragment(pager(page, series.length), note(t('reviewObservationsNote')),
     note(t(board.art.weaponCatalog.length ? 'currentPrices' : 'missingPrices')), table('economyReview', rows))
 }
 
@@ -129,30 +131,33 @@ function killJump(board: Board, row: Trade, reply: boolean) {
   if (time === undefined || killer === undefined) return ''
   const name = info.name(killer) + ' → ' + info.name(victim)
   const label = join(preciseTime(time - replay.data.rounds[row.round - 1].start), name)
-  const event = replay.kills[row.round - 1].find(e =>
-    e.t === time && e.p === killer && e.target === victim && replay.lives.credited.has(e))
-  if (!event) return note(label)
+  const index = reply ? row.replyIndex : row.lossIndex
+  if (index === undefined || !replay.killList[index]) return note(label)
   const button = element('button', label)
   button.dataset.time = String(time)
-  button.dataset.kill = String(replay.killIndex.get(event))
+  button.dataset.kill = String(index)
   return button
 }
 
-export function trades(board: Board, { trades: data }: CoachingSnapshot, page: number) {
+export function trades(board: Board, data: CoachingSnapshot['trades'], visible: ReturnType<typeof tradeRows>, page: number) {
   const start = page * pageSize, end = start + pageSize
-  const rows = data.losses.slice(start, end).map(row => {
+  const rows = visible.losses.slice(start, end).map(row => {
     const reply = row.status === 'reply' ? fragment(note(join(t('replyAfter', number(row.delayMs!)),
       t(row.source === 'reported' ? 'reviewReported' : 'tradeDerived'))), killJump(board, row, true)) :
       note(t(row.status))
+    const context = element('button', t('lossBuy', row.round))
+    context.dataset.buyFor = String(row.lossIndex)
+    context.setAttribute('aria-label', join(context.textContent,
+      preciseTime(row.lossAt - board.replay.data.rounds[row.round - 1].start), t('lossNumber', row.lossIndex + 1)))
     return tableRow('R' + row.round, killJump(board, row, false), reply,
-      row.status === 'reply' && !row.eligible ? note(t('missingObservationWindow')) : '')
+      row.status === 'reply' && !row.eligible ? note(t('missingObservationWindow')) : '', context)
   })
-  const offset = data.losses.length
-  for (const row of data.reportedWithoutLink.slice(Math.max(0, start - offset), Math.max(0, end - offset))) {
+  const offset = visible.losses.length
+  for (const row of visible.reports.slice(Math.max(0, start - offset), Math.max(0, end - offset))) {
     rows.push(tableRow('R' + row.round, note(t('reviewUnknownLink')),
       note(join(board.info.name(row.responder), t('replyAfter', number(row.delayMs))))))
   }
-  return fragment(pager(page, offset + data.reportedWithoutLink.length), note(t('reviewRepliesObserved', number(data.replies))),
+  return fragment(pager(page, visible.count), note(t('tradeTotals')), note(t('reviewRepliesObserved', number(data.replies))),
     note(fraction(data.rate)), note(t('reviewWindowHelp')), table('tradeWindow', rows))
 }
 

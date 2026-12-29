@@ -35,6 +35,8 @@
     <button id="previous" data-title="previous"><i data-icon="left"></i></button>
     <div id="strip"></div>
     <button id="next" data-title="next"><i data-icon="right"></i></button>
+    <button id="round-buy" data-panel="review" data-review-at="economy" aria-controls="review-panel" data-i18n="stripBuy"></button>
+    <button id="round-trades" data-panel="review" data-review-at="fights" aria-controls="review-panel" data-i18n="stripTrades"></button>
   </nav>
   <main id="workspace" aria-busy="false">
     <div id="compact">
@@ -241,6 +243,25 @@
         <p data-i18n="reviewExportHelp"></p>
         <button class="wide" id="review-export" data-i18n="reviewExport"></button>
       </div>
+      <div id="review-context" hidden>
+        <strong id="review-round-note" role="status" tabindex="-1"></strong>
+        <button id="review-all-applied" class="wide" data-i18n="allApplied"></button>
+        <div id="loss-context" hidden>
+          <div class="presets">
+            <button id="loss-jump" data-i18n="jumpLoss"></button>
+            <button id="loss-lead" data-i18n="leadIn"></button>
+          </div>
+          <button id="loss-return" class="wide primary" data-i18n="returnLoss"></button>
+        </div>
+      </div>
+      <label id="review-losses" class="line" hidden>
+        <span data-i18n="tradeFilter"></span>
+        <select id="review-trade-filter">
+          <option value="all" data-i18n="tradeAll"></option>
+          <option value="untraded" data-i18n="tradeUntraded"></option>
+          <option value="incomplete" data-i18n="tradeIncomplete"></option>
+        </select>
+      </label>
       <div id="review-fight" hidden></div>
       <div id="review-series" hidden></div>
       <div id="review-bookmarks" hidden>

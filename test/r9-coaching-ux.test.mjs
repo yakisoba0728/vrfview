@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { tradeRows } from '../dist/coaching/trades.js'
 import { UtilityLayers } from '../dist/controls.js'
 import { ReplayReader } from '../dist/reader.js'
 import { recordingLine, recordingStatus } from '../dist/details.js'
@@ -12,7 +13,7 @@ import { Bookmarks, Transport } from '../dist/transport.js'
 import { shortcutKey } from '../dist/controls.js'
 import { setLanguage } from '../dist/i18n.js'
 import { failure, progress } from '../dist/wasm-drop/messages.js'
-import { inspectCell } from '../dist/coaching/index.js'
+import { CoachingEngine, inspectCell } from '../dist/coaching/index.js'
 import { framePath, sameScope } from '../dist/coaching/filter.js'
 import { applyPreset } from '../dist/controls.js'
 
@@ -294,4 +295,56 @@ test('bookmarks sort by round, millisecond and event identity, hide the future a
   assert.equal(marks.toggle(later), 'bookmarkRemoved')
   assert.equal(marks.toggle(tied[1]), 'bookmarkAdded')
   assert.equal(new Bookmarks().entries.length, 0)
+})
+
+test('trade views keep eligible no-replies, incomplete windows and orphaned reports distinct by kill identity', () => {
+  const data = synthetic()
+  delete data.review
+  data.rounds[0].post = 11000
+  data.rounds[0].end = 12000
+  data.provenance.layers.kill = 'present'
+  const kill = (t, p, target) => ({ t, kind: 'kill', p, target })
+  const get = (delay, reported) => {
+    data.events = [kill(1000, 1, 3), kill(1000 + delay, 4, 1)]
+    if (reported) {
+      data.rounds[0].tactics = {}
+      data.events[1].tradeMs = reported
+    }
+    const replay = new Replay(data)
+    return new CoachingEngine(replay).compute().trades
+  }
+  const exact = get(5000)
+  assert.equal(exact.losses[0].lossIndex, 0)
+  assert.equal(exact.losses[0].replyIndex, 1)
+  assert.equal(exact.losses[0].source, 'derived')
+  assert.equal(exact.losses[0].delayMs, 5000)
+  assert.equal(tradeRows(exact, 'incomplete').count, 0)
+  assert.deepEqual(tradeRows(exact, 'untraded').losses.map(l => l.lossIndex), [1])
+  const late = get(5001)
+  assert.deepEqual(tradeRows(late, 'untraded').losses.map(l => l.lossIndex), [0])
+  assert.deepEqual(tradeRows(late, 'incomplete').losses.map(l => l.lossIndex), [1])
+  assert.equal(tradeRows(late, 'all', 2).count, 0)
+  assert.equal(get(5000, 5000).losses[0].source, 'reported')
+  const unknown = get(5000, 4000)
+  assert.equal(tradeRows(unknown, 'incomplete').reports.length, 1)
+  assert.equal(tradeRows(unknown, 'untraded').reports.length, 0)
+  assert.equal(unknown.replies, 0)
+})
+
+test('buy context shows recorded zero separately from missing prices and only compares complete pairs', () => {
+  const data = synthetic()
+  delete data.review
+  const weapons = [{ displayName: 'Classic', category: 'EEquippableCategory::Sidearm', shopData: { cost: 0 } }]
+  data.rounds[0].loadouts = data.players.map(({ id: p }) => ({ p, primary: null, sidearm: 'Classic', armorType: null }))
+  const buy = () => new CoachingEngine(new Replay(data)).compute({}, { weapons }).economy[0]
+  const zero = buy()
+  assert.equal(zero.Red.equipment.total, 0)
+  assert.equal(zero.Blue.equipment.basis, 'inventory')
+  assert.equal(zero.Red.gap, 0)
+  data.rounds[0].loadouts[0].sidearm = 'Ghost'
+  const missing = buy()
+  assert.equal(missing.Red.equipment, undefined)
+  assert.equal(missing.Blue.equipment.total, 0)
+  assert.equal(missing.Red.gap, undefined)
+  assert.equal(missing.Blue.gap, undefined)
 })
