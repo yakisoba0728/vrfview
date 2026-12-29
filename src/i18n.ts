@@ -428,6 +428,9 @@ export const messages = {
   urlError: ['Use a replay URL on this server.', '이 서버에 있는 리플레이 주소를 사용하세요.'],
 
   // R9 render-perf
+  inspectRounds: ['Distinct rounds covering this cell · {0}', '이 칸에 효과가 기록된 라운드 수 · {0}'],
+  inspectCount: ['Observations in this cell · {0}', '이 칸의 관측 기록 수 · {0}'],
+  inspectUnavailable: ['Could not load map controls. Try again.', '지도 조작 기능을 불러오지 못했습니다. 다시 시도하세요.'],
   inspectMap: ['Inspect map', '지도 살펴보기'],
   inspectHelp: ['Use Inspect map to pause and browse visible markers or heat cells. Drag to pan, scroll to zoom or double-click to fit.',
     '지도 살펴보기로 일시 정지하고 보이는 표식과 히트맵 칸을 탐색하세요. 드래그로 이동하고 휠로 확대하거나 축소하며 더블 클릭으로 전체를 봅니다.'],

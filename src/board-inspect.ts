@@ -3,16 +3,15 @@ import type { HeatGrid } from './coaching/heat.js'
 import { heatLabels } from './coaching/strings.js'
 import { apply, visible } from './geometry.js'
 import type { Camera } from './geometry.js'
-import { bin, cellCenter, heatGradient, heatLegend, inspectCell } from './heat.js'
+import { bin, cellCenter, inspectCell } from './heat.js'
 import { language, number, t } from './i18n.js'
 import type { MessageKey } from './i18n.js'
 import { side } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
-import { setPalette } from './paint.js'
 import { preciseTime, roundIndex, upperBound, utility } from './playback.js'
 import type { Frame } from './playback.js'
 import type { Transport } from './transport.js'
-import { button, el, input, select, setText } from './ui.js'
+import { button, el, select, setText } from './ui.js'
 
 const pageSize = 32
 type Item = { position: Point, label: string, action: MessageKey, activate(): void }
@@ -40,39 +39,11 @@ export class BoardInspect {
   private entries: (Item | number)[] = []
   private offset = 0
   private key = ''
-  private legendGrid?: HeatGrid
-  private locale = ''
 
   constructor(private refresh: () => void, private follow: (id: number) => void) {
-    const canvas = el('board')
-    canvas.dataset.label = 'tactical'
-    canvas.setAttribute('aria-describedby', 'inspect-help')
-    el('zoom').insertAdjacentHTML('beforeend', `
-      <button id="inspect" data-label="inspectMap" data-title="inspectMap" aria-controls="map-inspection" aria-expanded="false">
-        <i data-icon="inspect"></i><span data-i18n="inspectMap"></span>
-      </button><span hidden id="inspect-help" data-i18n="inspectHelp"></span>`)
-    this.footer.insertAdjacentHTML('beforebegin', `
-      <section hidden id="map-inspection" data-label="inspectMap">
-        <div class="inspect-options">
-          <button id="inspect-prev" data-title="inspectEarlier" data-label="inspectEarlier"><i data-icon="left"></i></button>
-          <select id="inspect-list" size="3" aria-describedby="inspect-keys"></select>
-          <button id="inspect-next" data-title="inspectLater" data-label="inspectLater"><i data-icon="right"></i></button>
-        </div>
-        <div class="inspect-move" role="group" data-label="camera">
-          <button id="inspect-go" class="primary" data-title="inspectGo"></button>
-          <button data-pan="left" data-title="inspectLeft" data-label="inspectLeft">←</button>
-          <button data-pan="up" data-title="inspectUp" data-label="inspectUp">↑</button>
-          <button data-pan="down" data-title="inspectDown" data-label="inspectDown">↓</button>
-          <button data-pan="right" data-title="inspectRight" data-label="inspectRight">→</button>
-          <button id="inspect-close" data-title="close" data-label="close"><i data-icon="close"></i></button>
-        </div>
-        <span id="inspect-keys" hidden data-i18n="inspectKeys"></span>
-        <p id="inspect-status" role="status" aria-live="polite" aria-atomic="true"></p>
-      </section>`)
     this.trigger = button('inspect')
     this.list = select('inspect-list')
     this.bar = el('map-inspection')
-    this.trigger.onclick = () => this.bar.hidden ? this.open() : this.close()
     this.list.onchange = () => this.highlight()
     button('inspect-prev').onclick = () => this.page(-1)
     button('inspect-next').onclick = () => this.page(1)
@@ -93,15 +64,6 @@ export class BoardInspect {
     this.bar.addEventListener('focusout', e => {
       if (e.relatedTarget instanceof Node && !this.bar.contains(e.relatedTarget) && e.relatedTarget !== this.trigger) this.close(false)
     })
-    el('layer-options').insertAdjacentHTML('beforebegin', `
-      <label class="line"><span><span data-i18n="highContrast"></span><small data-i18n="sideShapes"></small></span>
-        <input type="checkbox" id="side-contrast" data-label="highContrast"></label>`)
-    const contrast = input('side-contrast')
-    const palette = () => setPalette(contrast.checked, document.documentElement.style)
-    palette()
-    contrast.onchange = () => { palette(); this.refresh() }
-    el('heat-legend').style.setProperty('--heat-ramp', heatGradient)
-    el('heat-count').insertAdjacentHTML('afterend', '<span id="heat-unit"></span>')
   }
 
   install(board: Board, transport: Transport) {
@@ -109,29 +71,26 @@ export class BoardInspect {
     this.actions.close(false)
     this.board = board
     this.transport = transport
-    this.legendGrid = undefined
+    this.actions.watch(board, transport, transport.frame())
+  }
+
+  toggle(round: boolean) {
+    if (round) this.actions.toggle()
+    else if (this.bar.hidden) this.open()
+    else this.close()
   }
 
   watch(frame: Frame) {
     const { board } = this, grid = board.reviewGrid
-    if (this.legendGrid !== grid || this.locale !== language) {
-      this.legendGrid = grid
-      this.locale = language
-      setText('heat-unit', '')
-      if (grid) heatLegend(grid)
-    }
-    const blocked = !el('calibration').hidden
-    if (this.trigger.disabled !== blocked) this.trigger.disabled = blocked
     this.actions.watch(board, this.transport, frame)
     if (this.bar.hidden) return
-    if (blocked || this.transport.running) { this.close(false); return }
+    if (!el('calibration').hidden || this.transport.running) { this.close(false); return }
     const key = [frame.t, language, board.layers.heat, board.camera.matrix.join()].join()
     if (key !== this.key || grid !== this.grid) this.populate(frame)
   }
 
   private open() {
     this.actions.close(false)
-    this.transport.play(false)
     this.footer.inert = true
     this.bar.hidden = false
     this.trigger.setAttribute('aria-expanded', 'true')
@@ -216,7 +175,7 @@ export class BoardInspect {
     if (typeof entry !== 'number') return entry
     const grid = this.grid!
     const position = cellCenter(grid, entry)
-    const count = t(grid.mode === 'coverage' ? 'coveredCell' : 'reviewCell', number(grid.counts[entry]))
+    const count = t(grid.mode === 'coverage' ? 'inspectRounds' : 'inspectCount', number(grid.counts[entry]))
     const first = grid.firstTime[entry]
     const cell = t('inspectGrid', entry % grid.width + 1, Math.floor(entry / grid.width) + 1)
     return { position, action: 'inspectFirst', label: [cell, count, t('inspectFirstAt', this.time(first))].join(' · '),
@@ -297,26 +256,15 @@ class RoundActions {
   private transport!: Transport
 
   constructor() {
-    button('close').insertAdjacentHTML('beforebegin', `
-      <button id="round-actions" data-title="roundMenu" data-label="roundMenu" aria-expanded="false" aria-controls="round-menu">
-        <i data-icon="list"></i><span data-i18n="roundMenu"></span></button>`)
-    this.root.insertAdjacentHTML('beforeend', `
-      <section id="round-menu" data-label="roundMenu" hidden>
-        <p id="round-context" tabindex="0"><span id="round-scope"></span><span id="round-follow"></span></p>
-        <p id="round-roster"><span id="round-current"></span><span id="round-sides"></span></p>
-        <div>${shortcuts.map((id, i) => '<button id="action-' + id + '" data-i18n="' + words[i] + '"></button>').join('')}</div>
-      </section>`)
+    el('round-steps').replaceChildren(...shortcuts.map((id, i) => {
+      const b = document.createElement('button')
+      b.id = 'action-' + id
+      b.dataset.i18n = words[i]
+      b.textContent = t(words[i])
+      return b
+    }))
     this.trigger = button('round-actions')
     this.sheet = el('round-menu')
-    this.trigger.onclick = () => {
-      if (!this.sheet.hidden) { this.close(); return }
-      this.panel = this.root.querySelector<HTMLElement>('.panel:not([hidden])')!
-      this.sheet.hidden = false
-      this.trigger.setAttribute('aria-expanded', 'true')
-      this.sync(this.transport.frame())
-      this.sheet.scrollTop = 0
-      el('round-context').focus({ preventScroll: true })
-    }
     // A jump can disable the focused action, moving focus back to the page.
     document.addEventListener('keydown', e => {
       if (this.sheet.hidden || this.root.hidden || e.key !== 'Escape' || e.isComposing || e.defaultPrevented ||
@@ -325,11 +273,22 @@ class RoundActions {
       this.close()
     })
     for (const id of shortcuts) button('action-' + id).onclick = () => {
-      if (id !== 'utility') { button(id).click(); return }
+      const source = this.source(id)
+      if (source) { source.click(); return }
       const event = this.next(this.transport.frame())
       if (event) this.transport.jump(event.t, event)
     }
     this.narrow.addEventListener('change', () => { if (!this.narrow.matches) this.close(false) })
+  }
+
+  toggle() {
+    if (!this.sheet.hidden) { this.close(); return }
+    this.panel = this.root.querySelector<HTMLElement>('.panel:not([hidden])')!
+    this.sheet.hidden = false
+    this.trigger.setAttribute('aria-expanded', 'true')
+    this.sync(this.transport.frame())
+    this.sheet.scrollTop = 0
+    el('round-context').focus({ preventScroll: true })
   }
 
   close(focus = true) {
@@ -348,6 +307,10 @@ class RoundActions {
     else this.sync(frame)
   }
 
+  private source(id: typeof shortcuts[number]) {
+    return id === 'utility' ? document.querySelector<HTMLButtonElement>('#next-utility') : button(id)
+  }
+
   private next(frame: Frame) {
     return nextUtility(this.board.replay.events[frame.index], frame.t, this.board.selectedEvent)
   }
@@ -356,11 +319,11 @@ class RoundActions {
     const { board } = this
     for (const id of shortcuts) {
       const target = button('action-' + id)
-      if (id === 'utility') {
+      const source = this.source(id)
+      if (!source) {
         target.disabled = !this.next(frame)
         target.title = t(target.disabled ? 'roundNoUtility' : 'roundUtility')
       } else {
-        const source = button(id)
         target.disabled = source.disabled
         target.title = source.title
       }

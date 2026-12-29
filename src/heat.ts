@@ -34,6 +34,7 @@ export const heatGradient = 'linear-gradient(90deg, ' + ramp.map(rgb => 'rgb(' +
 export function heatLegend(grid: HeatGrid) {
   const legend = el('heat-legend'), coverage = grid.mode === 'coverage'
   const unit = coverage ? t('roundsPerCell', number(grid.maxCount)) : t('relativeDensity')
+  legend.style.setProperty('--heat-ramp', heatGradient)
   legend.title = unit
   setText('heat-unit', unit)
   if (!coverage) return

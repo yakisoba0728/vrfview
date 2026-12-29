@@ -1,9 +1,8 @@
 import { EvidencePanel } from './review/panel.js'
-import { DeferredReview } from './coaching/lazy.js'
+import { DeferredInspect, DeferredReview } from './coaching/lazy.js'
 import { Art } from './assets.js'
 import { Board, defaultLayers } from './board.js'
 import { BoardInput } from './board-input.js'
-import { BoardInspect } from './board-inspect.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
@@ -40,7 +39,7 @@ let assetsEnabled = !query.getAll('assets').includes('off')
 try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
 
 setLanguage(initialLanguage(query))
-const boardInspect = new BoardInspect(refresh, follow)
+const boardInspect = new DeferredInspect(refresh, follow, () => message('inspectUnavailable'))
 initializeControls()
 let notice: Notice | undefined
 const workspace = el('workspace')
