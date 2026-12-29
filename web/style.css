@@ -407,7 +407,16 @@ label.line:has(small) { padding: 9px 0; border-bottom: 1px solid var(--line); fo
 .analysis .pager { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 4px; text-align: center; }
 #review-legend:empty, #review-cell:empty { display: none; }
 [data-panel="evidence"] { min-height: 44px; white-space: normal; }
-#evidence-body > select { max-width: 100%; width: 100%; margin-bottom: 6px; }
+#evidence-family { margin-bottom: 6px; }
+/* Keep the selector reachable when paging or rotating a scrolled panel.
+   Short portrait layouts place it in the inspector header instead. */
+@media (min-width: 500px), (min-height: 573px) {
+  .analysis { scroll-padding-top: 56px; }
+  #review-page, #evidence-family {
+    position: sticky; top: 4px; z-index: 1;
+    box-shadow: 0 0 0 6px #131d28;
+  }
+}
 #evidence-issues, #evidence-limited { color: var(--gold); }
 #evidence-records button { display: block; width: 100%; text-align: left; margin-top: 6px; padding: 9px; line-height: 1.45; }
 #evidence-records strong { display: block; margin-bottom: 3px; color: var(--mint); }
@@ -816,7 +825,7 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
   #inspector:has(#review-panel:not([hidden]), #evidence-panel:not([hidden]) #evidence-body:not([hidden])) h2 {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }
-  #review-page, #evidence-body > #evidence-family {
+  #review-page, #evidence-family {
     position: absolute; left: 7px; top: 2px; width: calc(100% - 63px); margin: 0;
   }
   #inspector .analysis { padding-top: 2px; }

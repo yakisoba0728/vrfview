@@ -63,13 +63,13 @@ function layout() {
     const r = n.getBoundingClientRect()
     if (r.width && (r.width < 43.99 || r.height < 43.99)) faults.push('target ' + (n.id || n.tagName))
   }
-  if (innerWidth <= 499 && innerHeight <= 572) {
-    for (const selector of ['#evidence-family', '#review-page']) {
-      const r = box(selector)
-      if (r.width && !$(selector).contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2))) {
-        faults.push('covered ' + selector)
-      }
+  for (const selector of ['#evidence-family', '#review-page']) {
+    const r = box(selector)
+    if (r.width && !$(selector).contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2))) {
+      faults.push('covered ' + selector)
     }
+  }
+  if (innerWidth <= 499 && innerHeight <= 572) {
     if (!$('#review-panel').scrollTop && box('#review-round').bottom > box('#review-panel').bottom + 1) {
       faults.push('clipped round selector')
     }
@@ -122,11 +122,9 @@ async function coaching(client, base, work, lang, prefix, data) {
       await select('#review-page', page)
       if (page==='output') await check('!!document.getElementById("view-preview")')
       await verify(page, w, h)
-      if (w === 320) {
-        assert.equal(await js('document.querySelector("#review-panel").scrollTop'), 0)
-        await js('document.querySelector("#review-panel").scrollTop = 99999')
-        await verify(page, w, h)
-      }
+      if (w === 320) assert.equal(await js('document.querySelector("#review-panel").scrollTop'), 0)
+      await js('document.querySelector("#review-panel").scrollTop = 99999')
+      await verify(page + ' after scrolling', w, h)
     }
   }
   await select('#review-page','economy')
@@ -376,7 +374,13 @@ async function evidence(client, work, lang) {
   await load(data, 'Grid')
   assert.equal(await text('panel-title'), format(lang, 'evidence'))
   assert.equal(await js('document.querySelectorAll("[data-record]").length'),16)
+  await resize(320,480,3)
   await click('#evidence-next')
+  await js('document.getElementById("evidence-panel").scrollTop = 190')
+  for (const [w,h] of [[931,480],[1500,920]]) {
+    await resize(w,h)
+    assert.deepEqual(await js('(' + layout.toString() + ')()'), [], lang + ' scrolled page at ' + w)
+  }
   await click('#evidence-prev')
   for (const [w,h,dpr] of viewports) {
     await resize(w,h,dpr)
@@ -384,11 +388,10 @@ async function evidence(client, work, lang) {
       await select(panel, family)
       const faults = await js('(' + layout.toString() + ')()')
       assert.deepEqual(faults, [], [lang,w,h,family,...faults].join(' '))
-      if (w === 320) {
-        assert.equal(await js('document.querySelector("#evidence-panel").scrollTop'), 0)
-        await js('document.querySelector("#evidence-panel").scrollTop = 99999')
-        assert.deepEqual(await js('(' + layout.toString() + ')()'), [])
-      }
+      if (w === 320) assert.equal(await js('document.querySelector("#evidence-panel").scrollTop'), 0)
+      await js('document.querySelector("#evidence-panel").scrollTop = 99999')
+      const scrolled = await js('(' + layout.toString() + ')()')
+      assert.deepEqual(scrolled, [], [lang,w,h,family,'after scrolling',...scrolled].join(' '))
     }
   }
   for (const [family, snippet] of [
@@ -453,10 +456,26 @@ async function evidence(client, work, lang) {
   assert.ok((await text('evidence-issues')).includes(format(lang,'reviewInvalid')))
   await select(panel,'gunRequests')
   assert.equal(await js('document.querySelectorAll("[data-record]").length'),3)
+  // Long quarantine warnings must leave the one supported family within reach.
+  for (const family of Object.keys(data.review)) {
+    if (family !== 'revision' && family !== 'gunRequests') data.review[family] = null
+  }
+  await load(data, 'Quarantined')
+  await select(panel,'gunRequests')
+  assert.equal(await js('document.querySelectorAll("[data-record]").length'),3)
+  assert.ok((await text('evidence-issues')).split(format(lang,'reviewInvalid')).length > 10)
+  for (const [w,h,dpr] of viewports) {
+    await resize(w,h,dpr)
+    for (const offset of [0, 99999]) {
+      await js('document.getElementById("evidence-panel").scrollTop = ' + offset)
+      assert.deepEqual(await js('(' + layout.toString() + ')()'), [], [lang,w,h,'warnings',offset].join(' '))
+    }
+  }
   data.review.revision=8
   await load(data, 'Unsupported')
   assert.ok((await text('evidence-issues')).includes(format(lang,'reviewVersion')))
   assert.ok(await js('document.getElementById("evidence-body").hidden'))
+  assert.ok(await js('document.getElementById("evidence-family").hidden'))
   await seek(1600)
   assert.equal(await position(),1600)
 }

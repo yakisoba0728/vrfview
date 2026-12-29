@@ -27,7 +27,7 @@ export class EvidencePanel {
     const issues = !!board.replay.data.reviewWarnings?.length
     for (const node of document.querySelectorAll<HTMLElement>('[data-panel="evidence"]')) node.hidden = !this.layer && !issues
     el('evidence-issues').hidden = !issues
-    el('evidence-body').hidden = !this.layer
+    el('evidence-body').hidden = select('evidence-family').hidden = !this.layer
     select('evidence-family').replaceChildren()
     this.localize()
     this.clear()
