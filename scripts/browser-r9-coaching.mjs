@@ -201,6 +201,8 @@ async function presets({ load, js, click, select, ready, value, field, seekTime 
     assert.ok(await field('heat-on', 'checked'))
   }
   await click('#defaults')
+  await click('#map-settings')
+  await click('#review')
   await ready()
   assert.ok(await field('review-unpin', 'disabled'))
   assert.equal(await value('review-round'), 'all')

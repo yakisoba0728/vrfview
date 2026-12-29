@@ -9,6 +9,7 @@ import { Transport } from '../dist/transport.js'
 import { shortcutKey } from '../dist/controls.js'
 import { setLanguage } from '../dist/i18n.js'
 import { failure, progress } from '../dist/wasm-drop/messages.js'
+import { inspectCell } from '../dist/coaching/index.js'
 import { sameScope } from '../dist/coaching/filter.js'
 import { applyPreset } from '../dist/controls.js'
 
@@ -26,7 +27,7 @@ test('grid hit testing is side-effect-free, revalidates ownership and ignores em
   const seeks = []
   const panel = Object.assign(Object.create(CoachingPanel.prototype), {
     ui: { current: () => true }, board: { layers: { heat: true }, reviewGrid: grid }, snapshot: { grid },
-    request: 1, applied: true, transport: { jump: time => seeks.push(time) }, cellText() {},
+    runtime: { api: { inspectCell } }, request: 1, applied: true, transport: { jump: time => seeks.push(time) }, cellText() {},
   })
   assert.equal(panel.inspect([200, 1]), undefined)
   const cell = panel.inspect([1, 1])

@@ -10,20 +10,28 @@ import type { Observation } from '../review/observations.js'
 import { framePath } from '../review/view.js'
 import type { Transport } from '../transport.js'
 import { button, el, input, select, setText } from '../ui.js'
-import { CoachingEngine, fight, heatLabels, inspectCell, normalizeFilter, pinComparison, sameScope } from './index.js'
+import { normalizeFilter, sameScope } from './filter.js'
+import { heatLabels } from './strings.js'
 import type { CoachingDigest, CoachingFilter, CoachingJob, CoachingSnapshot, HeatMode } from './index.js'
 import type { Output } from './output.js'
 import { rangeText } from './view-code.js'
 import type { View } from './view-code.js'
 import type { Imported } from './portable.js'
-import { economy, fightDetails, pageSize, summary, trades } from './view.js'
+
+// The review engine, raster scratch and result renderers are optional until a review or heatmap is requested.
+async function analysis(board: Board, current: () => boolean) {
+  const [api, view] = await Promise.all([import('./index.js'), import('./view.js')])
+  if (!current()) return
+  return { api, view, engine: new api.CoachingEngine(board.replay) }
+}
 
 type UI = { refresh(): void, syncLayers(): void, current(): boolean, canApply(): boolean }
 type Sample = { index: number, post: boolean, hide: boolean, t: number, running: boolean }
 
 // One installation owns the engine, its borrowed grid and its DOM listeners.
 export class CoachingPanel {
-  private readonly engine: CoachingEngine
+  private runtime?: Awaited<ReturnType<typeof analysis>>
+  private updating = false
   private readonly events = new AbortController()
   private filter: CoachingFilter = {}
   private mode: HeatMode = 'first'
@@ -56,7 +64,6 @@ export class CoachingPanel {
 
   constructor(private board: Board, private hud: Hud, private transport: Transport, private generation: number,
               private ui: UI, private baseline?: CoachingDigest) {
-    this.engine = new CoachingEngine(board.replay)
     const { signal } = this.events
     const on = (id: string, type: string, action: (e: Event) => void) => el(id).addEventListener(type, action, { signal })
     select('review-page').value = 'scope'
@@ -104,7 +111,7 @@ export class CoachingPanel {
     on('review-pin', 'click', () => {
       if (!this.snapshot || !this.canProduce()) return
       this.clearBaseline()
-      this.baseline = pinComparison(this.snapshot)
+      this.baseline = this.runtime!.api.pinComparison(this.snapshot)
       this.content()
     })
     on('review-import', 'click', () => input('review-input').click())
@@ -128,7 +135,8 @@ export class CoachingPanel {
     this.path = this.output = undefined
     this.events.abort()
     this.discard()
-    this.engine.clear()
+    this.runtime?.engine.clear()
+    this.runtime = undefined
     this.clearBaseline()
     this.board.fightGuide = undefined
     el('review-fight').replaceChildren()
@@ -230,6 +238,7 @@ export class CoachingPanel {
     }
     select('review-page').value = this.path ? 'output' : 'scope'
     this.panel.scrollTop = 0
+    this.watch(this.transport.frame())
     this.content()
     if (this.path) this.output?.showPath()
   }
@@ -369,8 +378,12 @@ export class CoachingPanel {
     this.lastSeek = time
     this.prior = { t: time, index, post, running, hide }
     if (rewind || p && hide && !p.hide) this.clearBaseline()
-    if (!p || rewind || hide !== p.hide || (hide || this.filter.rounds === 'current') && p.index !== index ||
-        hide && (post !== p.post || post && !running && (p.running || time !== p.t))) this.schedule(time)
+    const stale = !p || rewind || hide !== p.hide || (hide || this.filter.rounds === 'current') && p.index !== index ||
+      hide && (post !== p.post || post && !running && (p.running || time !== p.t))
+    const heat = this.board.layers.heat
+    if (!this.panel.hidden || heat) {
+      if (stale || !this.updating && !this.warning && (!this.snapshot || heat && !this.snapshot.grid.raster)) this.schedule(time)
+    } else if (stale && (this.snapshot || this.updating || this.warning)) this.discard()
     if (this.board.selectedEvent !== this.inspected) this.showFight()
     if (this.panel.hidden && this.board.fightGuide) this.showFight(true)
   }
@@ -386,6 +399,7 @@ export class CoachingPanel {
   private discard() {
     this.output?.release()
     this.request++
+    this.updating = false
     clearTimeout(this.timer)
     this.finishSlices()
     this.job?.cancel()
@@ -398,13 +412,22 @@ export class CoachingPanel {
 
   private schedule(playhead: number) {
     this.discard()
+    this.updating = true
     const request = this.request, { board, generation } = this
+    const current = () => this.request === request && this.ui.current() && !this.events.signal.aborted
+    const failed = (error: unknown) => {
+      if (!current()) return
+      this.discard()
+      this.warning = error instanceof RangeError ? 'reviewBounds' : 'reviewFailed'
+      this.content()
+      this.ui.refresh()
+    }
     const weapons = this.weapons = board.art.weaponCatalog, gear = this.gear = board.art.gearCatalog
     const step = () => {
-      if (this.request !== request || !this.ui.current()) return
+      if (!current() || !this.runtime) return
       try {
-        this.job ??= this.engine.start(this.filter, { playhead, hideWinners: board.hideResults, generation,
-          weapons, gear, bounds: board.camera.bounds, mode: this.mode, raster: true })
+        this.job ??= this.runtime.engine.start(this.filter, { playhead, hideWinners: board.hideResults, generation,
+          weapons, gear, bounds: board.camera.bounds, mode: this.mode, raster: board.layers.heat })
         const result = this.job.step(0.75)
         if (!result) {
           // A chain of nested timers incurs a 4 ms delay on every subsequent slice.
@@ -423,9 +446,10 @@ export class CoachingPanel {
         this.job = undefined
         const a = this.baseline?.scope, b = result.scope
         if (a && (a.team !== b.team || a.side !== b.side || a.individual !== b.individual)) this.clearBaseline()
+        this.updating = false
         this.snapshot = result
         if (this.pendingCell) {
-          const hit = inspectCell(result.grid, ...this.pendingCell)
+          const hit = this.runtime.api.inspectCell(result.grid, ...this.pendingCell)
           this.cell = hit?.t === undefined ? undefined : hit.count
           this.pendingCell = undefined
         }
@@ -439,15 +463,18 @@ export class CoachingPanel {
         const ids = this.filter.playerIds
         this.hud.setReview(result, ids && ids !== 'all' ? ids[0] : undefined, this.quick)
         this.content()
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return
-        this.discard()
-        this.warning = error instanceof RangeError ? 'reviewBounds' : 'reviewFailed'
-        this.content()
-      }
+      } catch (error) { failed(error); return }
       this.ui.refresh()
     }
-    this.timer = window.setTimeout(step, 0)
+    this.timer = window.setTimeout(() => {
+      if (!current()) return
+      if (this.runtime) { step(); return }
+      void analysis(board, current).then(runtime => {
+        if (!runtime || !current()) return
+        this.runtime = runtime
+        step()
+      }, failed)
+    }, 0)
   }
 
   /** Borrowed grid storage can be reused even when the new query looks identical. */
@@ -457,7 +484,7 @@ export class CoachingPanel {
       const grid = this.board.reviewGrid
       if (request !== this.request || !this.ui.current() || !grid || grid !== this.snapshot?.grid ||
           !this.applied || !this.board.layers.heat || this.transport.running) return
-      return inspectCell(grid, ...world)
+      return this.runtime?.api.inspectCell(grid, ...world)
     }
     const time = lookup()?.t
     if (time === undefined) return
@@ -490,10 +517,10 @@ export class CoachingPanel {
     const node = el('review-fight')
     node.replaceChildren()
     if (e?.kind !== 'kill' || !e.p || !e.target || !this.board.replay.lives.credited.has(e) ||
-        this.panel.hidden || select('review-page').value !== 'fights') return
-    const f = fight(this.board.replay, e, this.board.hideResults ? e.t : Infinity)
+        !this.runtime || this.panel.hidden || select('review-page').value !== 'fights') return
+    const f = this.runtime.api.fight(this.board.replay, e, this.board.hideResults ? e.t : Infinity)
     this.board.fightGuide = { event: e, fight: f }
-    node.replaceChildren(fightDetails(this.board, e, f))
+    node.replaceChildren(this.runtime.view.fightDetails(this.board, e, f))
   }
 
   private content() {
@@ -517,7 +544,8 @@ export class CoachingPanel {
       ? this.importing ? t(this.importing) : this.imported?.describe(this.board.replay.data, s, false) ?? '' : ''
     imported.hidden = !imported.textContent
     this.cellText()
-    if (!s) { setText('review-caption', t(this.warning ?? 'reviewBuilding')); return }
+    if (!s || !this.runtime) { setText('review-caption', t(this.warning ?? 'reviewBuilding')); return }
+    const { economy, pageSize, summary, trades } = this.runtime.view
     if (this.baseline?.scope.individual && this.filter.playerIds?.length === 0) {
       setText('review-caption', t('reviewPickNew'))
       button('review-export').disabled = button('review-pin').disabled = true
