@@ -5,13 +5,16 @@ import { errorNotice, t, ViewerError } from './i18n.js'
 import type { MessageKey, Notice } from './i18n.js'
 import type { Bundle } from './model.js'
 
-type Reply = { progress?: number, error?: Notice, bundle?: Bundle }
+export type Preview = { show(bundle: Bundle): void, retry(): void }
+
+type Reply = { progress?: number | null, error?: Notice, bundle?: Bundle }
 type ReaderEvents = {
-  loading: (step: 'opening' | 'reading') => void
+  loading: (step: 'opening' | 'reading' | 'checking') => void
   progress: (rows: number) => void
   ready: (data: Bundle, origin?: Origin) => void
+  prepareReview?: () => Promise<void>
   raw?: (state?: Status) => void
-  fail: (error: Notice) => void
+  fail: (error: Notice, retry?: () => void) => void
 }
 
 /** The only request derived from the query string is an explicit same-origin replay URL. */
@@ -29,7 +32,7 @@ export function bundleUrl(raw: string, base: string) {
 
 type RawSlot = {
   id: number, stage: Stage, controller: AbortController
-  blob?: Blob, dispose?: () => void, timer?: number
+  blob?: Blob, dispose?: () => void, timer?: number, lastStep?: () => string
 }
 
 function supported() {
@@ -91,14 +94,19 @@ export class ReplayReader {
     if (!slot || slot.stage !== 'confirm') return
     const { signal } = slot.controller
     const current = () => slot === this.raw && slot.id === this.generation && !signal.aborted
-    const timeout = () => {
+    const fail = (state: Status) => {
       if (!current()) return
+      // Capture only the fixed localized progress label before retiring both workers.
+      const { stage: failedAt, lastStep } = slot
       this.cancel()
-      this.reject('rawTimeout', true)
+      if (this.events.raw) this.events.raw({ ...state, failedAt, lastStep })
+      else this.events.fail({ key: 'workerError', values: [] })
     }
+    const timeout = () => fail({ stage: 'error', text: () => t('rawTimeout'), cli: true })
     slot.stage = 'loading'
     slot.timer = setTimeout(() => { if (slot.stage === 'loading') timeout() }, 30000)
-    this.events.raw?.({ stage: 'loading', text: () => t('rawReading') })
+    slot.lastStep = () => t('rawReading')
+    this.events.raw?.({ stage: 'loading', text: slot.lastStep })
     try {
       if (!current()) return
       const { job } = await this.load()
@@ -109,14 +117,10 @@ export class ReplayReader {
           if (!current() || state.stage === 'error') return
           if (state.stage !== 'loading') clearTimeout(slot.timer)
           slot.stage = state.stage
+          slot.lastStep = state.text
           this.events.raw?.(state)
         },
-        fail: state => {
-          if (!current()) return
-          this.cancel()
-          if (this.events.raw) this.events.raw(state)
-          else this.events.fail({ key: 'workerError', values: [] })
-        },
+        fail,
         ready: data => {
           if (!current() || slot.stage !== 'validate') return
           this.cancel()
@@ -128,9 +132,7 @@ export class ReplayReader {
       slot.blob = undefined
       active.start(blob)
     } catch {
-      if (!current()) return
-      this.cancel()
-      this.reject('rawModule', true)
+      fail({ stage: 'error', text: () => t('rawModule'), cli: true })
     }
   }
 
@@ -152,22 +154,32 @@ export class ReplayReader {
     }
   }
 
-  read(files: File[]) {
+  read(files: File[], preview?: Preview) {
     this.cancel()
     if (files.some(file => rawCandidate(file.name))) return this.admit(files)
     this.events.loading('reading')
     const fail = (notice: Notice = { key: 'workerError', values: [] }) => {
       this.cancel()
-      this.events.fail(notice)
+      this.events.fail(notice, preview?.retry)
     }
     try {
       const current = this.worker = this.create()
-      current.onmessage = ({ data }: MessageEvent<Reply>) => {
+      current.onmessage = async ({ data }: MessageEvent<Reply>) => {
         if (current !== this.worker) return
+        if (data?.progress === null) { this.events.loading('checking'); return }
         if (data?.progress !== undefined) { this.events.progress(data.progress); return }
         if (!data?.bundle) { fail(data?.error); return }
+        if (this.events.prepareReview && (data.bundle.review || data.bundle.reviewWarnings?.length)) {
+          // Keep Cancel and replacement live while the optional UI module loads.
+          try { await this.events.prepareReview() }
+          catch { if (this.worker === current) fail(); return }
+          if (this.worker !== current) return
+        }
         this.cancel()
-        try { this.events.ready(data.bundle) } catch (reason) { this.events.fail(errorNotice(reason)) }
+        try {
+          if (preview) preview.show(data.bundle)
+          else this.events.ready(data.bundle)
+        } catch (reason) { this.events.fail(errorNotice(reason), preview?.retry) }
       }
       current.onerror = event => {
         event.preventDefault()

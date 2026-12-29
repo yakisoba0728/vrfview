@@ -7,6 +7,7 @@ import type { Transport } from '../transport.js'
 import { button, el, input, select, setDisabled, setText } from '../ui.js'
 import { families } from './types.js'
 import type { Group, Observation } from './observations.js'
+import { framePath } from '../coaching/filter.js'
 import { describe, warning } from './view.js'
 
 const pageSize = 16
@@ -22,7 +23,8 @@ export class EvidencePanel {
   private subset: Observation[] = []
   private readonly layer
 
-  constructor(private board: Board, private transport: Transport, private refresh: () => void) {
+  constructor(private board: Board, private transport: Transport, private refresh: () => void,
+              private syncLayers: () => void) {
     this.layer = board.evidence
     const issues = !!board.replay.data.reviewWarnings?.length
     for (const node of document.querySelectorAll<HTMLElement>('[data-panel="evidence"]')) node.hidden = !this.layer && !issues
@@ -35,12 +37,12 @@ export class EvidencePanel {
     if (!layer) return
     const { signal } = this.events
     const on = (id: string, handler: () => void) => button(id).addEventListener('click', handler, { signal })
-    this.preset(true)
     for (const key of switches) {
       const box = input('evidence-' + key)
       box.addEventListener('change', () => {
         layer[key] = box.checked
-        this.refresh()
+        this.board.preset = 'custom'
+        this.syncLayers()
       }, { signal })
     }
     select('evidence-family').addEventListener('change', () => {
@@ -158,9 +160,13 @@ export class EvidencePanel {
     const layer = this.layer
     if (!layer) return
     layer.paused = !this.transport.running
-    // The paused path also supplies the tactical frame preview in the coaching panel.
-    if (this.active && (!layer.paused || this.panel.hidden && !this.active.trace)) this.clear()
+    if (this.active && (!layer.paused || this.panel.hidden)) this.clear()
     if (this.panel.hidden) return
+    if (this.active?.trace) {
+      const allowed = !!framePath(this.board, frame, this.active)
+      setDisabled('path-to-frame', !allowed)
+      el('path-hint').hidden = allowed
+    }
     const group = select('evidence-family').value as Group | 'all'
     const list = group === 'all' ? layer.index.all : layer.index.groups.get(group)
     const through = this.board.hideResults ? frame.t : Infinity

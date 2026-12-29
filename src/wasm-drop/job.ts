@@ -53,7 +53,7 @@ export function job(options: JobOptions, io = browser) {
     timer = io.after(() => {
       if (active() && stage === next) { dispose(); options.timeout() }
     }, ms)
-    options.update({ stage, text: () => localized(next === 'decode' ? rawMessages.loading : rawMessages.build) })
+    options.update({ stage, text: () => localized(rawMessages[next]) })
   }
   function wire(worker: Worker) {
     const current = () => active() && (worker === a || worker === b)

@@ -1,10 +1,12 @@
+import type { CoachingSnapshot } from './coaching/index.js'
+import { heatLabels } from './coaching/strings.js'
 import type { Origin } from './wasm-drop/types.js'
 import { nativeDiagnostics, number, t } from './i18n.js'
 import type { MessageKey } from './i18n.js'
 import { families } from './review/types.js'
 import { layerKeys } from './coverage.js'
 import { record, timestamp } from './model.js'
-import type { Provenance, Status } from './model.js'
+import type { Bundle, Provenance, Status } from './model.js'
 import { escapeHTML as esc } from './ui.js'
 
 const availability: Record<Status, MessageKey> = {
@@ -43,6 +45,48 @@ function source(p: Provenance) {
   if (!p.projection && p.notes?.some(n => n.startsWith('Main stream only.')) &&
     ['packets', 'frames', 'replay_data_chunks', 'decode_errors'].every(k => timestamp(p.manifest[k]))) return t('directNative')
   return 'vrfkit'
+}
+
+const coverageKeys = {
+  positions: ['movement'], kills: ['kill'], deaths: ['kill'], first: ['kill'], firstloss: ['kill'], plants: ['plant'],
+  placements: ['smoke', 'ground', 'trap'], coverage: ['smoke', 'patch'],
+} as const
+const coverageText = {
+  unavailable: 'unavailable', empty: 'noRecordsHere', partial: 'limited', present: 'recordedHere',
+} as const
+
+/** Zero hits in a filter are not evidence that a source could record the layer. */
+export function recordingStatus(layers: Provenance['layers'], keys: readonly string[], observed?: number, gaps = false): Status {
+  const values = keys.map(key => layers[key] ?? 'unavailable')
+  const missing = values.includes('unavailable')
+  if (gaps || values.includes('partial')) return 'partial'
+  if (missing && (observed || values.some(v => v !== 'unavailable'))) return 'partial'
+  if (missing) return 'unavailable'
+  if (observed !== undefined) return observed ? 'present' : 'empty'
+  return values.includes('present') ? 'present' : 'empty'
+}
+
+export function recordingLine(data: Bundle, origin?: Origin, review?: CoachingSnapshot, hidden = false) {
+  const { provenance: p, review: evidence, reviewWarnings } = data
+  const parts = [origin === 'direct-vrf' ? t('rawSource') : source(p)]
+  const add = (name: MessageKey, status: Status) => parts.push(t(name) + ' · ' + t(coverageText[status]))
+  if (!hidden) {
+    add('movement', recordingStatus(p.layers, ['movement']))
+    add('utilityAreas', recordingStatus(p.layers, coverageKeys.coverage))
+    const accepted = families.some(key => {
+      const rows = evidence?.[key]
+      return Array.isArray(rows) ? rows.length > 0 : !!rows
+    })
+    const issues = reviewWarnings?.length || families.some(key => p.layers[key] === 'partial')
+    add('evidence', issues ? 'partial' : accepted ? 'present' :
+      families.some(key => evidence?.[key] !== undefined || p.layers[key] === 'empty') ? 'empty' : 'unavailable')
+  } else parts.push(t('reviewSpoilers'))
+  if (review?.rounds.length) {
+    const g = review.grid
+    const gaps = !!(g.missingPosition || g.missingGeometry || g.offGrid || review.scope.partial || review.scope.unknown)
+    add(heatLabels[g.mode], recordingStatus(p.layers, coverageKeys[g.mode], g.observations, gaps))
+  } else if (review) parts.push(t('noMatchingRounds'))
+  return parts.join('  /  ')
 }
 
 export function details(p: Provenance, simultaneous = 0, hideResults = false, origin?: Origin) {

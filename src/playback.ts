@@ -34,6 +34,9 @@ export interface PlayerFrame extends Player, Partial<Omit<State, 't' | 'p'>> {
 const location = (pose?: Pose): Vec | undefined => pose && [pose.x, pose.y, pose.z]
 
 export const utility = new Set(['smoke', 'wall', 'ground', 'trap', 'patch', 'cells', 'blind'])
+export const isUtility = (e: ReplayEvent) => e.targeting !== 'cursor' && e.kind !== 'patch' &&
+  (!!e.targeting || utility.has(e.kind) || e.kind === 'ability' || e.kind === 'ultimate')
+export type JumpKind = 'marker' | 'utility' | 'plant'
 export const objective = new Set(['plant', 'defuse', 'explode', 'planting', 'defusing', 'drop', 'carry'])
 export type Frame = {
   t: number
@@ -80,6 +83,7 @@ export class Replay {
   readonly killList: ReplayEvent[] = []
   readonly killIndex = new Map<ReplayEvent, number>()
   readonly plants: (ReplayEvent | undefined)[]
+  private readonly cues: Record<JumpKind, number[]>[]
   readonly firstHits: (ReplayEvent | undefined)[]
   readonly analysis: RoundAnalysis[]
   readonly rounds: RoundInfo[]
@@ -102,7 +106,8 @@ export class Replay {
     this.events = this.lives.byRound
     this.stats = this.lives.stats
     this.vitals = indexVitals(data, this.lives)
-    for (const [i, events] of this.events.entries()) for (const e of events) {
+    this.cues = rounds.map(() => ({ marker: [], utility: [], plant: [] }))
+    for (const [i, events] of this.events.entries()) for (const [ordinal, e] of events.entries()) {
       if (e.kind === 'plant') this.plants[i] ??= e
       const first = rounds[i].tactics?.firstHit
       if (!this.firstHits[i] && e.kind === 'damage' && !e.estimate && e.p && e.target && teams.get(e.p) && teams.get(e.target) &&
@@ -110,6 +115,12 @@ export class Replay {
           (!e.weapon || labelFor('weapons', e.weapon) !== 'Spike') &&
           teams.get(e.p) !== teams.get(e.target) && (e.taken ?? e.amount ?? 0) > 0 &&
           e.t >= (rounds[i].live ?? rounds[i].start) && e.t <= (rounds[i].post ?? rounds[i].end)) this.firstHits[i] ??= e
+      // Local ordinals retain stable tie order without copying events or indexing every motion sample.
+      const cues = this.cues[i]
+      if (isUtility(e)) cues.utility.push(ordinal)
+      if (e.kind === 'plant' && !e.estimate) cues.plant.push(ordinal)
+      if (e === this.firstHits[i] || e.kind === 'kill' || e.kind === 'plant' || e.kind === 'defuse' ||
+          e.kind === 'explode' || e.kind === 'ultimate' && e.targeting !== 'cursor') cues.marker.push(ordinal)
       if (utility.has(e.kind) || e.kind === 'ultimate' || e.kind === 'ability') this.effects[i].add(e, e.end ?? e.t + 750)
       if (e.kind === 'kill' || e.kind === 'shot' || e.kind === 'damage') {
         this.flashes[i].add(e, e.t + (e.kind === 'kill' ? 1900 : e.kind === 'shot' ? 160 : 540))
@@ -159,6 +170,33 @@ export class Replay {
         }
       }
     }
+  }
+
+  ordinal(index: number, event?: ReplayEvent) {
+    if (!event) return
+    const events = this.events[index]
+    const ordinal = events.indexOf(event, upperBound(events, event.t - 1))
+    return ordinal >= 0 ? ordinal : undefined
+  }
+
+  adjacent(kind: JumpKind, direction: -1 | 1, t: number, selected?: ReplayEvent) {
+    const index = roundIndex(this.data.rounds, t), events = this.events[index], cues = this.cues[index][kind]
+    const ordinal = this.ordinal(index, selected) ?? (direction > 0 ? Infinity : -1)
+    let lo = 0, hi = cues.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1, id = cues[mid], time = events[id].t
+      if (time < t || time === t && (direction > 0 ? id <= ordinal : id < ordinal)) lo = mid + 1
+      else hi = mid
+    }
+    const next = cues[direction > 0 ? lo : lo - 1]
+    if (next !== undefined) return events[next]
+    if (kind === 'plant' && direction > 0) {
+      for (let i = index + 1; i < this.cues.length; i++) {
+        const first = this.cues[i].plant[0]
+        if (first !== undefined) return this.events[i][first]
+      }
+    }
+    return undefined
   }
 
   nextKill(t: number) { return this.killList[upperBound(this.killList, t)] as ReplayEvent | undefined }

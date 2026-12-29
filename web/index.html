@@ -35,6 +35,8 @@
     <button id="previous" data-title="previous"><i data-icon="left"></i></button>
     <div id="strip"></div>
     <button id="next" data-title="next"><i data-icon="right"></i></button>
+    <button id="round-buy" data-panel="review" data-review-at="economy" aria-controls="review-panel" data-i18n="stripBuy"></button>
+    <button id="round-trades" data-panel="review" data-review-at="fights" aria-controls="review-panel" data-i18n="stripTrades"></button>
   </nav>
   <main id="workspace" aria-busy="false">
     <div id="compact">
@@ -99,6 +101,7 @@
         <time id="elapsed" data-title="roundElapsed"></time>
         <div id="scrubber">
           <canvas id="timeline" aria-hidden="true"></canvas>
+          <div id="bookmark-ticks" aria-hidden="true"></div>
           <input type="range" id="seek" step="1" data-label="seek">
           <output id="tip" role="tooltip" hidden></output>
         </div>
@@ -131,6 +134,15 @@
         <select id="event-filter" data-label="eventFilter"></select>
         <select id="event-player" data-label="eventPlayer"></select>
         <button id="current-event" data-title="currentEventHint" data-i18n="currentEvent"></button>
+        <button id="event-steps" popovertarget="event-jumps" data-title="quickJumps" data-label="quickJumps" data-i18n="stepEvents"></button>
+      </div>
+      <div popover id="event-jumps" role="group" data-label="quickJumps">
+        <button id="prev-utility" data-i18n="prevUtility" aria-keyshortcuts="Shift+U"></button>
+        <button id="next-utility" data-i18n="nextUtility" aria-keyshortcuts="U"></button>
+        <button id="prev-marker" data-i18n="prevMark" aria-keyshortcuts=","></button>
+        <button id="next-marker" data-i18n="nextMark" aria-keyshortcuts="."></button>
+        <button id="next-plant" data-i18n="laterPlant" aria-keyshortcuts="Shift+P"></button>
+        <button popovertarget="event-jumps" popovertargetaction="hide" data-i18n="close"></button>
       </div>
       <div class="filters" id="filters">
         <button data-filter="all" data-i18n="key"></button>
@@ -164,8 +176,16 @@
         <option value="summary" data-i18n="reviewSummary"></option>
         <option value="economy" data-i18n="economyReview"></option>
         <option value="fights" data-i18n="reviewTrades"></option>
+        <option value="bookmarks" data-i18n="bookmarks"></option>
         <option value="output" data-i18n="reviewOutput"></option>
       </select>
+      <div id="review-pending" hidden>
+        <strong role="status" data-i18n="reviewPending"></strong>
+        <div class="presets">
+          <button id="review-revert" data-i18n="reviewRevert"></button>
+          <button class="primary" id="review-commit" data-i18n="applyFilters"></button>
+        </div>
+      </div>
       <p id="review-caption" role="status" aria-atomic="true"></p>
       <div id="review-scope">
         <label class="line"><span data-i18n="rounds"></span>
@@ -203,6 +223,11 @@
         <p id="review-cell" role="status"></p>
         <button class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
       </div>
+      <small id="review-applied"></small>
+      <div class="recording" id="review-source">
+        <small id="review-recording"></small>
+        <button class="wide" data-enriched data-i18n="openEnriched" aria-haspopup="dialog"></button>
+      </div>
       <div id="review-summary" hidden>
         <div id="review-metrics"></div>
         <div id="review-comparison">
@@ -218,8 +243,37 @@
         <p data-i18n="reviewExportHelp"></p>
         <button class="wide" id="review-export" data-i18n="reviewExport"></button>
       </div>
+      <div id="review-context" hidden>
+        <strong id="review-round-note" role="status" tabindex="-1"></strong>
+        <button id="review-all-applied" class="wide" data-i18n="allApplied"></button>
+        <div id="loss-context" hidden>
+          <div class="presets">
+            <button id="loss-jump" data-i18n="jumpLoss"></button>
+            <button id="loss-lead" data-i18n="leadIn"></button>
+          </div>
+          <button id="loss-return" class="wide primary" data-i18n="returnLoss"></button>
+        </div>
+      </div>
+      <label id="review-losses" class="line" hidden>
+        <span data-i18n="tradeFilter"></span>
+        <select id="review-trade-filter">
+          <option value="all" data-i18n="tradeAll"></option>
+          <option value="untraded" data-i18n="tradeUntraded"></option>
+          <option value="incomplete" data-i18n="tradeIncomplete"></option>
+        </select>
+      </label>
       <div id="review-fight" hidden></div>
       <div id="review-series" hidden></div>
+      <div id="review-bookmarks" hidden>
+        <button class="wide" id="bookmark-toggle" data-i18n="toggleBookmark" aria-keyshortcuts="M"></button>
+        <div class="presets">
+          <button id="bookmark-prev" data-i18n="prevBookmark"></button>
+          <button id="bookmark-next" data-i18n="nextBookmark"></button>
+        </div>
+        <p data-i18n="bookmarkHelp"></p>
+        <small id="bookmark-empty" data-i18n="bookmarkEmpty"></small>
+        <ol id="bookmark-list" data-label="bookmarks"></ol>
+      </div>
       <div id="review-output" hidden></div>
     </section>
     <section class="panel analysis" id="evidence-panel" hidden>
@@ -239,6 +293,9 @@
               <button id="point-previous" data-i18n="pathPrevious"></button>
               <button id="point-next" data-i18n="pathNext"></button>
             </div>
+            <button id="path-to-frame" class="wide" data-panel="review" aria-controls="review-panel"
+              data-i18n="useFramePath" data-title="framePathHint" aria-describedby="path-hint"></button>
+            <small id="path-hint" data-i18n="framePathHint" hidden></small>
           </div>
           <button class="wide" id="evidence-before" data-i18n="leadIn" data-title="leadInHint"></button>
         </div>
@@ -267,6 +324,12 @@
         <select id="trail"><option value="0" data-i18n="none"></option><option value="3"></option><option value="8"></option><option value="99999" data-i18n="fullRound"></option></select>
       </label>
       <button class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
+      <div class="recording">
+        <small id="display-recording"></small>
+        <button class="wide" data-enriched data-i18n="openEnriched" aria-haspopup="dialog"></button>
+      </div>
+      <button id="restore-layers" class="wide" aria-describedby="restore-hint" data-i18n="restoreLayers"></button>
+      <small id="restore-hint" data-i18n="restoreHint"></small>
       <div id="layer-options"></div>
     </section>
     <section class="panel" id="map-panel" hidden>
@@ -331,10 +394,11 @@
   <div id="round-tip" role="tooltip" hidden></div>
   <div role="status" id="round-banner" hidden></div>
   <div role="status" id="toast" hidden></div>
-  <section id="raw-import" aria-labelledby="raw-status" hidden>
+  <section id="raw-import" aria-labelledby="raw-status" aria-describedby="raw-last-step" hidden>
     <div class="raw-copy">
       <span id="raw-status" role="status" aria-live="polite" aria-atomic="true"></span>
       <b aria-hidden="true" id="raw-message"></b>
+      <p id="raw-last-step" hidden></p>
       <progress id="raw-progress" max="100" aria-labelledby="raw-status"></progress>
       <p id="raw-privacy" data-i18n="rawPrivacy"></p>
       <div id="raw-fallback" hidden>
@@ -345,6 +409,7 @@
     <div class="raw-actions">
       <button type="button" id="raw-cancel" data-i18n="cancel"></button>
       <button type="button" class="primary" id="raw-continue" data-i18n="rawContinue" hidden></button>
+      <button type="button" class="primary" id="raw-retry" data-i18n="chooseAnother" hidden></button>
       <button type="button" id="raw-dismiss" data-i18n="close" hidden></button>
     </div>
   </section>
@@ -371,9 +436,31 @@
     </details>
     <div class="guide-content">
       <section id="legend"></section>
-      <section><h3 data-i18n="shortcuts"></h3><dl id="keys"></dl></section>
+      <section>
+        <h3 data-i18n="shortcuts"></h3>
+        <label class="line"><span data-i18n="singleKeys"></span><input type="checkbox" id="single-keys" checked></label>
+        <dl id="keys"></dl>
+      </section>
     </div>
     <p class="camera-guide" data-i18n="cameraGuide"></p>
+  </dialog>
+  <dialog id="handoff" aria-labelledby="handoff-title" aria-describedby="handoff-warning">
+    <div class="panel-head">
+      <h2 id="handoff-title" data-i18n="openEnriched"></h2>
+      <button id="handoff-cancel" data-title="cancel" data-label="cancel" autofocus><i data-icon="close"></i></button>
+    </div>
+    <div id="handoff-copy" tabindex="0">
+      <p id="handoff-art"></p>
+      <p id="handoff-warning" data-i18n="switchWarning"></p>
+      <p data-i18n="verifyRound"></p>
+      <p id="handoff-source" role="status" hidden></p>
+      <p id="handoff-offset"></p>
+      <p id="handoff-guide" data-i18n="enrichedGuide"></p>
+    </div>
+    <input id="enriched-file" type="file" accept=".json,.json.gz,.gz" hidden>
+    <button class="wide primary" id="handoff-pick" data-i18n="pickBundle"></button>
+    <button class="wide primary" id="handoff-resume" hidden></button>
+    <button class="wide" id="handoff-start" data-i18n="startFile" hidden></button>
   </dialog>
   <script type="module" src="./main.js"></script>
 </body>

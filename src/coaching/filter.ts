@@ -1,7 +1,17 @@
 import type { HeatOptions } from './heat.js'
 import type { Round, Team } from '../model.js'
-import type { Replay } from '../playback.js'
+import type { Frame, Replay } from '../playback.js'
+import type { Board } from '../board.js'
+import type { Observation } from '../review/observations.js'
 import { lastSeekTime, roundIndex } from '../time.js'
+
+/** A frame may only use the revealed prefix at this paused instant, never the full future trace. */
+export function framePath(board: Board, frame: Frame, item?: Observation) {
+  if (!item?.trace || item.round !== frame.index || item.reveal > frame.t ||
+      !board.layers.wall || !board.evidence?.paths) return
+  const count = item.trace.count(frame.t)
+  return count > 0 && count <= 2048 ? item.trace : undefined
+}
 
 export type CoachingFilter = {
   rounds?: 'current' | 'all' | readonly number[]
@@ -36,6 +46,11 @@ export function normalizeFilter(filter: CoachingFilter) {
   }
 }
 export type Filter = ReturnType<typeof normalizeFilter>
+
+/** Scope comparison keeps "current" dynamic and treats reversed or duplicate selections alike. */
+export function sameScope(a: CoachingFilter, modeA: HeatOptions['mode'], b: CoachingFilter, modeB: HeatOptions['mode']) {
+  return modeA === modeB && JSON.stringify(normalizeFilter(a)) === JSON.stringify(normalizeFilter(b))
+}
 
 export function revealBoundary(replay: Replay, options: RevealOptions) {
   const { rounds } = replay.data

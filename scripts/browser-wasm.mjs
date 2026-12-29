@@ -352,8 +352,12 @@ async function session(lang,prefix,index) {
     await check(quiet+' && !document.body.classList.contains("pending") && '+source+'.classList.contains("demo")')
     await settled()
     await navigate(start+'&bundle=example.vrf')
-    await check('!document.body.classList.contains("pending") && '+quiet)
+    await check('!document.body.classList.contains("pending") && '+error)
+    assert.equal(await js(panel+'.dataset.source'),'bundle')
+    assert.equal(await js(status),label('urlError'))
     assert.equal(await js('document.getElementById("toast").textContent'),label('urlError'))
+    await key('Escape')
+    await check(quiet)
     assert.deepEqual(host.faults,[])
     console.log(lang, 'local imports, 3 layouts, cancellation, retries, coverage and privacy passed',
       {cold,workerTargets:client.control.started,fixtureParity:fixtures?2:0,warmKiB:warm,retainedKiB:retained})
