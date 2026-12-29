@@ -6,7 +6,7 @@ import { BoardInput } from './board-input.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
-import { applyPreset, focusDrawingTool, initializeControls, Inspector, shortcutKey, translateControls } from './controls.js'
+import { applyPreset, focusDrawingTool, initializeControls, Inspector, shortcutKey, translateControls, UtilityLayers } from './controls.js'
 import type { Panel } from './controls.js'
 import type { Tool } from './drawing.js'
 import { Hud } from './hud.js'
@@ -33,7 +33,7 @@ let transport: Transport, coaching: CoachingPanel, evidence: EvidencePanel
 let generation = 0
 let animation = 0, toastTimeout = 0
 let imageryDirty = false
-let pointer: BoardInput
+let pointer: BoardInput, utility: UtilityLayers
 const assetKey = 'vrfview:runtime-imagery'
 let assetsEnabled = !query.getAll('assets').includes('off')
 try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
@@ -115,8 +115,13 @@ function centerZoom(ratio: number) {
 function syncLayers() {
   if (!board.layers.wall || board.evidence?.paths === false) coaching.invalidateFrame()
   for (const box of document.querySelectorAll<HTMLInputElement>('[data-layer]')) {
-    box.checked = board.layers[box.dataset.layer as Layer]
+    const layer = box.dataset.layer as Layer
+    box.checked = board.layers[layer]
+    box.disabled = !utility.available(layer)
+    if (box.disabled) box.setAttribute('aria-description', tr('unavailable'))
+    else box.removeAttribute('aria-description')
   }
+  button('restore-layers').setAttribute('aria-disabled', String(!utility.canRestore))
   active(button('watch'), board.preset === 'watch')
   active(button('analyze'), board.preset === 'analyze')
   el('custom-preset').hidden = board.preset !== 'custom'
@@ -190,6 +195,7 @@ function switchLanguage() {
   evidence.localize()
   maps.localize()
   transport.localize()
+  syncLayers()
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
   el('tip').hidden = true
   pointer.hide()
@@ -233,7 +239,8 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
     seek: time => { coaching.seek(time); evidence.clear() },
     playing: () => { coaching.invalidateFrame(); evidence.clear() },
   }, start)
-  evidence = new EvidencePanel(board, transport, refresh, syncLayers)
+  utility = new UtilityLayers(board, syncLayers, () => message('layerUnavailable'))
+  evidence = new EvidencePanel(board, transport, refresh, () => { utility.custom(); syncLayers() })
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
@@ -376,6 +383,7 @@ input('assets').onchange = () => {
 }
 // R9 coaching-ux · use the same display presets on install and subsequent switches.
 function preset(detail = false) {
+  utility.clear()
   evidence.clear()
   evidence.preset(applyPreset(board, detail ? 'analyze' : 'watch'))
   syncLayers()
@@ -392,7 +400,8 @@ button('defaults').onclick = () => {
   coaching.defaults()
   preset()
 }
-select('trail').onchange = () => { board.preset = 'custom'; board.trail = Number(select('trail').value); syncLayers() }
+button('restore-layers').onclick = () => utility.restore()
+select('trail').onchange = () => { utility.custom(); board.trail = Number(select('trail').value); syncLayers() }
 for (const id of ['measure', 'heat-who', 'heat-all']) {
   el(id).onchange = () => {
     const who = select('heat-who').value
@@ -402,9 +411,9 @@ for (const id of ['measure', 'heat-who', 'heat-all']) {
 }
 for (const box of document.querySelectorAll<HTMLInputElement>('[data-layer]')) {
   box.onchange = () => {
-    if (box.dataset.layer !== 'heat') board.preset = 'custom'
-    board.layers[box.dataset.layer as Layer] = box.checked
-    if (box.dataset.layer === 'heat' && box.checked) coaching.useQuick(false)
+    if (box.dataset.layer !== 'heat') return utility.edit(box.dataset.layer as Layer, box.checked)
+    board.layers.heat = box.checked
+    if (box.checked) coaching.useQuick(false)
     syncLayers()
   }
 }
@@ -437,7 +446,7 @@ document.addEventListener('click', event => {
 window.onkeydown = e => {
   if (dialog.open || handoff.open || e.defaultPrevented || e.isComposing || el('event-jumps').matches(':popover-open')) return
   const key = shortcutKey(e)
-  if (e.repeat && /^(?:escape|\?|h|\d)$/.test(key)) return
+  if (e.repeat && /^(?:escape|\?|[hsgwt]|\d)$/.test(key)) return
   if (e.key === 'Escape') {
     if (strip.escape()) { e.preventDefault(); return }
     if (pointer.dismiss()) return
@@ -480,6 +489,7 @@ window.onkeydown = e => {
   else if (key === '[' || key === ']') transport.step(key === '[' ? -1 : 1)
   else if (key === 'r') reset()
   else if (key === 'h') toggleHeat()
+  else if (key === 's' || key === 'w' || key === 'g' || key === 't') utility.toggle(key)
   else if (/^\d$/.test(key)) {
     const id = hud.roster.hotkeys[(Number(key) + 9) % 10]
     if (id) follow(id)

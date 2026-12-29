@@ -1016,3 +1016,6 @@ body:has(#single-keys:not(:checked)) :is(#keys [data-single], #keys [data-single
   #event-steps { width: 44px; height: 44px; min-width: 44px; }
   #events-panel .line #event-filter { flex: 1; }
 }
+#restore-layers { white-space: normal; min-height: 44px; }
+#restore-layers[aria-disabled=true] { color: var(--muted); cursor: default; }
+#restore-hint { display: block; margin: 4px 0; color: var(--muted); }

@@ -825,6 +825,86 @@ async function eventSteps({ js, click, key, load, check, field, text, value, see
   await key('Escape')
 }
 
+async function isolation(a) {
+  const { js, load, click, key, check, select, field, ready, seekTime, text, value, t } = a
+  const data = wallDrill()
+  data.events[0].points = [[0, 0], [5, 5]]
+  await load(data)
+  await js(`(async()=>{
+    const proto=(await import('./board.js')).Board.prototype, draw=proto.draw
+    const ctx=document.getElementById('board').getContext('2d'), stroke=ctx.stroke
+    proto.draw=function(...args) {
+      window.wallPaint=[0,0]
+      window.pose=[this.camera.zoom,this.selectedEvent?.kind ?? 'none']
+      return draw.apply(this,args)
+    }
+    ctx.stroke=function() {
+      if (['#a7e7ff','#8cffaa'].includes(ctx.strokeStyle) && this.lineWidth===1.5) wallPaint[0]++
+      if (ctx.strokeStyle==='#e0fff5') wallPaint[1]++
+      return stroke.apply(this,arguments)
+    }
+    window.stopPaint=()=>{proto.draw=draw;ctx.stroke=stroke;delete window.pose;delete window.wallPaint}
+  })()`)
+  await seekTime(220)
+  assert.deepEqual(await js('wallPaint'), [1, 0])
+  await js('document.getElementById("board").focus()')
+  await key('w')
+  assert.deepEqual(await js('wallPaint'), [0, 0])
+  await click('[data-panel=layers]')
+  assert.equal(await text('restore-layers'), t('restoreLayers'))
+  await click('#restore-layers')
+  assert.deepEqual(await js('wallPaint'), [1, 0])
+  assert.ok(await js('document.getElementById("restore-layers").getAttribute("aria-disabled")==="true"'))
+  await click('#evidence-paths')
+  assert.deepEqual(await js('wallPaint'), [0, 1])
+  await key('w')
+  assert.deepEqual(await js('wallPaint'), [0, 0])
+  const practice = drill()
+  practice.map.name = 'Layers'
+  await load(practice)
+  await click('#draw')
+  await addInk(a)
+  await click('#draw')
+  await click('#map-settings')
+  await click('#review')
+  await select('#review-round', 'range')
+  await select('#review-to', '3')
+  await select('#review-mode', 'deaths')
+  await click('#review-apply')
+  await ready()
+  await select('#review-page', 'summary')
+  await click('#review-pin')
+  await select('#review-page', 'fights')
+  await click('#review-series [data-kill="0"]')
+  await click('#zoom-in')
+  const before = await js('pose')
+  assert.ok(before[0] > 1 && before[1] === 'kill')
+  const state = () => js('[...document.querySelectorAll("[data-layer]")].reduce((o,n)=>(o[n.dataset.layer]=n.checked,o),{})')
+  const initial = await state()
+  assert.ok(initial.ground && !initial.cells && initial.heat && initial.ability)
+  await key('g')
+  assert.deepEqual(await state(), { ...initial, ground: false })
+  assert.equal(await field('custom-preset', 'hidden'), false)
+  await key('g')
+  assert.deepEqual(await state(), initial)
+  await js(`for (const key of "swgt") window.dispatchEvent(new KeyboardEvent('keydown',{key,cancelable:true}))`)
+  await check('!document.querySelector("[data-layer=wall]").checked')
+  assert.deepEqual(await state(), { ...initial, smoke: false, wall: false, ground: false, trap: false })
+  assert.equal(await field('review-fight', 'hidden'), false)
+  assert.ok((await text('review-fight')).length)
+  await click('[data-panel=layers]')
+  await js('document.getElementById("restore-layers").focus()')
+  await key('Enter')
+  assert.deepEqual(await state(), initial)
+  assert.equal(await value('seek'), '1000')
+  assert.deepEqual(await js('pose'), before)
+  assert.equal(await value('review-to'), '3')
+  assert.equal(await value('review-mode'), 'deaths')
+  assert.ok(!await field('undo', 'disabled') && !await field('review-unpin', 'disabled'))
+  await js('stopPaint()')
+  await key('Escape')
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -846,6 +926,7 @@ async function suite(client, host, lang) {
   await handoff(a, host, client)
   await bundleImport(a, host, client)
   await eventSteps(a)
+  await isolation(a)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

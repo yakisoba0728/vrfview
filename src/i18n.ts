@@ -459,6 +459,14 @@ export const messages = {
   noMoreMarkers: ['No more markers in this direction this round.', '이번 라운드에는 이 방향으로 더 이동할 표식이 없습니다.'],
   noMoreUtility: ['No more utility in this direction this round.', '이번 라운드에는 이 방향으로 더 이동할 스킬이 없습니다.'],
   noLaterPlant: ['No later plant recorded.', '이후 스파이크 설치 기록이 없습니다.'],
+  toggleSmokes: ['Toggle smoke areas', '연막 범위 전환'],
+  toggleWalls: ['Toggle walls and recorded paths', '장벽과 기록된 경로 전환'],
+  toggleGround: ['Toggle ground effects and detailed cells', '지면 효과와 세부 범위 전환'],
+  toggleTraps: ['Toggle trap areas', '함정 범위 전환'],
+  restoreLayers: ['Restore previous layers', '이전 레이어 복원'],
+  restoreHint: ['Restore smoke, walls, ground, cells and traps. Ability icons and heat stay separate.',
+    '연막, 장벽, 지면 효과, 세부 범위, 함정을 복원합니다. 스킬 아이콘과 히트맵은 별도로 유지됩니다.'],
+  layerUnavailable: ['This layer is unavailable in this recording.', '이 기록에서는 해당 레이어를 사용할 수 없습니다.'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

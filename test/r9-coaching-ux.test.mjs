@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { UtilityLayers } from '../dist/controls.js'
 import { ReplayReader } from '../dist/reader.js'
 import { recordingLine, recordingStatus } from '../dist/details.js'
 import { resumeTime } from '../dist/file-controls.js'
@@ -214,4 +215,46 @@ test('utility, marker and plant navigation have stable identities, bounded round
   check('plant', 1, 6, 7)
   check('plant', 1, 7, 9)
   check('plant', 1, 9, -1)
+})
+
+test('utility restoration is exact for every mixed pair and leaves manual non-area edits intact', () => {
+  for (const ground of [true, false]) for (const cells of [true, false]) {
+    const layers = { ground, cells, smoke: true, wall: false, trap: false, heat: true, ability: false }
+    const before = { ...layers }
+    const board = { layers, replay: { data: { provenance: { layers: {} } } }, preset: 'watch' }
+    let updates = 0
+    const utility = new UtilityLayers(board, () => updates++, () => assert.fail('available'))
+    utility.toggle('g')
+    assert.ok(utility.canRestore)
+    assert.deepEqual([layers.ground, layers.cells], [!(ground || cells), !(ground || cells)])
+    utility.toggle('g')
+    assert.deepEqual(layers, before)
+    assert.equal(board.preset, 'watch')
+    assert.equal(updates, 2)
+    assert.ok(!utility.canRestore)
+    for (const key of ['s', 'w', 'g', 't']) utility.toggle(key)
+    utility.edit('labels', true)
+    utility.restore()
+    assert.deepEqual(layers, { ...before, labels: true })
+    assert.equal(board.preset, 'custom')
+    const n = updates
+    utility.restore()
+    assert.equal(updates, n)
+  }
+})
+
+test('unavailable area gates permit measured paths and recorded patches independently', () => {
+  const provenance = { layers: { smoke: 'unavailable', wall: 'unavailable', ground: 'unavailable', cells: 'unavailable', patch: 'present' } }
+  const data = { provenance, review: { wallPaths: [{}] } }
+  let warnings = 0
+  const board = { layers: { smoke: true, wall: true, ground: true, cells: false }, replay: { data } }
+  const utility = new UtilityLayers(board, () => {}, () => warnings++)
+  utility.toggle('s')
+  assert.equal(warnings, 1)
+  assert.ok(!utility.canRestore && board.layers.smoke)
+  utility.toggle('w')
+  utility.toggle('g')
+  assert.ok(!board.layers.wall && board.layers.ground && board.layers.cells)
+  utility.restore()
+  assert.ok(board.layers.wall && board.layers.ground && !board.layers.cells)
 })

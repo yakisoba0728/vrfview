@@ -1,5 +1,5 @@
 import { defaultLayers } from './board.js'
-import type { Board } from './board.js'
+import type { Board, Layer } from './board.js'
 import { tools } from './drawing.js'
 import type { Tool } from './drawing.js'
 import { svg } from './glyphs.js'
@@ -25,6 +25,75 @@ export function applyPreset(board: Board, preset: keyof typeof presets) {
   return settings.evidence
 }
 
+const utilityLayers = ['smoke', 'wall', 'ground', 'cells', 'trap'] as const
+type Utility = typeof utilityLayers[number]
+type Changes = Partial<Record<Layer, boolean>>
+
+/** Restore just the area switches. Heat, icons and all other analysis settings stay independent. */
+export class UtilityLayers {
+  private prior?: { values: Changes, preset: Board['preset'] }
+  private mixed?: Changes
+
+  constructor(private board: Board, private sync: () => void, private unavailable: () => void) {}
+
+  get canRestore() { return !!this.prior }
+  clear() { this.prior = this.mixed = undefined }
+
+  available(layer: Layer) {
+    const { provenance: { layers }, review } = this.board.replay.data
+    if (layer === 'wall' && review?.wallPaths?.length) return true
+    if (layer === 'cells' && layers.patch && layers.patch !== 'unavailable') return true
+    return !utilityLayers.includes(layer as Utility) || layers[layer] !== 'unavailable'
+  }
+
+  custom() {
+    this.board.preset = 'custom'
+    if (this.prior) this.prior.preset = 'custom'
+  }
+
+  edit(layer: Layer, value: boolean) {
+    if (!this.available(layer)) return this.unavailable()
+    if (layer === 'ground' || layer === 'cells') this.mixed = undefined
+    if (!utilityLayers.includes(layer as Utility)) this.custom()
+    this.change({ [layer]: value })
+  }
+
+  toggle(key: 's' | 'w' | 'g' | 't') {
+    if (key !== 'g') {
+      const layer = ({ s: 'smoke', w: 'wall', t: 'trap' } as const)[key]
+      return this.edit(layer, !this.board.layers[layer])
+    }
+    const { ground, cells } = this.board.layers
+    const change: Changes = {}
+    if (this.available('ground')) change.ground = ground
+    if (this.available('cells')) change.cells = cells
+    if (!Object.keys(change).length) return this.unavailable()
+    const on = !Object.values(change).some(Boolean)
+    const mixed = this.mixed
+    this.mixed = !mixed && ground !== cells ? change : undefined
+    this.change(mixed ?? Object.fromEntries(Object.keys(change).map(k => [k, on])))
+  }
+
+  restore() {
+    if (this.prior) this.change(this.prior.values)
+  }
+
+  private change(changes: Changes) {
+    const { layers, preset } = this.board
+    if (!this.prior && utilityLayers.some(k => k in changes)) {
+      this.prior = { preset, values: Object.fromEntries(utilityLayers.map(k => [k, layers[k]])) }
+    }
+    Object.assign(layers, changes)
+    this.board.preset = 'custom'
+    const before = this.prior
+    if (before && utilityLayers.every(k => before.values[k] === layers[k])) {
+      this.board.preset = before.preset
+      this.clear()
+    }
+    this.sync()
+  }
+}
+
 const groups = {
   map: ['image', 'callouts', 'markers', 'corridors', 'grid', 'drawings'],
   players: ['players', 'labels', 'cones', 'health', 'guns', 'height', 'dead'],
@@ -36,6 +105,7 @@ const keys: [MessageKey, string[]][] = [
   ['jumpLive', ['V']], ['firstHit', ['F']], ['jumpPlant', ['P']], ['nextKill', ['K']], ['leadIn', ['B']], ['nextMarker', [',', '.']],
   ['nextUtility', ['U']], ['prevUtility', ['Shift', 'U']], ['laterPlant', ['Shift', 'P']],
   ['shortcutRound', ['←', '→']], ['shortcutFollow', ['1–9', '0']], ['shortcutReset', ['R']],
+  ['toggleSmokes', ['S']], ['toggleWalls', ['W']], ['toggleGround', ['G']], ['toggleTraps', ['T']],
   ['shortcutHeat', ['H']], ['shortcutUndo', ['Ctrl / ⌘', 'Z']], ['shortcutClose', ['Esc']], ['shortcutHelp', ['?']],
 ]
 
