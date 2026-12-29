@@ -1,18 +1,26 @@
 import type { Board } from '../board.js'
 import { join } from '../descriptions.js'
 import { number, t } from '../i18n.js'
+import type { Bundle } from '../model.js'
 import type { Frame } from '../playback.js'
 import { preciseTime } from '../time.js'
 import type { Transport } from '../transport.js'
 import { button, el, input, select, setDisabled, setText } from '../ui.js'
 import { families } from './types.js'
+import { Observations } from './observations.js'
 import type { Group, Observation } from './observations.js'
+import { EvidenceLayer } from './overlay.js'
 import { framePath } from '../coaching/filter.js'
 import { describe, warning } from './view.js'
 
 const pageSize = 16
 const switches = ['paths', 'points', 'annotations'] as const
 const groups: Group[] = [...families, 'ultFlags', 'ultPhases']
+
+/** Loaded with the panel only after an import has passed core and review validation. */
+export function evidenceLayer(data: Bundle) {
+  return data.review && new EvidenceLayer(new Observations(data, data.review))
+}
 
 export class EvidencePanel {
   private readonly events = new AbortController()

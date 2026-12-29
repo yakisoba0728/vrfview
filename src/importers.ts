@@ -1,5 +1,4 @@
 import { gzip, rawCandidate } from './file-format.js'
-import { withReview } from './review/index.js'
 import { ViewerError } from './i18n.js'
 import { record, timestamp, validate } from './model.js'
 import type { Bundle } from './model.js'
@@ -26,7 +25,10 @@ export async function parseBundle(blob: Blob, checking?: () => void): Promise<Bu
     throw new ViewerError('jsonError')
   }
   checking?.()
-  return withReview(validate(data))
+  const bundle = validate(data)
+  if (!Object.hasOwn(bundle, 'review') && !Object.hasOwn(bundle, 'reviewWarnings')) return bundle
+  const { withReview } = await import('./review/index.js')
+  return withReview(bundle)
 }
 
 async function readLines(file: File, receive: (row: Row, index: number) => void, progress: Progress, limit = Infinity) {

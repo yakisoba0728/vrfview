@@ -227,7 +227,7 @@ function loadAssets(defer = false) {
 function install(replay: Replay, synthetic = false, deferImagery = false, origin?: Origin) {
   // Finish all data-dependent preparation before changing the shared canvas or the active controls.
   const { data } = replay
-  const next = new Board(canvas, replay)
+  const next = new Board(canvas, replay, reviewUI?.evidenceLayer(data))
   handoff.close()
   const carry = coaching?.dispose(!synthetic)
   const installed = ++generation
