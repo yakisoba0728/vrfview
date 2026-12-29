@@ -8,7 +8,7 @@ import type { Point, ReplayEvent } from '../model.js'
 import type { Frame } from '../playback.js'
 import type { Transport } from '../transport.js'
 import { button, el, input, select, setText } from '../ui.js'
-import { fight, heatLabels, inspectCell, pinComparison } from './index.js'
+import { CoachingEngine, fight, heatLabels, inspectCell, pinComparison } from './index.js'
 import { LazyCoaching } from './lazy.js'
 import type { CoachingDigest, CoachingFilter, CoachingJob, CoachingSnapshot, HeatMode } from './index.js'
 import type { Output } from './output.js'
@@ -52,7 +52,7 @@ export class CoachingPanel {
 
   constructor(private board: Board, private hud: Hud, private transport: Transport, private generation: number,
               private ui: UI, private baseline?: CoachingDigest) {
-    this.engine = new LazyCoaching(board, this.panel)
+    this.engine = new LazyCoaching(board, this.panel, CoachingEngine)
     const { signal } = this.events
     const on = (id: string, type: string, action: (e: Event) => void) => el(id).addEventListener(type, action, { signal })
     select('review-page').value = 'scope'

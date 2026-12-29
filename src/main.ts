@@ -1,5 +1,5 @@
 import { EvidencePanel } from './review/panel.js'
-import { CoachingPanel } from './coaching/panel.js'
+import { DeferredReview } from './coaching/lazy.js'
 import { Art } from './assets.js'
 import { Board, defaultLayers } from './board.js'
 import { BoardInput } from './board-input.js'
@@ -29,7 +29,7 @@ const inspector = new Inspector(refresh), dialog = el<HTMLDialogElement>('shortc
 let resumeAfterHelp: Transport | undefined
 let reference: typeof import('./reference.js') | undefined
 let board!: Board, hud: Hud, maps: MapControls
-let transport: Transport, coaching: CoachingPanel, evidence: EvidencePanel
+let transport: Transport, coaching: DeferredReview, evidence: EvidencePanel
 let generation = 0
 let animation = 0, toastTimeout = 0
 let imageryDirty = false
@@ -231,7 +231,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
     done: () => { canvas.classList.remove('draw'); inspector.show('map', button('map-settings')); syncLayers() },
   })
-  coaching = new CoachingPanel(board, hud, transport, installed, {
+  coaching = new DeferredReview(board, hud, transport, installed, {
     refresh, syncLayers, current: () => installed === generation && board === next,
     canApply: () => !synthetic && !maps.calibrating && !dialog.open &&
       el('workspace').ariaBusy !== 'true' && el('raw-import').hidden,

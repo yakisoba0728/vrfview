@@ -18,7 +18,7 @@ function finish(job) {
 
 test('Watch stays cold, Review borrows counts, Heat requests the latest matching pixels', () => {
   const replay = new Replay(workload(false)), board = { replay, layers: { heat: false } }
-  const panel = { hidden: true }, lazy = new LazyCoaching(board, panel)
+  const panel = { hidden: true }, lazy = new LazyCoaching(board, panel, CoachingEngine)
   const eager = new CoachingEngine(replay)
   for (let i = 0; i < 100; i++) {
     assert.equal(lazy.needsQuery(), false)
