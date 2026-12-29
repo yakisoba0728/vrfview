@@ -77,7 +77,7 @@ function render(now: number) {
   coaching.watch(frame)
   evidence.watch(frame)
   const timeline = hud.timeline.measure()
-  board.draw(frame, now)
+  board.draw(frame, now, transport.running)
   evidence.painted()
   pointer.refreshHover()
   maps.annotate()

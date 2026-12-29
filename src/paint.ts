@@ -2,11 +2,52 @@ import { apply, clamp, radians } from './geometry.js'
 import type { Matrix } from './geometry.js'
 import type { Point, Side, Vec } from './model.js'
 
-export const palette = { attack: '#ff786e', defend: '#50dfdb', unknown: '#c1cfdf' }
+const standard = { attack: '#ff786e', defend: '#50dfdb', unknown: '#c1cfdf' }
+const contrast = { attack: '#ffd45a', defend: '#71b8ff', unknown: '#ecf1f6' }
+export const palette = { ...standard }
+
+/** CSS and the canvases use the same role colors. No user data is persisted. */
+export function setPalette(alternate: boolean, style: Pick<CSSStyleDeclaration, 'setProperty'>) {
+  Object.assign(palette, alternate ? contrast : standard)
+  for (const [name, tint] of Object.entries(palette)) style.setProperty('--side-' + name, tint)
+}
 export const TAU = Math.PI * 2
 const top = -Math.PI / 2
 export const color = (who: Side) => palette[who]
 export type Ctx = CanvasRenderingContext2D
+
+type Paint = () => void
+/** Callers plan scarce label space first. Ink is emitted in fixed visual order. */
+export class Passes {
+  readonly quiet: Paint[] = []
+  readonly connection: Paint[] = []
+  readonly badges: Paint[] = []
+  readonly foreground: Paint[] = []
+  readonly captions: Paint[] = []
+}
+export function enqueue(pass: Paint[] | undefined, draw: Paint) {
+  if (pass) pass.push(draw)
+  else draw()
+}
+
+/** Fixed map-relative role cue, independent of the heading arrow. */
+export function sideCue(ctx: Ctx, role: Side, [x, y]: Point, r: number, outline = 1.5) {
+  ctx.beginPath()
+  if (role === 'attack') {
+    ctx.moveTo(x, y - r * 1.25)
+    ctx.lineTo(x + r * 1.15, y + r)
+    ctx.lineTo(x - r * 1.15, y + r)
+    ctx.closePath()
+  } else if (role === 'defend') ctx.arc(x, y, r, 0, TAU)
+  else ctx.rect(x - r, y - r, 2 * r, 2 * r)
+  ctx.fillStyle = palette[role]
+  ctx.fill()
+  if (outline) {
+    ctx.strokeStyle = '#0a111a'
+    ctx.lineWidth = outline
+    ctx.stroke()
+  }
+}
 export function disc(ctx: Ctx, point: Point, radius: number, fill: string | CanvasGradient, stroke?: string, line = 1) {
   ctx.beginPath()
   ctx.arc(...point, radius, 0, TAU)
@@ -21,10 +62,16 @@ export function ring(ctx: Ctx, point: Point, radius: number, progress: number, s
   ctx.strokeStyle = stroke
   ctx.stroke()
 }
+const font = (size: number) => `700 ${size}px system-ui, "Noto Sans CJK KR", sans-serif`
+
+export function textWidth(ctx: Ctx, value: string, size: number) {
+  ctx.font = font(size)
+  return Math.ceil(ctx.measureText(value).width ?? value.length * size) + 4
+}
 export function text(ctx: Ctx, value: string, x: number, y: number, size = 11, tint = '#fff') {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = `700 ${size}px system-ui, "Noto Sans CJK KR", sans-serif`
+  ctx.font = font(size)
   ctx.lineJoin = 'round'
   ctx.lineWidth = 3
   ctx.strokeStyle = '#091018ef'

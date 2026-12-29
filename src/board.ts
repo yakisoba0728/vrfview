@@ -5,17 +5,17 @@ import { Art } from './assets.js'
 import type { ImageLayer } from './assets.js'
 import { Descriptions, join, lifeStatus } from './descriptions.js'
 import { Sketch } from './drawing.js'
-import { apply, boundsOf, Camera, clamp, distance, imageBounds } from './geometry.js'
+import { apply, boundsOf, Camera, clamp, distance, imageBounds, visible } from './geometry.js'
 import type { Matrix } from './geometry.js'
 import { displayOptions, t } from './i18n.js'
 import { Labels } from './labels.js'
 import { callouts } from './callouts.js'
 import { drawEffects } from './effects.js'
 import { combat, drawSpike } from './markers.js'
-import { color, cone, disc, heading, project, ring, TAU, text } from './paint.js'
+import { color, cone, disc, heading, Passes, project, ring, sideCue, TAU, text, textWidth } from './paint.js'
 import type { Ctx } from './paint.js'
 import { side } from './model.js'
-import type { Point, ReplayEvent } from './model.js'
+import type { Point, ReplayEvent, Side } from './model.js'
 import { angleDelta, Replay } from './playback.js'
 import { fullTrail, Trail } from './trails.js'
 import type { Frame, Heat, PlayerFrame, Pose } from './playback.js'
@@ -27,6 +27,9 @@ export const defaultLayers = () => Object.fromEntries([...Object.keys(displayOpt
   [k, !optional.has(k as Layer)])) as Record<Layer, boolean>
 
 export type Target = { p: number, q: Point, radius: number, death?: ReplayEvent, pose?: Pose }
+
+type Face = { player: PlayerFrame, q: Point, r: number, role: Side, name: string, direction: number,
+  selected: boolean, priority: boolean }
 
 export function nearby(targets: Target[], point: Point, selected?: number, touch = false) {
   return targets.filter(t => distance(t.q, point) <= Math.max(t.radius, touch ? 22 : 16)).sort((a, b) =>
@@ -59,10 +62,12 @@ export class Board {
   private heatImage = document.createElement('canvas')
   reviewGrid?: HeatGrid
   fightGuide?: { event: ReplayEvent, fight: Trade['fight'] }
-  private lastMatrix = ''
+  private lastMatrix?: Matrix
   private pixelRatio = 1
   readonly ctx: Ctx
   private hitTargets: Target[] = []
+  get targets(): readonly Target[] { return this.hitTargets }
+  reticle?: Point
   private travel?: { start: number, zoom: number, from: Point }
   readonly overlays: HTMLElement[]
   hotspots: { q: Point, title?: string, event?: ReplayEvent }[] = []
@@ -89,8 +94,8 @@ export class Board {
     if (this.camera.width === width && this.camera.height === height && ratio === this.pixelRatio) return
     this.pixelRatio = ratio
     this.camera.width = width; this.camera.height = height
-    this.background.width = this.canvas.width = Math.round(width * this.pixelRatio)
-    this.background.height = this.canvas.height = Math.round(height * this.pixelRatio)
+    this.canvas.width = Math.round(width * this.pixelRatio)
+    this.canvas.height = Math.round(height * this.pixelRatio)
     this.invalidate()
   }
   invalidate() { this.redraw = true }
@@ -157,7 +162,56 @@ export class Board {
     if (u === 1) this.travel = undefined
   }
 
-  draw(frame: Frame, now: number) {
+  /** Reuse the existing terrain surface while following at fixed scale.
+   * Only the static floor gets a border. Heat, evidence and player positions
+   * keep the exact camera transform. Pausing always restores direct geometry. */
+  private backdrop(index: number, m: Matrix, running: boolean) {
+    const { camera, canvas, ctx, background, layers, lastMatrix: prior } = this
+    const rx = canvas.width / camera.width, ry = canvas.height / camera.height
+    const image = layers.image ? this.custom ?? this.art.map : undefined
+    const follow = running && this.follow !== undefined
+    let pad = 0
+    if (follow && !this.travel && !image && !layers.grid && layers.corridors && this.pixelRatio <= 2) {
+      const p = Math.round(128 * this.pixelRatio)
+      if (2 * p * (canvas.width + canvas.height + 2 * p) * 4 <= 8 * 1024 * 1024) pad = p
+    }
+    if (follow && !pad) {
+      // Unstable scales, artwork and high DPR would require a large copy
+      // every frame. Paint this moving view directly and leave no cached heat.
+      this.redraw = true
+      ctx.setTransform(rx, 0, 0, ry, 0, 0)
+      ctx.save()
+      ctx.lineCap = 'butt'
+      this.terrain.draw(ctx, camera, image, layers.grid, layers.corridors)
+      ctx.restore()
+      if (layers.heat) this.paintHeat(ctx, m)
+      return
+    }
+    const width = canvas.width + 2 * pad, height = canvas.height + 2 * pad
+    const resize = background.width !== width || background.height !== height
+    let dx = prior ? (m[4] - prior[4]) * rx : 0, dy = prior ? (m[5] - prior[5]) * ry : 0
+    if (this.redraw || resize || this.previousIndex !== index || !prior ||
+        m[0] !== prior[0] || m[1] !== prior[1] || m[2] !== prior[2] || m[3] !== prior[3] ||
+        Math.abs(dx) > pad || Math.abs(dy) > pad) {
+      if (resize) { background.width = width; background.height = height }
+      const bg = background.getContext('2d', { alpha: false })!
+      bg.setTransform(rx, 0, 0, ry, 0, 0)
+      this.terrain.draw(bg, pad ? camera.padded(pad / rx, pad / ry) : camera, image, layers.grid, layers.corridors)
+      if (!pad && layers.heat) this.paintHeat(bg, m)
+      this.redraw = false
+      this.lastMatrix = m
+      this.previousIndex = index
+      dx = dy = 0
+    }
+    ctx.resetTransform()
+    ctx.drawImage(background, dx - pad, dy - pad)
+    ctx.scale(rx, ry)
+    if (pad && layers.heat) this.paintHeat(ctx, m)
+  }
+
+  draw(frame: Frame, now: number, running = false) {
+    // Some display changes land between the media query and the next paint.
+    if (Math.min(3, window.devicePixelRatio || 1) !== this.pixelRatio) this.resize()
     const { camera, ctx, layers } = this
     const official = layers.image && !this.custom ? this.art.map : undefined
     if (this.fitted !== official) {
@@ -166,21 +220,8 @@ export class Board {
       camera.fit(official && imageBounds(official.transform))
     }
     this.track(frame, now)
-    const pixelX = this.canvas.width / camera.width, pixelY = this.canvas.height / camera.height
-    const matrix = camera.matrix, key = matrix.join(',')
-    if (this.redraw || this.lastMatrix !== key || this.previousIndex !== frame.index) {
-      const bg = this.background.getContext('2d', { alpha: false })!
-      bg.setTransform(pixelX, 0, 0, pixelY, 0, 0)
-      const image = layers.image ? this.custom ?? this.art.map : undefined
-      this.terrain.draw(bg, camera, image, layers.grid, layers.corridors)
-      if (layers.heat) this.paintHeat(bg, matrix)
-      this.redraw = false
-      this.lastMatrix = key
-      this.previousIndex = frame.index
-    }
-    ctx.resetTransform()
-    ctx.drawImage(this.background, 0, 0)
-    ctx.scale(pixelX, pixelY)
+    const matrix = camera.matrix
+    this.backdrop(frame.index, matrix, running)
     ctx.lineJoin = ctx.lineCap = 'round'
     this.hitTargets = []
     this.hotspots = []
@@ -191,40 +232,105 @@ export class Board {
       const r = element.getBoundingClientRect()
       if (r.width && r.height) this.labels.block(r.x - origin.x + r.width / 2, r.y - origin.y + r.height / 2, r.width, r.height)
     }
-    const players = frame.players.filter(p => p.death ? layers.dead && p.deathPosition : p.pose)
-    const position = (p: PlayerFrame) => p.deathPosition ? project(matrix, p.deathPosition) :
-      apply(matrix, p.pose!.x, p.pose!.y)
-    if (layers.players) for (const p of players) {
-      const [x, y] = position(p)
-      this.labels.block(x, y, p.deadAt === undefined ? 42 : 30)
+    const marked = this.fightGuide?.event ??
+      (this.selectedEvent?.kind === 'kill' && this.selectedEvent.t === frame.t ? this.selectedEvent : this.spotlight)
+    const passes = new Passes()
+    const players = layers.players ? frame.players.filter(p => p.death ? layers.dead && p.deathPosition : p.pose) : []
+    const faces: Face[] = []
+    const size = clamp(Math.min(camera.width, camera.height * 1.45) / 66, 10.5, 15.5)
+    for (const player of players) {
+      const { pose, deathPosition, deadAt, id, team } = player
+      const q = deathPosition ? project(matrix, deathPosition) : apply(matrix, pose!.x, pose!.y)
+      const selected = id === this.follow, role = side(team, frame.round)
+      const direction = pose ? heading(matrix, pose.yaw) : 0
+      if (id !== this.fightGuide?.event.p && deadAt === undefined && player.temporary !== 'down' &&
+          (layers.cones || this.preset === 'watch' && selected)) {
+        const radius = selected ? clamp(camera.scale * 1580, 55, 165) : clamp(camera.scale * 1100, 36, 105)
+        if (visible(camera, q, radius + 1)) passes.quiet.push(() => cone(ctx, q, direction, radius, color(role)))
+      }
+      if (!visible(camera, q, 32)) continue
+      const r = (size + (selected ? 2 : 0)) * (deadAt === undefined ? 1 : 0.84)
+      const name = player.agent ? this.art.agent(player.agent) : this.info.name(id)
+      const face = { player, q, r, role, name, direction, selected, priority: selected || id === marked?.p || id === marked?.target }
+      faces.push(face)
+      this.blockFace(face)
     }
+    // Physical faces and HUD cannot move. The selected fight, Spike and
+    // followed player get first choice of all remaining label positions.
+    if (marked) combat(this, marked, frame, matrix, passes)
+    if (layers.spike) drawSpike(this, frame, matrix, passes)
+    for (const face of faces) if (face.priority) this.caption(face, passes)
     if (layers.markers && !official) this.terrain.annotations(ctx, matrix, camera.scale, this.labels)
+    drawEffects(this, frame, matrix, passes)
     if (this.trail > 0 && layers.players) {
       for (const p of players) this.trace(frame, p, matrix)
     } else this.trails.clear()
-    this.evidence?.draw(this, frame, matrix)
-    drawEffects(this, frame, matrix)
-    if (layers.players) {
-      for (const p of players) if (p.id !== this.fightGuide?.event.p && p.deadAt === undefined && p.temporary !== 'down' &&
-          (layers.cones || this.preset === 'watch' && p.id === this.follow)) {
-        cone(ctx, position(p), heading(matrix, p.pose!.yaw), p.id === this.follow ? clamp(camera.scale * 1580, 55, 165) : clamp(camera.scale * 1100, 36, 105), color(side(p.team, frame.round)))
-      }
+    this.evidence?.draw(this, frame, matrix, passes)
+    for (const draw of passes.quiet) draw()
+    for (const e of frame.flashes) if (e !== marked) combat(this, e, frame, matrix, passes)
+    for (const draw of passes.connection) draw()
+    for (const draw of passes.badges) draw()
+
+    // A followed ghost must not obscure a living player at the same point.
+    faces.sort((a, b) => Number(!!b.player.death) - Number(!!a.player.death) ||
+      Number(a.priority) - Number(b.priority) || Number(a.selected) - Number(b.selected))
+    for (const face of faces) {
+      this.player(face)
+      const { player: p, q, r } = face
+      this.hitTargets.push({ p: p.id, q, radius: r + 5, death: p.death, pose: p.pose })
+      if (!face.priority) this.caption(face, passes)
     }
-    if (layers.spike) drawSpike(this, frame, matrix)
-    const marked = this.fightGuide?.event ?? this.spotlight
-    if (marked) combat(this, marked, frame, matrix)
-    for (const e of frame.flashes) if (e !== marked) combat(this, e, frame, matrix)
-    if (layers.players) {
-      const ordered = players.sort((a, b) => Number(a.id === this.follow) - Number(b.id === this.follow) ||
-        Number(b.deadAt !== undefined) - Number(a.deadAt !== undefined))
-      for (const p of ordered) {
-        const q = position(p)
-        const radius = this.player(p, frame, q, p.pose ? heading(matrix, p.pose.yaw) : 0)
-        this.hitTargets.push({ p: p.id, q, radius: radius + 5, death: p.death, pose: p.pose })
-      }
-    }
+    for (const draw of passes.foreground) draw()
     if (official && layers.callouts) callouts(this, matrix)
+    for (const draw of passes.captions) draw()
+    if (this.reticle) this.highlight(apply(matrix, ...this.reticle))
     if (layers.drawings) this.sketch.draw(ctx, matrix, frame.index)
+  }
+
+  private blockFace({ player, q: [x, y], r, direction, selected }: Face) {
+    const dead = !!player.death
+    this.labels.block(x, y, (r + (selected ? dead ? 6 : 10 : 4)) * 2)
+    if (dead) {
+      this.labels.block(x + r * .76, y + r * .68, 15)
+      return
+    }
+    this.labels.block(x + (r + 5) * Math.cos(direction), y + (r + 5) * Math.sin(direction), 12)
+    if (this.layers.health && player.armor != null)
+      this.labels.block(x + r + 7, y + 9, textWidth(this.ctx, String(Math.ceil(player.armor)), 10), 14)
+    if (this.layers.height && Math.abs(player.pose!.z - this.terrain.middleZ) > 150) this.labels.block(x + r + 8, y, 16)
+    if (this.layers.spike && player.carrier) this.labels.block(x - r - 4, y - r, 20)
+  }
+
+  private caption({ player, q: [x, y], name, role, r, priority }: Face, passes: Passes) {
+    const { ctx, layers } = this
+    if (player.death && !priority) return
+    const label = layers.labels || priority && this.preset === 'watch'
+    const captions = [label && (player.death ? name + ' ×' : name),
+      !player.death && (lifeStatus(player) || layers.guns && this.info.equipped(player).name)]
+      .filter((v): v is string => !!v)
+    if (!captions.length) return
+    const width = Math.max(...captions.map((c, i) => textWidth(ctx, c, i ? 10 : 11.5))) + 4
+    const height = 16 * captions.length, dy = Math.max(24, r + 13) + height / 2
+    const positions: Point[] = [[x, y + dy], [x, y - dy]]
+    const labelAt = positions.find(q => this.labels.reserve(q, width, height)) ??
+      (priority && this.labels.site([x, y], width, height, 96))
+    if (!labelAt) return
+    passes.captions.push(() => captions.forEach((caption, i) => text(ctx, caption, labelAt[0],
+      labelAt[1] - height / 2 + i * 16 + 8, i ? 10 : 11.5, i ? color(role) : '#fff')))
+  }
+
+  private highlight([x, y]: Point) {
+    const { ctx } = this
+    ctx.save()
+    ctx.beginPath()
+    for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+      ctx.moveTo(x + dx * 16, y + dy * 26)
+      ctx.lineTo(x + dx * 26, y + dy * 26)
+      ctx.lineTo(x + dx * 26, y + dy * 16)
+    }
+    ctx.lineWidth = 5; ctx.strokeStyle = '#050c15'; ctx.stroke()
+    ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke()
+    ctx.restore()
   }
 
   private trace({ round, t }: Frame, p: PlayerFrame, matrix: Matrix) {
@@ -246,6 +352,10 @@ export class Board {
 
   /** The engine loans one grid. Release it before another query reuses its storage. */
   setReview(grid?: HeatGrid) {
+    if (!grid?.raster && !this.reviewGrid?.raster) {
+      this.reviewGrid = grid
+      return
+    }
     this.reviewGrid = grid
     this.invalidate()
     const r = grid?.raster, image = this.heatImage
@@ -266,13 +376,10 @@ export class Board {
     ctx.restore()
   }
 
-  private player(player: PlayerFrame, frame: Frame, q: Point, direction: number) {
-    const { ctx, layers, camera, art } = this
+  private player({ player, q, r, direction, selected, role, name }: Face) {
+    const { ctx, layers, art } = this
     const [x, y] = q
-    const selected = this.follow === player.id
-    const tint = color(side(player.team, frame.round))
-    const r = clamp(Math.min(camera.width, camera.height * 1.45) / 66, 10.5, 15.5) + (selected ? 2 : 0)
-    const name = player.agent ? art.agent(player.agent) : this.info.name(player.id)
+    const tint = color(role)
     const portrait = player.agent && art.portraits.get(player.agent)
     const face = (radius: number) => {
       if (portrait) {
@@ -287,7 +394,7 @@ export class Board {
     }
     ctx.save()
     if (player.deadAt !== undefined) {
-      const radius = r * 0.84
+      const radius = r
       if (selected) ring(ctx, q, radius + 5, 1, '#fff', 1.5)
       disc(ctx, q, radius, '#101a24d9', tint + 'bb', 1.3)
       ctx.globalAlpha = selected ? 0.76 : 0.48
@@ -296,8 +403,9 @@ export class Board {
       const badge: Point = [x + radius * 0.76, y + radius * 0.68]
       disc(ctx, badge, 6.7, '#121820', tint)
       text(ctx, '×', ...badge, 12, '#ffeae5')
+      sideCue(ctx, role, [x + r * .76, y - r * .76], 4)
       ctx.restore()
-      return radius
+      return
     }
     if (selected) ring(ctx, q, r + 9, 1, '#fff', 1.5)
     if (layers.blind && player.blind) {
@@ -317,18 +425,7 @@ export class Board {
       if (player.hp !== undefined) ring(ctx, q, r + 3.6, player.hp / 100, player.hp < 40 ? '#ffc04a' : '#eaffff', 1.4)
       if (player.armor != null) text(ctx, String(Math.ceil(player.armor)), x + r + 7, y + 9, 10, '#a3d2ff')
     }
-    const life = lifeStatus(player)
-    const captions = [(layers.labels || selected && this.preset === 'watch') && name, life || layers.guns && this.info.equipped(player).name]
-      .filter((v): v is string => !!v)
-    if (captions.length) {
-      ctx.font = '700 11.5px system-ui, "Noto Sans CJK KR", sans-serif'
-      const width = Math.max(...captions.map(c => ctx.measureText(c).width)) + 10
-      const height = 15 * captions.length
-      const positions: Point[] = [[x, y + 25 + height / 2], [x, y - 25 - height / 2]]
-      const label = positions.find(q => this.labels.reserve(q, width, height))
-      if (label) captions.forEach((caption, i) => text(ctx, caption, label[0],
-        label[1] - height / 2 + i * 15 + 8, i === 0 ? 11.5 : 10, i === 0 ? '#fff' : tint))
-    }
+    sideCue(ctx, role, [x + r * .76, y - r * .76], 4.4)
     if (layers.height && Math.abs(player.pose!.z - this.terrain.middleZ) > 150) {
       const high = player.pose!.z > this.terrain.middleZ
       text(ctx, high ? '↑' : '↓', x + r + 8, y, 13, '#ebf0ff')
@@ -338,9 +435,7 @@ export class Board {
       disc(ctx, p, 9, '#211c0e', '#ffdf7e')
       if (art.spike) ctx.drawImage(art.spike, p[0] - 6, p[1] - 6, 12, 12)
       else text(ctx, 'S', ...p, 10, '#ffe894')
-      this.labels.block(...p, 18)
     }
     ctx.restore()
-    return r
   }
 }
