@@ -449,6 +449,8 @@ export const messages = {
   startFile: ['Open at start', '처음부터 열기'],
   invalidResume: ['This round or offset is outside the new recording.', '이 라운드 또는 시점이 새 기록의 범위를 벗어납니다.'],
   pickBundle: ['Choose local bundle', '로컬 번들 선택'],
+  checking: ['Checking replay data…', '리플레이 데이터 확인 중…'],
+  chooseAgain: ['Choose again', '다시 선택'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

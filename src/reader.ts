@@ -5,13 +5,15 @@ import { errorNotice, t, ViewerError } from './i18n.js'
 import type { MessageKey, Notice } from './i18n.js'
 import type { Bundle } from './model.js'
 
-type Reply = { progress?: number, error?: Notice, bundle?: Bundle }
+export type Preview = { show(bundle: Bundle): void, retry(): void }
+
+type Reply = { progress?: number | null, error?: Notice, bundle?: Bundle }
 type ReaderEvents = {
-  loading: (step: 'opening' | 'reading') => void
+  loading: (step: 'opening' | 'reading' | 'checking') => void
   progress: (rows: number) => void
   ready: (data: Bundle, origin?: Origin) => void
   raw?: (state?: Status) => void
-  fail: (error: Notice) => void
+  fail: (error: Notice, retry?: () => void) => void
 }
 
 /** The only request derived from the query string is an explicit same-origin replay URL. */
@@ -151,25 +153,26 @@ export class ReplayReader {
     }
   }
 
-  read(files: File[], preview?: (data: Bundle) => void) {
+  read(files: File[], preview?: Preview) {
     this.cancel()
     if (files.some(file => rawCandidate(file.name))) return this.admit(files)
     this.events.loading('reading')
     const fail = (notice: Notice = { key: 'workerError', values: [] }) => {
       this.cancel()
-      this.events.fail(notice)
+      this.events.fail(notice, preview?.retry)
     }
     try {
       const current = this.worker = this.create()
       current.onmessage = ({ data }: MessageEvent<Reply>) => {
         if (current !== this.worker) return
+        if (data?.progress === null) { this.events.loading('checking'); return }
         if (data?.progress !== undefined) { this.events.progress(data.progress); return }
         if (!data?.bundle) { fail(data?.error); return }
         this.cancel()
         try {
-          if (preview) preview(data.bundle)
+          if (preview) preview.show(data.bundle)
           else this.events.ready(data.bundle)
-        } catch (reason) { this.events.fail(errorNotice(reason)) }
+        } catch (reason) { this.events.fail(errorNotice(reason), preview?.retry) }
       }
       current.onerror = event => {
         event.preventDefault()

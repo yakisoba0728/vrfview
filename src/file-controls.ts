@@ -1,6 +1,7 @@
 import { recordingLine } from './details.js'
 import { rawCandidate } from './file-format.js'
-import type { Bundle, Round } from './model.js'
+import type { Round } from './model.js'
+import type { Preview } from './reader.js'
 import { Replay } from './playback.js'
 import { inRound, preciseTime } from './time.js'
 import type { Transport } from './transport.js'
@@ -61,6 +62,12 @@ export function fileControls(handlers: FileHandlers) {
   })
 }
 
+type StripState = Omit<Status, 'stage'> & {
+  stage: Status['stage'] | 'opening' | 'reading' | 'checking'
+  bundle?: boolean
+  retry?: () => void
+}
+
 export class ImportStrip {
   private panel = el('raw-import')
   private progress = el<HTMLProgressElement>('raw-progress')
@@ -68,13 +75,13 @@ export class ImportStrip {
   private proceed = button('raw-continue')
   private dismiss = button('raw-dismiss')
   private retry = button('raw-retry')
-  private state?: Status
+  private state?: StripState
   private announced = ''
   private opener?: HTMLElement
 
   constructor(confirm: () => void, close: (cancelled: boolean) => void) {
     this.proceed.onclick = () => confirm()
-    this.retry.onclick = () => input('file').click()
+    this.retry.onclick = () => this.state?.retry ? this.state.retry() : input('file').click()
     this.dismiss.onclick = this.cancel.onclick = () => close(this.state?.stage !== 'error')
   }
 
@@ -85,7 +92,7 @@ export class ImportStrip {
     return true
   }
 
-  show(state?: Status) {
+  show(state?: StripState) {
     const focused = this.panel.contains(document.activeElement)
     if (!state) {
       this.panel.hidden = true
@@ -106,6 +113,9 @@ export class ImportStrip {
     this.state = state
     this.panel.hidden = false
     this.panel.dataset.stage = state.stage
+    this.panel.dataset.source = state.bundle ? 'bundle' : 'direct'
+    this.retry.title = t(state.bundle ? 'chooseAgain' : 'chooseAnother')
+    setText('raw-retry', this.retry.title)
     const error = state.stage === 'error', prompt = state.stage === 'confirm'
     const label = state.text()
     setText('raw-message', label)
@@ -119,13 +129,13 @@ export class ImportStrip {
     this.progress.hidden = prompt || error
     if (state.percent === undefined) this.progress.removeAttribute('value')
     else this.progress.value = state.percent
-    el('raw-privacy').hidden = error
+    el('raw-privacy').hidden = error || !!state.bundle
     el('raw-fallback').hidden = !state.cli
     this.proceed.hidden = !prompt
     this.cancel.hidden = error
     this.dismiss.hidden = this.retry.hidden = !error
     if (opening && error) this.retry.focus({ preventScroll: true })
-    if (opening && prompt || focused && document.activeElement === this.proceed && !prompt) {
+    if (opening && (prompt || state.bundle && !error) || focused && document.activeElement === this.proceed && !prompt) {
       this.cancel.focus({ preventScroll: true })
     }
   }
@@ -143,7 +153,7 @@ export function resumeTime(rounds: Round[], { round, offset }: Moment) {
 
 type SwitchHost = {
   transport(): Transport
-  read(file: File, preview: (data: Bundle) => void): void
+  read(file: File, preview: Preview): void
   install(replay: Replay, time: number): void
 }
 
@@ -177,11 +187,18 @@ export class BundleHandoff {
       }
       const point = this.moment
       this.close()
-      host.read(file, data => {
-        const candidate = new Replay(data)
-        this.moment = point
-        this.candidate = candidate
-        this.show()
+      host.read(file, {
+        show: data => {
+          const candidate = new Replay(data)
+          this.moment = point
+          this.candidate = candidate
+          this.show()
+        },
+        retry: () => {
+          this.moment = point
+          this.show()
+          picker.click()
+        },
       })
     }
     button('handoff-start').onclick = () => this.accept(false)

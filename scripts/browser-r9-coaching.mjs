@@ -638,6 +638,108 @@ async function handoff(a, host, client) {
   await client.settled()
 }
 
+async function bundleImport(a, host, client) {
+  const { js, send, load, file, click, key, check, field, text, resize, t, lang } = a
+  await resize(1280, 720)
+  await load(drill())
+  await click('#draw')
+  await addInk(a)
+  await click('#draw')
+  const stage = s => check('document.querySelector("#raw-import[data-source=bundle]:not([hidden])")?.dataset.stage === "' + s + '"')
+  const intact = async () => {
+    assert.equal(await field('workspace', 'ariaBusy'), 'false')
+    assert.equal(await text('map-name'), 'Drill')
+    assert.ok(!await field('undo', 'disabled'))
+  }
+  // Capture the real gzip worker's completion and replay it after cancellation and replacement.
+  await js(`{
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function(files, ...args) {
+      Worker.prototype.postMessage = post
+      const receive = this.onmessage
+      this.onmessage = event => {
+        if (event.data.progress === null) {
+          window.readLabel = document.getElementById('raw-message').textContent
+          receive(event)
+        } else window.completeOld = () => receive(event)
+      }
+      post.call(this, files, ...args)
+    }
+    document.getElementById("open").focus()
+  }`)
+  await file('#file', [fixture(wallDrill())])
+  await check('!!window.completeOld')
+  await stage('checking')
+  assert.equal(await js('window.readLabel'), t('reading'))
+  assert.equal(await text('raw-status'), t('checking'))
+  assert.ok(await js('!document.getElementById("raw-progress").hasAttribute("value")'))
+  assert.ok(await field('raw-privacy', 'hidden') && await field('raw-fallback', 'hidden'))
+  assert.equal(await js('document.activeElement.id'), 'raw-cancel')
+  await key('Escape')
+  await client.settled()
+  await intact()
+  assert.equal(await js('document.activeElement.id'), 'open')
+  const corrupt = fixture(drill())
+  truncateSync(corrupt, 14)
+  await resize(320, 480)
+  await file('#file', [corrupt])
+  await stage('error')
+  assert.equal(await text('raw-message'), t('jsonError'))
+  assert.equal(await text('raw-retry'), t('chooseAgain'))
+  assert.equal(await js('document.activeElement.id'), 'raw-retry')
+  await click('#language')
+  await js('new Promise(resolve=>setTimeout(()=>resolve(true),5050))')
+  await stage('error')
+  assert.equal(await text('raw-status'), format(lang === 'en' ? 'ko' : 'en', 'jsonError'))
+  await intact()
+  await click('#language')
+  await js('document.getElementById("file").addEventListener("click",e=>{e.preventDefault();window.bundleRetry=true},{once:true});document.getElementById("raw-retry").focus()')
+  await key('Enter')
+  assert.ok(await js('window.bundleRetry'))
+  // Exercise a browser without gzip in the actual worker's own realm.
+  const disableGzip = (request, response) => {
+    if (request.url !== '/import-worker.js') return
+    const end = response.end
+    response.end = function(content, ...args) {
+      return end.call(this, 'globalThis.DecompressionStream = undefined; ' + content, ...args)
+    }
+  }
+  host.server.prependListener('request', disableGzip)
+  try {
+    await file('#file', [fixture(drill())])
+    await stage('error')
+    assert.equal(await text('raw-message'), t('gzipError'))
+    await intact()
+  } finally { host.server.removeListener('request', disableGzip) }
+  await key('Escape')
+  await click('[data-panel=layers]')
+  await click('#layers-panel [data-enriched]')
+  await file('#enriched-file', [corrupt])
+  await stage('error')
+  await intact()
+  await js('document.getElementById("enriched-file").addEventListener("click",e=>e.preventDefault(),{once:true})')
+  await click('#raw-retry')
+  assert.ok(await field('handoff', 'open'))
+  await file('#enriched-file', [fixture(synthetic())])
+  await check('document.getElementById("handoff").open && !document.getElementById("handoff-start").hidden')
+  await intact()
+  await click('#handoff-cancel')
+  const replacement = drill()
+  replacement.map.name = 'Replacement'
+  await load(replacement)
+  await js('completeOld();delete window.completeOld')
+  assert.equal(await text('map-name'), 'Replacement')
+  assert.ok(await field('raw-import', 'hidden'))
+  await resize(1280, 720)
+  await send('Page.navigate', { url: host.base + '/?assets=off&lang=' + lang + '&bundle=sample.vrf' })
+  await stage('error')
+  assert.equal(await text('raw-status'), t('urlError'))
+  assert.ok(await js('!document.body.classList.contains("pending") && document.getElementById("workspace").ariaBusy === "false"'))
+  await key('Escape')
+  await load(drill())
+  await client.settled()
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -657,6 +759,7 @@ async function suite(client, host, lang) {
   await keyboard(a)
   await pathPreview(a)
   await handoff(a, host, client)
+  await bundleImport(a, host, client)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

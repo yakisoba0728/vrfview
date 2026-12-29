@@ -1006,3 +1006,5 @@ body:has(#single-keys:not(:checked)) :is(#keys [data-single], #keys [data-single
 #handoff #handoff-warning { color: var(--gold); }
 #handoff #handoff-offset { color: var(--mint); }
 #handoff button, .recording button { min-height: 44px; white-space: normal; }
+/* The persistent strip takes over the transient status while a bundle is open. */
+#toast.import-status:has(+ #raw-import[data-source=bundle]:not([hidden])) { display: none; }

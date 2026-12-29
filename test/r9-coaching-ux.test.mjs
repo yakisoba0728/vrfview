@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { ReplayReader } from '../dist/reader.js'
 import { recordingLine, recordingStatus } from '../dist/details.js'
 import { resumeTime } from '../dist/file-controls.js'
 import { framePath } from '../dist/review/view.js'
@@ -155,4 +156,31 @@ test('manual resume requires a valid offset within that ordinal round, including
   assert.equal(resumeTime(rounds, { round: 1, offset: 59 }), 99)
   assert.equal(resumeTime(rounds, { round: 2, offset: 50 }), 150)
   assert.equal(resumeTime(rounds, { round: 3, offset: 0 }), undefined)
+})
+
+test('bundle validation has no fake row progress and stale completion cannot reopen a cancelled preview', async () => {
+  const stages = [], errors = [], installed = [], workers = []
+  const reader = new ReplayReader({
+    loading: step => stages.push(step), progress: rows => stages.push(rows), ready: data => installed.push(data),
+    fail: (notice, retry) => errors.push([notice.key, retry]),
+  }, () => {
+    const worker = { postMessage() {}, terminate() { worker.closed = true } }
+    workers.push(worker)
+    return worker
+  })
+  const retry = () => {}, file = new File(['{}'], 'generated.json.gz'), show = () => assert.fail('stale preview')
+  reader.read([file], { show, retry })
+  workers[0].onmessage({ data: { progress: null } })
+  assert.deepEqual(stages, ['reading', 'checking'])
+  reader.cancel()
+  reader.read([file], { show, retry })
+  workers[1].onmessage({ data: { error: { key: 'jsonError', values: [] } } })
+  assert.deepEqual(errors, [['jsonError', retry]])
+  reader.read([file])
+  workers[2].onmessage({ data: { bundle: 1 } })
+  workers[0].onmessage({ data: { bundle: 2 } })
+  workers[1].onmessage({ data: { progress: 99 } })
+  assert.deepEqual(installed, [1])
+  assert.deepEqual(stages, ['reading', 'checking', 'reading', 'reading'])
+  assert.ok(workers.every(worker => worker.closed))
 })

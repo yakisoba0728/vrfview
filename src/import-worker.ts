@@ -3,7 +3,8 @@ import { loadFiles } from './importers.js'
 
 self.onmessage = async ({ data }: MessageEvent<File[]>) => {
   try {
-    const bundle = await loadFiles(data, progress => self.postMessage({ progress }))
+    // A null progress value marks validation without claiming a percentage or a row count.
+    const bundle = await loadFiles(data, progress => self.postMessage({ progress }), () => self.postMessage({ progress: null }))
     const transfer: ArrayBuffer[] = []
     for (const track of bundle.tracks) {
       const samples = new Float64Array(track.samples)

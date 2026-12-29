@@ -51,6 +51,7 @@ function message(key?: MessageKey, hold = false, ...values: InlineValue[]) {
   notice = key ? { key, values } : undefined
   toast.hidden = !key
   toast.textContent = key ? tr(key, ...values) : ''
+  toast.classList.toggle('import-status', !el('raw-import').hidden && el('raw-message').textContent === toast.textContent)
   if (key && !hold) toastTimeout = window.setTimeout(() => { toast.hidden = true; notice = undefined }, 3800)
 }
 
@@ -271,7 +272,7 @@ function showAfterLoadError() {
 const strip = new ImportStrip(() => void reader.confirm(), cancelled => {
   reader.cancel()
   showAfterLoadError()
-  if (cancelled) message('rawCancelled')
+  message(cancelled ? 'rawCancelled' : undefined)
 })
 const reader = new ReplayReader({
   raw: state => {
@@ -280,16 +281,29 @@ const reader = new ReplayReader({
     if (state?.stage === 'error') showAfterLoadError()
     if (state && notice) message(undefined, true)
   },
-  loading: step => { transport.play(false); workspace.ariaBusy = 'true'; message(step, true) },
+  loading: step => {
+    transport.play(false)
+    workspace.ariaBusy = 'true'
+    strip.show({ bundle: true, stage: step, text: () => tr(step) })
+    message(step, true)
+  },
   ready: (bundle, origin) => { workspace.ariaBusy = 'false'; install(new Replay(bundle), false, false, origin) },
-  progress: rows => message('readingRows', true, number(rows)),
-  fail: notice => { workspace.ariaBusy = 'false'; showAfterLoadError(); message(notice.key, false, ...notice.values) },
+  progress: rows => strip.show({ bundle: true, stage: 'reading', text: () => tr('readingRows', number(rows)) }),
+  fail: ({ key, values }, retry) => {
+    workspace.ariaBusy = 'false'
+    showAfterLoadError()
+    strip.show({ bundle: true, stage: 'error', text: () => tr(key, ...values), retry })
+    message(key, false, ...values)
+  },
 })
 
 // R9 coaching-ux · manual, local round/offset handoff with no match or player inference.
 const handoff = new BundleHandoff({
   transport: () => transport,
-  read: (file, preview) => reader.read([file], data => { workspace.ariaBusy = 'false'; message(); preview(data) }),
+  read: (file, preview) => reader.read([file], {
+    show: data => { workspace.ariaBusy = 'false'; message(); preview.show(data) },
+    retry: preview.retry,
+  }),
   install: (replay, time) => { install(replay); transport.jump(time) },
 })
 
