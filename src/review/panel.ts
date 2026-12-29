@@ -1,21 +1,51 @@
 import type { Board } from '../board.js'
 import { join } from '../descriptions.js'
+import { visible } from '../geometry.js'
 import { number, t } from '../i18n.js'
-import type { Bundle } from '../model.js'
+import type { MessageKey } from '../i18n.js'
+import type { Bundle, Vec } from '../model.js'
+import { project } from '../paint.js'
 import type { Frame } from '../playback.js'
 import { preciseTime } from '../time.js'
 import type { Transport } from '../transport.js'
 import { button, el, input, select, setDisabled, setText } from '../ui.js'
 import { families } from './types.js'
-import { Observations } from './observations.js'
+import { isSpatial, Observations, sampleCount } from './observations.js'
 import type { Group, Observation } from './observations.js'
 import { EvidenceLayer } from './overlay.js'
 import { framePath } from '../coaching/filter.js'
-import { describe, warning } from './view.js'
+import { describe, familyCoverage, warning } from './view.js'
 
 const pageSize = 16
 const switches = ['paths', 'points', 'annotations'] as const
 const groups: Group[] = [...families, 'ultFlags', 'ultPhases']
+const guides: Partial<Record<Group, MessageKey>> = {
+  wallPaths: 'pathLegend', ultSteps: 'balanceGuide', ultUses: 'markerGuide', ultFlags: 'markerGuide', ultPhases: 'markerGuide',
+  deathSpots: 'alarmGuide', lastSeen: 'seenGuide', forecasts: 'forecastGuide', projectileRuns: 'flightGuide',
+}
+
+function countPoints(item: Observation, through: number) {
+  if (item.reveal > through) return 0
+  switch (item.family) {
+    case 'deathSpots': return item.row.targets?.length ?? 0
+    case 'lastSeen': return 1
+    case 'forecasts': return item.row.path.length
+    case 'projectileRuns': return sampleCount(item.row.samples, through)
+    default: return item.trace?.count(through) ?? 0
+  }
+}
+
+/** Predictions are inspected at their receipt clock. Only measurements can seek to a later sample. */
+function pointAt(item: Observation, n: number): { t: number, at: Vec, offset?: number } {
+  if (item.family === 'deathSpots') return { t: item.t, at: item.row.targets![n].at }
+  if (item.family === 'lastSeen') return item.row
+  if (item.family === 'forecasts') {
+    const point = item.row.path[n]
+    return { t: item.t, at: point.at, offset: point.elapsedSeconds }
+  }
+  const [stamp, ...at] = item.family === 'projectileRuns' ? item.row.samples[n] : item.trace!.vertex(n)
+  return { t: stamp, at }
+}
 
 /** Loaded with the panel only after an import has passed core and review validation. */
 export function evidenceLayer(data: Bundle) {
@@ -65,15 +95,15 @@ export class EvidencePanel {
     on('point-next', () => this.point(1))
     el('evidence-records').addEventListener('click', e => {
       if (!(e.target instanceof Element)) return
-      const button = e.target.closest<HTMLButtonElement>('button[data-record]')
-      if (!button) return
-      const item = this.subset[Number(button.dataset.record)]
+      const row = e.target.closest<HTMLButtonElement>('button[data-record]')
+      if (!row) return
+      const item = this.subset[Number(row.dataset.record)]
       if (!item?.seekable || this.board.hideResults && item.reveal > this.transport.frame().t) return
       this.jump(item)
-      el('evidence-selection').scrollIntoView({ block: 'nearest' })
-      const focus = item.trace ? 'point-next' : 'evidence-before'
-      const target = el<HTMLButtonElement>(focus)
-      if (!target.disabled) target.focus({ preventScroll: true })
+      // The selection can be taller than the entire sheet on a short phone.
+      // Start with the description, then let Tab reach the first enabled action.
+      el('evidence-selection').scrollIntoView({ block: 'start' })
+      el('evidence-chosen').focus({ preventScroll: true })
     }, { signal })
   }
 
@@ -111,7 +141,7 @@ export class EvidencePanel {
     this.active = undefined
     this.key = ''
     this.subset = []
-    for (const name of ['records', 'caption', 'chosen', 'position']) el('evidence-' + name).replaceChildren()
+    for (const name of ['records', 'caption', 'chosen', 'position', 'coverage']) el('evidence-' + name).replaceChildren()
     el('evidence-selection').hidden = true
   }
 
@@ -124,22 +154,33 @@ export class EvidencePanel {
   }
 
   private jump(item: Observation, vertex?: number) {
-    const trace = item.trace
-    const time = trace && vertex !== undefined ? trace.vertex(vertex)[0] : item.t
+    const time = vertex === undefined ? item.t : pointAt(item, vertex).t
     this.transport.jump(time)
     if (this.board.hideResults && item.reveal > time) return
     this.layer!.selected = this.active = item
-    if (trace) this.layer!.vertex = vertex ?? trace.count(time) - 1
+    const count = countPoints(item, time)
+    if (count) {
+      const n = this.layer!.vertex = vertex ?? (item.trace ? count - 1 : 0)
+      if (isSpatial(item)) {
+        const { camera } = this.board, { at } = pointAt(item, n)
+        if (this.board.follow) this.board.pan(0, 0)
+        if (!visible(camera, project(camera.matrix, at), -20)) camera.center = [at[0], at[1]]
+      }
+    }
     this.selection()
     this.watch(this.transport.frame())
   }
 
   private point(delta: number) {
     const vertex = this.layer?.vertex, active = this.active
-    if (vertex === undefined || !active?.trace) return
+    if (vertex === undefined || !active) return
     const through = this.board.hideResults ? this.transport.frame().t : Infinity
-    if (vertex + delta < 0 || vertex + delta >= active.trace.count(through)) return
+    if (vertex + delta < 0 || vertex + delta >= countPoints(active, through)) return
     this.jump(active, vertex + delta)
+    const next = button(delta > 0 ? 'point-next' : 'point-previous')
+    const back = button(delta > 0 ? 'point-previous' : 'point-next')
+    if (next.disabled && back.disabled) el('evidence-chosen').focus()
+    else (next.disabled ? back : next).focus()
   }
 
   private selection() {
@@ -150,13 +191,17 @@ export class EvidencePanel {
     const through = this.board.hideResults ? time : Infinity
     setText('evidence-chosen', join(t(item.family), describe(this.board, item, through)))
     setDisabled('evidence-before', time <= round.start)
-    const n = this.layer?.vertex, trace = item.trace
-    el('evidence-vertex').hidden = !trace || n === undefined
-    if (trace && n !== undefined) {
-      const [stamp, ...at] = trace.vertex(n)
-      setText('evidence-position', join(preciseTime(stamp), t('pathReadout', number(n + 1), at.map(number).join(' / '))))
+    const n = this.layer?.vertex, count = countPoints(item, through)
+    el('evidence-vertex').hidden = n === undefined || n >= count
+    button('path-to-frame').hidden = !item.trace
+    el('path-hint').hidden = true
+    if (n !== undefined && n < count) {
+      const { t: stamp, at, offset } = pointAt(item, n)
+      el('evidence-navigation').hidden = count === 1
+      setText('evidence-position', join(offset === undefined ? preciseTime(stamp) : t('planOffset', String(offset)),
+        t('pathReadout', number(n + 1), at.map(number).join(' / '))))
       setDisabled('point-previous', n === 0)
-      setDisabled('point-next', n + 1 >= trace.count(through))
+      setDisabled('point-next', n + 1 >= count)
     }
   }
 
@@ -183,13 +228,13 @@ export class EvidencePanel {
     this.page = Math.max(0, Math.min(this.page, total - 1))
     const start = this.page * pageSize, rows = items.slice(start, Math.min(count, start + pageSize))
     const key = [this.page, group, this.board.hideResults, count, ...rows.map(r =>
-      (r.trace?.count(through) ?? 0) * 4 + Number((r.end ?? NaN) <= through) + 2 * Number((r.receiptAt ?? NaN) <= through))].join()
+      countPoints(r, through) * 4 + Number((r.end ?? NaN) <= through) + 2 * Number((r.receiptAt ?? NaN) <= through))].join()
     if (this.key === key) return
     this.key = key
     this.subset = rows
-    const guides = group === 'wallPaths' ? t('pathLegend') : group === 'ultSteps' ? t('balanceGuide') :
-      group.startsWith('ult') ? t('markerGuide') : t('evidenceGuide')
-    setText('evidence-guide', join(guides, this.board.hideResults && t('evidenceHide')))
+    const guide = group === 'all' ? 'evidenceGuide' : guides[group] ?? 'evidenceGuide'
+    setText('evidence-coverage', this.board.hideResults ? '' : familyCoverage(this.board.replay.data, group))
+    setText('evidence-guide', join(t(guide), this.board.hideResults && t('evidenceHide')))
     setText('evidence-caption', count ? join(t('evidenceCount', number(count)),
       t('reviewPageCount', number(this.page + 1), number(total))) : t('evidenceEmpty'))
     setDisabled('evidence-prev', this.page === 0)

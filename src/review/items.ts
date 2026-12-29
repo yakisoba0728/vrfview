@@ -68,12 +68,13 @@ export function transfers(c: Context, value: unknown) {
     strict(r, 't from to gun request pickup')
     const t = c.clock(r.t), from = c.player(r.from), to = c.player(r.to), weapon = gun(r.gun)
     check(from !== to)
-    // The optional handoff link needs both ends. Losing the drop family must not renumber pickups.
-    const pickup = c.link(c.review.weaponDrops && c.review.weaponPickups, r.pickup, (row, i) => {
+    // Check available receipts even if the drop family was lost. Never renumber pickups.
+    let pickup = c.link(c.review.weaponPickups, r.pickup, (row, i) => {
       distinct(receipts, i)
       const prior = row.drop === undefined ? undefined : c.review.weaponDrops?.[row.drop]
-      return row.t === t && row.p === to && row.gun === weapon && prior?.p === from
+      return row.t === t && row.p === to && row.gun === weapon && (!c.review.weaponDrops || prior?.p === from)
     })
+    if (pickup !== undefined && !c.review.weaponDrops) { c.lostLink = true; pickup = undefined }
     const request = c.link(c.review.gunRequests, r.request, (row, i) => {
       distinct(requests, i)
       return row.op === 'fulfill' && row.purchase === 'exact' && row.p === to && row.by === from &&

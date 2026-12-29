@@ -44,6 +44,10 @@ export type PlantClock = {
   t: number, event: number, samples: number, unreadable: number, increases: number
   terminal?: 'defused' | 'exploded', terminalAt?: number
 }
+export type DeathSpot = { t: number, caller?: number, targets?: { at: Vec, p?: number }[] }
+export type LastSeen = { t: number, at: Vec, p?: number, yaw: number }
+export type Forecast = { t: number, object: number, path: { elapsedSeconds: number, at: Vec }[] }
+export type ProjectileRun = { t: number, object: number, samples: Vertex[] }
 export type Review = {
   revision: 1
   wallPaths?: WallPath[]
@@ -62,6 +66,10 @@ export type Review = {
   timerPauses?: PauseWrite[]
   matchEnd?: MatchEnd
   spikeClocks?: PlantClock[]
+  deathSpots?: DeathSpot[]
+  lastSeen?: LastSeen[]
+  forecasts?: Forecast[]
+  projectileRuns?: ProjectileRun[]
 }
 export type Family = Exclude<keyof Review, 'revision'>
 export type Warning = { family?: Family, reason: 'revision' | 'invalid' | 'limit' | 'coverage' | 'link' }
@@ -70,4 +78,5 @@ export type Warning = { family?: Family, reason: 'revision' | 'invalid' | 'limit
 export const families = [
   'wallPaths', 'gunRequests', 'weaponDrops', 'weaponPickups', 'transfers', 'ultSteps', 'ultUses', 'orbPickups',
   'skillLineage', 'activeEffects', 'transitions', 'votes', 'timeouts', 'timerPauses', 'matchEnd', 'spikeClocks',
+  'deathSpots', 'lastSeen', 'forecasts', 'projectileRuns',
 ] as const satisfies readonly Family[]

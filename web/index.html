@@ -280,16 +280,17 @@
       <select id="evidence-family" data-label="evidenceFamily" hidden></select>
       <p id="evidence-issues" role="status" hidden></p>
       <div id="evidence-body">
-        <label class="line"><span data-i18n="pathButton"></span><input id="evidence-paths" type="checkbox"></label>
+        <label class="line"><span data-i18n="evidencePaths"></span><input id="evidence-paths" type="checkbox"></label>
         <label class="line"><span data-i18n="evidenceMap"></span><input id="evidence-points" type="checkbox"></label>
         <label class="line"><span data-i18n="annotations"></span><input id="evidence-annotations" type="checkbox"></label>
+        <strong id="evidence-coverage"></strong>
         <p id="evidence-guide"></p>
         <p id="evidence-limited" data-i18n="evidenceLimited" hidden></p>
         <div class="review-result" id="evidence-selection" hidden>
-          <strong id="evidence-chosen"></strong>
+          <strong id="evidence-chosen" tabindex="-1"></strong>
           <div id="evidence-vertex" hidden>
-            <p id="evidence-position"></p>
-            <div class="presets">
+            <p id="evidence-position" role="status"></p>
+            <div class="presets" id="evidence-navigation">
               <button id="point-previous" data-i18n="pathPrevious"></button>
               <button id="point-next" data-i18n="pathNext"></button>
             </div>

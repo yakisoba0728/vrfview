@@ -1,8 +1,10 @@
 import type { Board } from '../board.js'
 import { join } from '../descriptions.js'
 import { eventNames, localized, number, phaseName, t } from '../i18n.js'
+import type { Bundle } from '../model.js'
 import { preciseTime } from '../time.js'
-import type { Observation } from './observations.js'
+import { sampleCount } from './observations.js'
+import type { Group, Observation } from './observations.js'
 import type { Warning } from './types.js'
 
 export function warning(w: Warning) {
@@ -10,10 +12,20 @@ export function warning(w: Warning) {
     limit: 'reviewLimit', coverage: 'evidenceCoverage', link: 'evidenceLink' } as const)[w.reason]))
 }
 
+export function familyCoverage(data: Bundle, group: Group | 'all') {
+  if (group === 'all' || group === 'ultFlags' || group === 'ultPhases') return ''
+  const rows = data.review?.[group]
+  const status = data.reviewWarnings?.some(w => w.family === group) ? 'partial' :
+    data.provenance.layers[group] ?? (rows === undefined ? 'unavailable' :
+      Array.isArray(rows) && !rows.length ? 'empty' : 'present')
+  return join(t(group), t(status === 'partial' ? 'limited' : status))
+}
+
 const tally = (n?: number) => n === undefined ? t('unknown') : number(n)
 const link = (time: number | undefined) => time !== undefined && t('jumpLinked', preciseTime(time))
 
 export function describe(board: Board, item: Observation, through: number) {
+  if (through < item.reveal) return ''
   const { review: reviewData, events, rounds } = board.replay.data
   const review = reviewData!
   const who = (id?: number) => board.info.name(id)
@@ -49,8 +61,11 @@ export function describe(board: Board, item: Observation, through: number) {
       return join(who(p), weapon(gun), prior?.p === p && t('selfPickup'), link(prior?.t))
     }
     case 'transfers': {
-      const { from, to, gun, request } = item.row
-      return join(who(from) + ' → ' + who(to), weapon(gun), request !== undefined && link(review.gunRequests?.[request].t))
+      const { from, to, gun, request, pickup } = item.row
+      const receipt = pickup === undefined ? undefined : review.weaponPickups?.[pickup]
+      return join(who(from) + ' → ' + who(to), weapon(gun),
+        receipt && receipt.t <= through && t('pickupConfirmedAt', preciseTime(receipt.t)),
+        request !== undefined && link(review.gunRequests?.[request].t))
     }
     case 'ultSteps': {
       const { p, interrupted, held, acquired } = item.row, c = item.change
@@ -99,5 +114,14 @@ export function describe(board: Board, item: Observation, through: number) {
         preciseTime(item.row.terminalAt!)) : t('terminalUnknown')
       return join(t('timerAudit', number(samples), number(unreadable), number(increases)), outcome)
     }
+    case 'deathSpots': {
+      const { caller, targets } = item.row
+      return join(t('alarmCaller', who(caller)), targets ?
+        t('alarmTarget', targets.map(target => who(target.p)).join(', ')) : t('noTargets'))
+    }
+    case 'lastSeen': return join(who(item.row.p), t('facingAngle', String(item.row.yaw)))
+    case 'forecasts': return join(t('flightObject', number(item.row.object)), t('plannedPoints', number(item.row.path.length)))
+    case 'projectileRuns': return join(t('flightObject', number(item.row.object)),
+      t('pathMeasure', number(sampleCount(item.row.samples, through))))
   }
 }

@@ -32,6 +32,11 @@ export function synthetic() {
       timeouts:[{t:20,end:45,vote:0}],timerPauses:[{t:20,paused:true},{t:45,paused:false}],
       matchEnd:{t:5000,basis:'playedLeader',played:{Red:1,Blue:0},winner:'Red',awards:[]},
       spikeClocks:[{t:200,event:1,samples:7,unreadable:1,increases:1,terminal:'exploded',terminalAt:4900}],
+      deathSpots:[{t:1000,caller:1,targets:[{at:[120,220,10],p:3},{at:[410,-180,0]}]},{t:1000}],
+      lastSeen:[{t:1500,at:[90,-180,0],p:4,yaw:90}],
+      forecasts:[{t:2000,object:1,path:[{elapsedSeconds:0,at:[0,-195,2]},{elapsedSeconds:0.00001,at:[160,-120,10]},
+        {elapsedSeconds:0.3,at:[340,180,0]}]}],
+      projectileRuns:[{t:2600,object:2,samples:[[2600,0,160,30],[2700,250,160,45],[2800,450,-100,0]]}],
     },
   }
 }
