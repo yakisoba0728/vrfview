@@ -998,3 +998,4 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 #review-applied { overflow-wrap: anywhere; }
 .raw-actions button { white-space: normal; overflow-wrap: anywhere; }
 #tools button:focus-visible { outline-offset: -3px; }
+body:has(#single-keys:not(:checked)) :is(#keys [data-single], #keys [data-single] + dd, #jump-controls kbd) { display: none; }

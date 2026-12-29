@@ -7,7 +7,7 @@ import type { Icon } from './glyphs.js'
 import { displayOptions, localized, t, translatePage } from './i18n.js'
 import type { MessageKey } from './i18n.js'
 import { speeds } from './playback.js'
-import { el, select } from './ui.js'
+import { el, input, select } from './ui.js'
 
 // Both presets leave the analyst's heat layer and its applied query untouched.
 const presets = {
@@ -32,13 +32,29 @@ const groups = {
 } as const satisfies Record<string, (keyof typeof displayOptions)[]>
 
 const keys: [MessageKey, string[]][] = [
-  ['shortcutPlay', ['Space']], ['shortcutStep', ['[', ']']], ['shortcutJump', ['J', 'L']],
+  ['shortcutSpeed', ['-', '=']], ['shortcutPlay', ['Space']], ['shortcutStep', ['[', ']']], ['shortcutJump', ['J', 'L']],
   ['jumpLive', ['V']], ['firstHit', ['F']], ['jumpPlant', ['P']], ['nextKill', ['K']], ['leadIn', ['B']], ['nextMarker', [',', '.']],
   ['shortcutRound', ['←', '→']], ['shortcutFollow', ['1–9', '0']], ['shortcutReset', ['R']],
   ['shortcutHeat', ['H']], ['shortcutUndo', ['Ctrl / ⌘', 'Z']], ['shortcutClose', ['Esc']], ['shortcutHelp', ['?']],
 ]
 
+/** Keep Latin layouts and composition intact. Hangul on a physical letter key is the only fallback. */
+export function shortcutKey({ key, code, isComposing }: Pick<KeyboardEvent, 'key' | 'code' | 'isComposing'>) {
+  if (isComposing) return ''
+  if (/^\p{Script=Hangul}$/u.test(key) && /^Key[A-Z]$/.test(code)) return code.slice(-1).toLowerCase()
+  return key.toLowerCase()
+}
+
 export function initializeControls() {
+  const enabled = input('single-keys')
+  const bindings = Array.from(document.querySelectorAll<HTMLElement>('[aria-keyshortcuts]'),
+    node => ({ node, keys: node.getAttribute('aria-keyshortcuts')! }))
+  enabled.onchange = () => {
+    for (const { node, keys } of bindings) {
+      if (enabled.checked) node.setAttribute('aria-keyshortcuts', keys)
+      else node.removeAttribute('aria-keyshortcuts')
+    }
+  }
   for (const item of document.querySelectorAll<HTMLElement>('[data-icon]')) item.innerHTML = svg(item.dataset.icon as Icon)
   select('speeds').replaceChildren(...speeds.map(n => new Option(n + '×', String(n))))
   const tool = (key: Tool | 'undo' | 'clear', hint: MessageKey) =>
@@ -70,8 +86,17 @@ export function translateControls() {
     title.firstElementChild!.textContent = localized(label)
     title.lastElementChild!.textContent = localized(hint)
   }
-  el('keys').innerHTML = keys.map(([key, buttons]) =>
-    `<dt>${t(key)}</dt><dd>${buttons.map(s => '<kbd>' + s + '</kbd>').join(' ')}</dd>`).join('')
+  el('keys').replaceChildren(...keys.flatMap(([key, buttons]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd')
+    dt.textContent = t(key)
+    if (key !== 'shortcutUndo' && key !== 'shortcutClose') dt.dataset.single = ''
+    for (const label of buttons) {
+      const code = document.createElement('kbd')
+      code.textContent = label
+      dd.append(' ', code)
+    }
+    return [dt, dd]
+  }))
 }
 
 const panels = { events: 'events', layers: 'display', map: 'more', heat: 'heatSettings', review: 'review', evidence: 'evidence' } as const

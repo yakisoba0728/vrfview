@@ -4,6 +4,7 @@ import { svg } from './glyphs.js'
 import type { Hud } from './hud.js'
 import { t } from './i18n.js'
 import type { ReplayEvent } from './model.js'
+import { speeds } from './playback.js'
 import { lastSeekTime, liveStart, roundIndex } from './time.js'
 import { active, button, el, input, select, setDisabled } from './ui.js'
 
@@ -25,9 +26,8 @@ export class Transport {
     button('play').onclick = () => this.play(!this.running)
     button('back').onclick = () => this.skip(-5000)
     button('forward').onclick = () => this.skip(5000)
-    const speeds = select('speeds')
-    speeds.value = '1'
-    speeds.onchange = () => { this.speed = Number(speeds.value) }
+    this.setSpeed(1)
+    select('speeds').onchange = () => this.setSpeed(Number(select('speeds').value))
     button('previous').onclick = () => this.round(this.index - 1)
     button('next').onclick = () => this.round(this.index + 1)
     const loop = button('loop')
@@ -100,6 +100,15 @@ export class Transport {
     if (this.ui.blocked()) return
     this.play(false)
     this.move(this.board.replay.step(this.time, direction))
+  }
+
+  private setSpeed(value: number) {
+    if (speeds.includes(value)) this.speed = value
+    select('speeds').value = String(this.speed)
+  }
+
+  speedStep(direction: -1 | 1) {
+    if (!this.ui.blocked()) this.setSpeed(speeds[clamp(speeds.indexOf(this.speed) + direction, 0, speeds.length - 1)])
   }
 
   play(value: boolean) {

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { browserGlobal } from '../tests/browser-globals.mjs'
+import { synthetic } from '../tests/fixtures/review.mjs'
+import { Replay } from '../dist/playback.js'
+import { Transport } from '../dist/transport.js'
+import { shortcutKey } from '../dist/controls.js'
 import { setLanguage } from '../dist/i18n.js'
 import { failure, progress } from '../dist/wasm-drop/messages.js'
 import { sameScope } from '../dist/coaching/filter.js'
@@ -73,4 +78,28 @@ test('pass labels, indeterminate assembly and recovery allowlist use only locali
     for (const code of [2, 3, 4, 5, 6, 7, 8, 9, 13, 15, 'invalid', 'gzip']) assert.ok(!failure(code).cli)
   }
   setLanguage('en')
+})
+
+test('speed stepping and selector share the playback clock and clamp at both ends', ctx => {
+  const nodes = { speeds: {}, 'next-kill': {}, 'skip-buy': {} }
+  browserGlobal(ctx, 'document', { value: { getElementById: id => nodes[id] } })
+  const transport = Object.assign(Object.create(Transport.prototype), {
+    running: true, time: 100, last: 1, speed: 1, board: { replay: new Replay(synthetic()) }, ui: { blocked: () => false },
+  })
+  for (const [i, speed] of [2, 4, 8, 8, 4, 2, 1, .5, .25, .25].entries()) {
+    const before = transport.time
+    transport.speedStep(i < 4 ? 1 : -1)
+    assert.equal(nodes.speeds.value, String(speed))
+    assert.equal(transport.tick(1 + (i + 1) * 20).t, before + 20 * speed)
+  }
+  transport.ui.blocked = () => true
+  transport.speedStep(1)
+  assert.equal(nodes.speeds.value, '0.25')
+})
+
+test('only noncomposing Hangul falls back to a physical letter key', () => {
+  for (const [key, code, isComposing, expected] of [
+    ['ㅏ', 'KeyK', false, 'k'], ['한', 'KeyK', false, 'k'], ['ㅏ', 'KeyK', true, ''],
+    ['v', 'KeyK', false, 'v'], ['ф', 'KeyK', false, 'ф'], ['ㅏ', 'Digit1', false, 'ㅏ'],
+  ]) assert.equal(shortcutKey({ key, code, isComposing }), expected)
 })

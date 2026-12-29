@@ -431,6 +431,62 @@ async function drawingTools(a) {
   await resize(1280, 720)
 }
 
+async function keyboard({ js, click, key, select, value, load, t, field, check }) {
+  await load(drill())
+  const focus = id => js('document.getElementById("' + id + '").focus()')
+  const hangul = options => js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",' +
+    JSON.stringify({ key: 'ㅏ', code: 'KeyK', bubbles: true, cancelable: true, ...options }) + '))')
+  await focus('board')
+  for (const running of [false, true]) {
+    if (running) await click('#play')
+    for (const [command, speeds] of [['-', [.5, .25, .25]], ['=', [.5, 1, 2, 4, 8, 8]]]) {
+      for (const speed of speeds) {
+        await key(command)
+        assert.equal(await value('speeds'), String(speed))
+      }
+    }
+    if (running) await click('#play')
+    else assert.equal(await value('seek'), '100')
+    await select('#speeds', '1')
+  }
+  await click('[data-round="0"]')
+  await focus('board')
+  for (const options of [{ isComposing: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) await hangul(options)
+  await key('=', 2)
+  assert.equal(await value('speeds'), '1')
+  await js('document.body.style.zoom="1"')
+  assert.equal(await value('seek'), '0')
+  await hangul({})
+  await check('document.getElementById("seek").value==="1000"')
+  await click('#map-settings')
+  await click('#review')
+  await select('#review-page', 'output')
+  await check('!!document.getElementById("view-text")')
+  await focus('view-text')
+  await key('l')
+  await key('-')
+  assert.equal(await value('seek'), '1000')
+  assert.equal(await value('speeds'), '1')
+  await key('Escape')
+  await click('#help')
+  assert.ok((await field('keys', 'textContent')).includes(t('shortcutSpeed')))
+  await key('l')
+  await click('#single-keys')
+  await key('Escape')
+  await focus('board')
+  for (const command of ['-', '=', 'l', 'ArrowRight', ' ', 'h', 'm', 'u', 'w']) await key(command)
+  assert.equal(await value('seek'), '1000')
+  assert.equal(await value('speeds'), '1')
+  assert.equal(await field('heat-on', 'checked'), false)
+  assert.ok(await js('document.querySelector("[data-layer=wall]").checked'))
+  await click('#help')
+  await click('#single-keys')
+  await key('Escape')
+  await focus('board')
+  await key('l')
+  assert.equal(await value('seek'), '6000')
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -447,6 +503,7 @@ async function suite(client, host, lang) {
   await drafts(a)
   await rawImport(a, host, client)
   await drawingTools(a)
+  await keyboard(a)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

@@ -431,6 +431,8 @@ export const messages = {
   firstInCell: ['First record in cell', '이 칸의 첫 기록'],
   chooseAnother: ['Choose another file', '다른 파일 선택'],
   lastStep: ['Last step · {0}', '마지막 단계 · {0}'],
+  singleKeys: ['Enable single-key shortcuts', '단일 키 단축키 사용'],
+  shortcutSpeed: ['Slower / faster', '재생 속도 낮추기 / 높이기'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

@@ -6,7 +6,7 @@ import { BoardInput } from './board-input.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
-import { applyPreset, focusDrawingTool, initializeControls, Inspector, translateControls } from './controls.js'
+import { applyPreset, focusDrawingTool, initializeControls, Inspector, shortcutKey, translateControls } from './controls.js'
 import type { Panel } from './controls.js'
 import type { Tool } from './drawing.js'
 import { Hud } from './hud.js'
@@ -412,7 +412,8 @@ document.addEventListener('click', event => {
 
 window.onkeydown = e => {
   if (dialog.open || e.defaultPrevented || e.isComposing) return
-  if (e.repeat && /^(?:Escape|\?|h|\d)$/i.test(e.key)) return
+  const key = shortcutKey(e)
+  if (e.repeat && /^(?:escape|\?|h|\d)$/.test(key)) return
   if (e.key === 'Escape') {
     if (strip.escape()) { e.preventDefault(); return }
     if (pointer.dismiss()) return
@@ -424,25 +425,26 @@ window.onkeydown = e => {
   }
   if (maps.calibrating || e.altKey) return
   if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('select, textarea, input, dialog'))) return
-  if (e.key === '?' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); help(); return }
   if (e.metaKey || e.ctrlKey) {
     if (!e.shiftKey && e.key.toLowerCase() === 'z' && !el('tools').hidden && !button('undo').disabled) { e.preventDefault(); button('undo').click() }
     return
   }
-  if (e.key === ' ') {
+  if (!input('single-keys').checked) return
+  if (key === '?') { e.preventDefault(); help(); return }
+  if (key === ' ') {
     if (e.target instanceof Element && e.target.closest('button, a, summary')) return
     e.preventDefault()
     if (!e.repeat) transport.play(!transport.running)
     return
   }
-  const key = e.key.toLowerCase()
   if (key === 'arrowleft' || key === 'arrowright') {
     e.preventDefault()
     transport.round(transport.index + (key === 'arrowleft' ? -1 : 1))
     if (e.target instanceof Element && e.target.closest('#strip')) {
       el('strip').querySelector<HTMLElement>('[data-round="' + transport.index + '"]')?.focus({ preventScroll: true })
     }
-  } else if (key === 'j' || key === 'l') transport.skip(key === 'j' ? -5000 : 5000)
+  } else if (key === '-' || key === '=') transport.speedStep(key === '-' ? -1 : 1)
+  else if (key === 'j' || key === 'l') transport.skip(key === 'j' ? -5000 : 5000)
   else if (key === 'v') button('live').click()
   else if (key === 'k') button('next-kill').click()
   else if (key === 'p') button('plant').click()
