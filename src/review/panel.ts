@@ -22,7 +22,8 @@ export class EvidencePanel {
   private subset: Observation[] = []
   private readonly layer
 
-  constructor(private board: Board, private transport: Transport, private refresh: () => void) {
+  constructor(private board: Board, private transport: Transport, private refresh: () => void,
+              private syncLayers: () => void) {
     this.layer = board.evidence
     const issues = !!board.replay.data.reviewWarnings?.length
     for (const node of document.querySelectorAll<HTMLElement>('[data-panel="evidence"]')) node.hidden = !this.layer && !issues
@@ -35,12 +36,12 @@ export class EvidencePanel {
     if (!layer) return
     const { signal } = this.events
     const on = (id: string, handler: () => void) => button(id).addEventListener('click', handler, { signal })
-    this.preset(true)
     for (const key of switches) {
       const box = input('evidence-' + key)
       box.addEventListener('change', () => {
         layer[key] = box.checked
-        this.refresh()
+        this.board.preset = 'custom'
+        this.syncLayers()
       }, { signal })
     }
     select('evidence-family').addEventListener('change', () => {

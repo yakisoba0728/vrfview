@@ -1,3 +1,5 @@
+import { defaultLayers } from './board.js'
+import type { Board } from './board.js'
 import { tools } from './drawing.js'
 import type { Tool } from './drawing.js'
 import { svg } from './glyphs.js'
@@ -6,6 +8,22 @@ import { displayOptions, localized, t, translatePage } from './i18n.js'
 import type { MessageKey } from './i18n.js'
 import { speeds } from './playback.js'
 import { el, select } from './ui.js'
+
+// Both presets leave the analyst's heat layer and its applied query untouched.
+const presets = {
+  watch: { trail: 0, evidence: true, layers: {} },
+  analyze: { trail: 3, evidence: true, layers: {
+    guns: true, health: true, labels: true, shots: true, damage: true, cones: true, cells: true, targeting: true,
+  } },
+} as const
+
+export function applyPreset(board: Board, preset: keyof typeof presets) {
+  const settings = presets[preset]
+  board.preset = preset
+  board.layers = { ...defaultLayers(), ...settings.layers, heat: board.layers.heat }
+  board.trail = settings.trail
+  return settings.evidence
+}
 
 const groups = {
   map: ['image', 'callouts', 'markers', 'corridors', 'grid', 'drawings'],

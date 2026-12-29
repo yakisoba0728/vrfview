@@ -1,12 +1,12 @@
 import { EvidencePanel } from './review/panel.js'
 import { CoachingPanel } from './coaching/panel.js'
 import { Art } from './assets.js'
-import { Board, defaultLayers } from './board.js'
+import { Board } from './board.js'
 import { BoardInput } from './board-input.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
-import { initializeControls, Inspector, translateControls } from './controls.js'
+import { applyPreset, initializeControls, Inspector, translateControls } from './controls.js'
 import type { Panel } from './controls.js'
 import type { Tool } from './drawing.js'
 import { Hud } from './hud.js'
@@ -225,7 +225,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
     refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open,
     seek: time => { coaching.seek(time); evidence.clear() },
   }, start)
-  evidence = new EvidencePanel(board, transport, refresh)
+  evidence = new EvidencePanel(board, transport, refresh, syncLayers)
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
@@ -240,7 +240,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   showStage()
   inspector.show()
   button('save-demo').hidden = !synthetic
-  syncLayers()
+  preset()
   drawing(false)
   loadAssets(deferImagery)
   const initialURL = document.body.classList.contains('pending')
@@ -343,15 +343,10 @@ input('assets').onchange = () => {
   try { localStorage.setItem(assetKey, assetsEnabled ? 'on' : 'off') } catch { /* session-only */ }
   loadAssets()
 }
+// R9 coaching-ux · use the same display presets on install and subsequent switches.
 function preset(detail = false) {
-  board.preset = detail ? 'analyze' : 'watch'
-  board.layers = defaultLayers()
-  if (detail) Object.assign(board.layers, { guns: true, health: true, labels: true, shots: true, damage: true, cones: true, cells: true, targeting: true })
-  board.trail = detail ? 3 : 0
-  board.heat = { mode: 'positions', who: 'all', all: false }
-  coaching.defaults()
   evidence.clear()
-  evidence.preset(detail)
+  evidence.preset(applyPreset(board, detail ? 'analyze' : 'watch'))
   syncLayers()
 }
 button('watch').onclick = () => preset()
@@ -361,6 +356,9 @@ button('defaults').onclick = () => {
   evidence.issues()
   hud.provenance()
   hud.invalidate()
+  board.heat = { mode: 'positions', who: 'all', all: false }
+  board.layers.heat = false
+  coaching.defaults()
   preset()
 }
 select('trail').onchange = () => { board.preset = 'custom'; board.trail = Number(select('trail').value); syncLayers() }

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import { synthetic } from '../tests/fixtures/review.mjs'
 import { guard, site } from './browser-drop-tools.mjs'
 import { controls } from './browser-tools.mjs'
 import { Camera, boundsOf, apply } from '../dist/geometry.js'
@@ -142,6 +143,77 @@ async function mapClicks({ js, load, click, select, ready, seekTime, rect, click
   assert.equal(await value('seek'), '0', 'an unoccupied, recorded cell seeks immediately')
 }
 
+function wallDrill() {
+  const data = synthetic()
+  for (const track of data.tracks) for (const time of [100, 110, 220]) track.samples.push(time, ...track.samples.slice(1, 6))
+  return data
+}
+
+async function presets({ load, js, click, select, ready, value, field, seekTime }) {
+  await load(wallDrill())
+  const checks = () => js('[...document.querySelectorAll("[data-layer],#evidence-panel input")].map(e=>e.checked)')
+  const before = await checks()
+  assert.ok(await js('[...document.querySelectorAll("#evidence-panel input")].every(e=>e.checked)'))
+  await js(`{
+    const ctx=document.getElementById('board').getContext('2d'), stroke=ctx.stroke, fill=ctx.fillRect
+    window.wallCount=0
+    ctx.fillRect=function(x,y,w,h) {
+      if (x===0&&y===0&&w>200&&h>100) window.wallCount=0
+      return fill.apply(this,arguments)
+    }
+    ctx.stroke=function() {
+      if (['#a7e7ff','#8cffaa'].includes(ctx.strokeStyle)) window.wallCount++
+      return stroke.apply(this,arguments)
+    }
+    window.endWallCheck=()=>{ctx.stroke=stroke;ctx.fillRect=fill}
+  }`)
+  await seekTime(220)
+  assert.ok(await js('wallCount > 0'))
+  await click('#map-settings')
+  await click('#evidence')
+  await click('#evidence-paths')
+  assert.equal(await field('custom-preset', 'hidden'), false)
+  await click('[data-panel="layers"]')
+  await js('window.wallCount=0')
+  await click('#watch')
+  assert.deepEqual(await checks(), before)
+  assert.ok(await js('wallCount > 0'))
+  await js('endWallCheck()')
+  const data = drill()
+  data.map.name = 'Presets'
+  await load(data)
+  await click('#map-settings')
+  await click('#review')
+  await select('#review-round', 'range')
+  await select('#review-from', '2')
+  await select('#review-to', '5')
+  await select('#review-mode', 'deaths')
+  await click('#review-apply')
+  await ready()
+  await select('#review-page', 'summary')
+  await click('#review-pin')
+  await click('[data-panel="layers"]')
+  for (const mode of ['watch', 'analyze', 'watch']) {
+    await click('#' + mode)
+    assert.equal(await field('review-unpin', 'disabled'), false)
+    assert.deepEqual(await Promise.all(['review-from', 'review-to', 'review-mode'].map(value)), ['2','5','deaths'])
+    assert.ok(await field('heat-on', 'checked'))
+  }
+  await click('#defaults')
+  await ready()
+  assert.ok(await field('review-unpin', 'disabled'))
+  assert.equal(await value('review-round'), 'all')
+  assert.equal(await field('heat-on', 'checked'), false)
+  await click('#hide-results')
+  await seekTime(11000)
+  await ready()
+  await click('#review-pin')
+  assert.equal(await field('review-unpin', 'disabled'), false)
+  await seekTime(10999)
+  assert.ok(await field('review-unpin', 'disabled'))
+  await click('#defaults')
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -154,6 +226,7 @@ async function suite(client, host, lang) {
   }
   await privacy(a)
   await mapClicks(a)
+  await presets(a)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')
