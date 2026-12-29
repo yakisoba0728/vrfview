@@ -45,8 +45,9 @@ export class HeatScratch {
   private counts = new Uint32Array(maxSide ** 2)
   private times = new Float64Array(maxSide ** 2)
   readonly touched = new Uint8Array(maxSide ** 2)
-  readonly field = new Float32Array(maxSide ** 2)
-  get bytes() { return this.counts.byteLength + this.times.byteLength + this.touched.byteLength + this.field.byteLength }
+  private pixels?: Float32Array
+  get field() { return this.pixels ??= new Float32Array(maxSide ** 2) }
+  get bytes() { return this.counts.byteLength + this.times.byteLength + this.touched.byteLength + (this.pixels?.byteLength ?? 0) }
 
   grid(mode: HeatMode, bounds: GridBounds): HeatGrid {
     const n = bounds.width * bounds.height

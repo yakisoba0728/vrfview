@@ -8,7 +8,8 @@ import type { Point, ReplayEvent } from '../model.js'
 import type { Frame } from '../playback.js'
 import type { Transport } from '../transport.js'
 import { button, el, input, select, setText } from '../ui.js'
-import { CoachingEngine, fight, heatLabels, inspectCell, pinComparison } from './index.js'
+import { fight, heatLabels, inspectCell, pinComparison } from './index.js'
+import { LazyCoaching } from './lazy.js'
 import type { CoachingDigest, CoachingFilter, CoachingJob, CoachingSnapshot, HeatMode } from './index.js'
 import type { Output } from './output.js'
 import type { View } from './view-code.js'
@@ -20,7 +21,7 @@ type Sample = { index: number, post: boolean, hide: boolean, t: number, running:
 
 // One installation owns the engine, its borrowed grid and its DOM listeners.
 export class CoachingPanel {
-  private readonly engine: CoachingEngine
+  private readonly engine: LazyCoaching
   private readonly events = new AbortController()
   private filter: CoachingFilter = {}
   private mode: HeatMode = 'first'
@@ -51,7 +52,7 @@ export class CoachingPanel {
 
   constructor(private board: Board, private hud: Hud, private transport: Transport, private generation: number,
               private ui: UI, private baseline?: CoachingDigest) {
-    this.engine = new CoachingEngine(board.replay)
+    this.engine = new LazyCoaching(board, this.panel)
     const { signal } = this.events
     const on = (id: string, type: string, action: (e: Event) => void) => el(id).addEventListener(type, action, { signal })
     select('review-page').value = 'scope'
@@ -288,7 +289,8 @@ export class CoachingPanel {
     this.lastSeek = time
     this.prior = { t: time, index, post, running, hide }
     if (rewind || p && hide && !p.hide) this.clearBaseline()
-    if (!p || rewind || hide !== p.hide || (hide || this.filter.rounds === 'current') && p.index !== index ||
+    if (this.engine.needsQuery(this.job) || !p || rewind || hide !== p.hide ||
+        (hide || this.filter.rounds === 'current') && p.index !== index ||
         hide && (post !== p.post || post && !running && (p.running || time !== p.t))) this.schedule(time)
     if (this.board.selectedEvent !== this.inspected) this.showFight()
     if (this.panel.hidden && this.board.fightGuide) this.showFight(true)
@@ -317,13 +319,14 @@ export class CoachingPanel {
 
   private schedule(playhead: number) {
     this.discard()
+    if (!this.engine.request()) return
     const request = this.request, { board, generation } = this
     const weapons = this.weapons = board.art.weaponCatalog, gear = this.gear = board.art.gearCatalog
     const step = () => {
       if (this.request !== request || !this.ui.current()) return
       try {
         this.job ??= this.engine.start(this.filter, { playhead, hideWinners: board.hideResults, generation,
-          weapons, gear, bounds: board.camera.bounds, mode: this.mode, raster: true })
+          weapons, gear, bounds: board.camera.bounds, mode: this.mode })
         const result = this.job.step(0.75)
         if (!result) {
           // A chain of nested timers incurs a 4 ms delay on every subsequent slice.
