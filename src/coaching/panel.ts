@@ -369,19 +369,31 @@ export class CoachingPanel {
     this.timer = window.setTimeout(step, 0)
   }
 
+  /** Borrowed grid storage can be reused even when the new query looks identical. */
   inspect(world: Point) {
-    const grid = this.board.reviewGrid
-    if (!grid || !this.applied || !this.board.layers.heat || this.transport.running) return false
-    const cell = inspectCell(grid, ...world)
-    if (cell?.t === undefined) return false
-    this.transport.jump(cell.t)
-    if (this.snapshot) { this.cell = cell.count; this.cellText() }
-    else {
-      // A rewind discarded the borrowed grid. Carry just the point into the new query.
-      this.watch(this.transport.frame())
-      this.pendingCell = world
+    const request = this.request
+    const lookup = () => {
+      const grid = this.board.reviewGrid
+      if (request !== this.request || !this.ui.current() || !grid || grid !== this.snapshot?.grid ||
+          !this.applied || !this.board.layers.heat || this.transport.running) return
+      return inspectCell(grid, ...world)
     }
-    return true
+    const time = lookup()?.t
+    if (time === undefined) return
+    return {
+      valid: () => lookup()?.t === time,
+      activate: () => {
+        const cell = lookup()
+        if (cell?.t !== time) return
+        this.transport.jump(time)
+        if (this.snapshot) { this.cell = cell.count; this.cellText() }
+        else {
+          // A rewind discarded the borrowed grid. Carry just the point into the new query.
+          this.watch(this.transport.frame())
+          this.pendingCell = world
+        }
+      },
+    }
   }
 
   private cellText() {

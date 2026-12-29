@@ -426,6 +426,9 @@ export const messages = {
   registryError: ['Use net_guids.jsonl and the valplay manifest from the same export.', '같은 내보내기에서 생성한 net_guids.jsonl과 valplay의 manifest.json을 선택하세요.'],
   fieldCompanionError: ['Select full fields.jsonl and net_guids.jsonl tables from the same export as the Valplay files.', 'Valplay 파일과 같은 내보내기에서 모든 열을 포함한 fields.jsonl과 net_guids.jsonl을 선택하세요.'],
   urlError: ['Use a replay URL on this server.', '이 서버에 있는 리플레이 주소를 사용하세요.'],
+  // R9 coaching-ux
+  chooseMapTarget: ['Choose a map action', '지도에서 할 작업 선택'],
+  firstInCell: ['First record in cell', '이 칸의 첫 기록'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

@@ -8,3 +8,29 @@ test('coaching pages construct nodes for imported values, including names and la
     assert.doesNotMatch(source, /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|document\.write)\b/)
   }
 })
+
+import { CoachingPanel } from '../dist/coaching/panel.js'
+
+test('grid hit testing is side-effect-free, revalidates ownership and ignores empty fringe bins', () => {
+  const grid = { x: 0, y: 0, width: 2, height: 1, counts: [2, 0], firstTime: [100, 0] }
+  const seeks = []
+  const panel = Object.assign(Object.create(CoachingPanel.prototype), {
+    ui: { current: () => true }, board: { layers: { heat: true }, reviewGrid: grid }, snapshot: { grid },
+    request: 1, applied: true, transport: { jump: time => seeks.push(time) }, cellText() {},
+  })
+  assert.equal(panel.inspect([200, 1]), undefined)
+  const cell = panel.inspect([1, 1])
+  assert.deepEqual(seeks, [])
+  assert.ok(cell.valid())
+  panel.request++
+  cell.activate()
+  assert.deepEqual(seeks, [])
+  assert.ok(!cell.valid())
+  const current = panel.inspect([1, 1])
+  panel.board.layers.heat = false
+  current.activate()
+  assert.deepEqual(seeks, [])
+  panel.board.layers.heat = true
+  current.activate()
+  assert.deepEqual(seeks, [100])
+})

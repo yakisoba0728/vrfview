@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { guard, site } from './browser-drop-tools.mjs'
 import { controls } from './browser-tools.mjs'
+import { Camera, boundsOf, apply } from '../dist/geometry.js'
+import { Replay } from '../dist/playback.js'
 import { format } from '../dist/i18n.js'
 
 const sizes = [[320, 480], [931, 480], [1280, 720], [1920, 1080]]
@@ -29,7 +31,7 @@ function drill() {
     { t: start + 1000, kind: 'kill', p: 1, target: 3, at: [95, 95, 0] },
   ])
   const tracks = players.map(({ id: p }) => ({ p, samples: rounds.flatMap(({ start }) =>
-    [0, 1000, 1500, 2000].flatMap(dt => [start + dt, p === 4 ? 2000 : 95, 95, 0, 0, 0])) }))
+    [0, 1000, 1500, 2000].flatMap(dt => [start + dt, p === 4 ? (dt ? 2000 : 1235) : 95, 95, 0, 0, 0])) }))
   const states = rounds.flatMap(({ start }) => players.map(({ id: p }) => ({ t: start, p, credits: 0 })))
   return { format: 'vrfview', version: 1, map: { name: 'Drill' }, players, rounds, events, tracks, states,
     provenance: { source: 'fixture', redacted: false, build: null, vrfkitVersion: null, layers: { kill: 'present', movement: 'present' },
@@ -82,6 +84,64 @@ async function privacy({ load, resize, click, select, ready, js, text, value, t,
   assert.ok(await js('!document.getElementById("assets").checked'))
 }
 
+async function mapClicks({ js, load, click, select, ready, seekTime, rect, clickAt, touch, value, text, t, key, check }) {
+  const data = drill()
+  data.map.name = 'Overlaps'
+  await load(data)
+  await click('#map-settings')
+  await click('#review')
+  await select('#review-mode', 'positions')
+  await click('#review-apply')
+  await ready()
+  await seekTime(1500)
+  const camera = new Camera(boundsOf(new Replay(data))), area = await rect('#board')
+  camera.width = area.width
+  camera.height = area.height
+  const point = x => {
+    const [u, v] = apply(camera.matrix, x, 95)
+    return [area.x + u, area.y + v]
+  }
+  const shared = async press => {
+    await press(...point(95))
+    assert.equal(await value('seek'), '1500')
+    assert.deepEqual(await js('["player","kill","cell"].map(k=>document.querySelectorAll("#player-choices [data-"+k+"]").length)'), [2, 1, 1])
+    assert.equal(await js('document.querySelector("[data-cell]").textContent'), t('firstInCell'))
+  }
+  await shared(clickAt)
+  await key('Escape')
+  assert.equal(await js('document.activeElement.id'), 'board')
+  await shared(touch)
+  await click('#player-choices [data-player="2"]')
+  assert.equal(await value('seek'), '1500')
+  assert.ok((await text('following')).includes('2'))
+  await click('#reset')
+  await shared(clickAt)
+  await click('#player-choices [data-kill]')
+  assert.equal(await value('seek'), '1000')
+  await ready()
+  await seekTime(1500)
+  await shared(clickAt)
+  await js('window.staleChoice=document.querySelector("[data-cell]")')
+  await select('#review-mode', 'kills')
+  await click('#review-apply')
+  await ready()
+  await check('document.getElementById("player-choices").hidden')
+  await js('staleChoice.click();delete window.staleChoice')
+  assert.equal(await value('seek'), '1500')
+  await select('#review-mode', 'positions')
+  await click('#review-apply')
+  await ready()
+  await shared(touch)
+  await click('#player-choices [data-cell]')
+  assert.equal(await value('seek'), '0')
+  await ready()
+  await seekTime(1500)
+  await clickAt(...point(1045))
+  assert.equal(await value('seek'), '1500', 'a smoothed fringe has no records')
+  await clickAt(...point(1235))
+  assert.equal(await value('seek'), '0', 'an unoccupied, recorded cell seeks immediately')
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -93,6 +153,7 @@ async function suite(client, host, lang) {
     assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'))
   }
   await privacy(a)
+  await mapClicks(a)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

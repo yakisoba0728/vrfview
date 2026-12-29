@@ -989,3 +989,6 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 @media (max-width: 440px), (max-height: 500px) {
   #raw-import { padding: 9px; gap: 6px; font-size: 13px; }
 }
+
+/* R9 coaching-ux */
+#player-choices button[data-cell] { color: var(--mint); white-space: normal; text-align: left; }

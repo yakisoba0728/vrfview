@@ -5,16 +5,18 @@ import type { MapControls } from './map-controls.js'
 import { side } from './model.js'
 import type { Point } from './model.js'
 import type { Transport } from './transport.js'
-import { el, escapeHTML as esc, image, setText } from './ui.js'
+import { el, setText } from './ui.js'
 
 type Drag = { id: number, start: Point, previous: Point, moved: boolean }
-type Handlers = { refresh: () => void, follow: (id?: number) => void, inspect?: (world: Point) => boolean }
+type CellHit = { valid(): boolean, activate(): void }
+type Handlers = { refresh: () => void, follow: (id?: number) => void, inspect?: (world: Point) => CellHit | undefined }
 
 export class BoardInput {
   private pointer?: Drag
   private mouse?: Point
   private hint = el('board-tip')
   private choices = el('player-choices')
+  private cell?: CellHit
   private events = new AbortController()
 
   constructor(private board: Board, private maps: MapControls, private playback: Transport, private ui: Handlers) {
@@ -34,7 +36,7 @@ export class BoardInput {
       ui.refresh()
     }, { passive: false, signal })
     canvas.addEventListener('dblclick', () => {
-      if (!maps.calibrating && sketch.tool === 'pan') ui.follow()
+      if (!maps.calibrating && sketch.tool === 'pan' && this.choices.hidden) ui.follow()
     }, { signal })
     canvas.addEventListener('pointerdown', e => {
       if (e.button !== 0 || this.pointer) return
@@ -91,7 +93,7 @@ export class BoardInput {
   }
 
   hide() {
-    this.mouse = undefined
+    this.mouse = this.cell = undefined
     this.hint.hidden = this.choices.hidden = true
     if (this.choices.childElementCount) this.choices.replaceChildren()
   }
@@ -130,6 +132,10 @@ export class BoardInput {
   }
 
   refreshHover() {
+    if (this.cell && !this.cell.valid()) {
+      if (this.choices.contains(document.activeElement)) this.dismiss()
+      else this.hide()
+    }
     if (this.mouse && !this.hint.hidden) this.hover(this.mouse, true)
   }
 
@@ -144,10 +150,10 @@ export class BoardInput {
   }
 
   private choose(q: Point, touch: boolean) {
-    if (!this.playback.running && this.ui.inspect?.(this.board.camera.world(q))) return
     const hits = this.board.pick(q, touch)
-    if (!hits.length) return
-    if (hits.length === 1) {
+    const cell = !this.playback.running ? this.ui.inspect?.(this.board.camera.world(q)) : undefined
+    if (!hits.length) { cell?.activate(); return }
+    if (hits.length === 1 && !cell) {
       const { p, death } = hits[0]
       if (death) this.playback.jump(death.t, death)
       else this.ui.follow(p)
@@ -158,14 +164,44 @@ export class BoardInput {
     const { round } = this.playback.frame()
     const item = (hit: Target) => {
       const player = info.players.get(hit.p)!
-      const label = info.name(hit.p)
-      const portrait = player.agent ? image(art.portraits.get(player.agent), 'portrait', art.agent(player.agent)) : ''
-      const action = hit.death ? `data-time="${hit.death.t}" data-kill="${replay.killIndex.get(hit.death)}"` : `data-player="${hit.p}"`
-      const title = esc(this.board.title(hit))
-      return `<button class="${side(player.team, round)}" ${action} title="${title}" aria-label="${title}">
-        ${portrait}<span>${esc(label)}${hit.death ? ' ×' : ''}</span></button>`
+      const option = document.createElement('button')
+      option.className = side(player.team, round)
+      option.title = this.board.title(hit)
+      option.setAttribute('aria-label', option.title)
+      if (hit.death) {
+        option.dataset.time = String(hit.death.t)
+        option.dataset.kill = String(replay.killIndex.get(hit.death))
+      } else option.dataset.player = String(hit.p)
+      const portrait = player.agent && art.portraits.get(player.agent)
+      if (portrait) {
+        const img = document.createElement('img')
+        img.className = 'portrait-image'
+        img.draggable = false
+        img.alt = ''
+        img.src = portrait.src
+        option.append(img)
+      }
+      const label = document.createElement('span')
+      label.textContent = info.name(hit.p) + (hit.death ? ' ×' : '')
+      option.append(label)
+      return option
     }
-    this.choices.innerHTML = '<strong>' + t('selectPlayer') + '</strong>' + hits.map(item).join('')
+    const heading = document.createElement('strong')
+    heading.textContent = t(cell ? 'chooseMapTarget' : 'selectPlayer')
+    this.choices.setAttribute('aria-label', heading.textContent)
+    this.choices.replaceChildren(heading, ...hits.map(item))
+    if (cell) {
+      this.cell = cell
+      const option = document.createElement('button')
+      option.dataset.cell = ''
+      option.textContent = t('firstInCell')
+      option.onclick = () => {
+        if (this.cell !== cell) return
+        this.dismiss()
+        cell.activate()
+      }
+      this.choices.append(option)
+    }
     this.choices.hidden = false
     this.place(this.choices, q)
     this.choices.querySelector('button')?.focus({ preventScroll: true })
