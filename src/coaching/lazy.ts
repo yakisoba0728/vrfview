@@ -150,20 +150,6 @@ export class DeferredInspect {
       </button><span hidden id="inspect-help" data-i18n="inspectHelp"></span>`)
     document.querySelector('footer')!.insertAdjacentHTML('beforebegin', `
       <section hidden id="map-inspection" data-label="inspectMap">
-        <div class="inspect-options">
-          <button id="inspect-prev" data-title="inspectEarlier" data-label="inspectEarlier"><i data-icon="left"></i></button>
-          <select id="inspect-list" size="3" aria-describedby="inspect-keys"></select>
-          <button id="inspect-next" data-title="inspectLater" data-label="inspectLater"><i data-icon="right"></i></button>
-        </div>
-        <div class="inspect-move" role="group" data-label="camera">
-          <button id="inspect-go" class="primary" data-title="inspectGo"></button>
-          <button data-pan="left" data-title="inspectLeft" data-label="inspectLeft">←</button>
-          <button data-pan="up" data-title="inspectUp" data-label="inspectUp">↑</button>
-          <button data-pan="down" data-title="inspectDown" data-label="inspectDown">↓</button>
-          <button data-pan="right" data-title="inspectRight" data-label="inspectRight">→</button>
-          <button id="inspect-close" data-title="close" data-label="close"><i data-icon="close"></i></button>
-        </div>
-        <span id="inspect-keys" hidden data-i18n="inspectKeys"></span>
         <p id="inspect-status" role="status" aria-live="polite" aria-atomic="true"></p>
       </section>`)
     button('close').insertAdjacentHTML('beforebegin', `

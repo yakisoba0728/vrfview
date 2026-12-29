@@ -2,6 +2,7 @@ import type { Board } from './board.js'
 import type { HeatGrid } from './coaching/heat.js'
 import { heatLabels } from './coaching/strings.js'
 import { apply, visible } from './geometry.js'
+import { svg } from './glyphs.js'
 import type { Camera } from './geometry.js'
 import { bin, cellCenter, inspectCell } from './heat.js'
 import { language, number, t } from './i18n.js'
@@ -42,8 +43,30 @@ export class BoardInspect {
 
   constructor(private refresh: () => void, private follow: (id: number) => void) {
     this.trigger = button('inspect')
-    this.list = select('inspect-list')
     this.bar = el('map-inspection')
+    this.bar.insertAdjacentHTML('afterbegin', `
+      <div class="inspect-options">
+        <button id="inspect-prev" data-title="inspectEarlier" data-label="inspectEarlier">${svg('left')}</button>
+        <select id="inspect-list" size="3" aria-describedby="inspect-keys"></select>
+        <button id="inspect-next" data-title="inspectLater" data-label="inspectLater">${svg('right')}</button>
+      </div>
+      <div class="inspect-move" role="group" data-label="camera">
+        <button id="inspect-go" class="primary" data-title="inspectGo"></button>
+        <button data-pan="left" data-title="inspectLeft" data-label="inspectLeft">←</button>
+        <button data-pan="up" data-title="inspectUp" data-label="inspectUp">↑</button>
+        <button data-pan="down" data-title="inspectDown" data-label="inspectDown">↓</button>
+        <button data-pan="right" data-title="inspectRight" data-label="inspectRight">→</button>
+        <button id="inspect-close" data-title="close" data-label="close">${svg('close')}</button>
+      </div>
+      <span id="inspect-keys" hidden data-i18n="inspectKeys"></span>`)
+    // The shell already ran translatePage(). Initialize only these new nodes.
+    for (const node of this.bar.querySelectorAll<HTMLElement>('[data-title],[data-label],[data-i18n]')) {
+      const { title, label, i18n } = node.dataset
+      if (title) node.title = t(title as MessageKey)
+      if (label) node.setAttribute('aria-label', t(label as MessageKey))
+      if (i18n) node.textContent = t(i18n as MessageKey)
+    }
+    this.list = select('inspect-list')
     this.list.onchange = () => this.highlight()
     button('inspect-prev').onclick = () => this.page(-1)
     button('inspect-next').onclick = () => this.page(1)
