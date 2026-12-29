@@ -451,6 +451,14 @@ export const messages = {
   pickBundle: ['Choose local bundle', '로컬 번들 선택'],
   checking: ['Checking replay data…', '리플레이 데이터 확인 중…'],
   chooseAgain: ['Choose again', '다시 선택'],
+  prevUtility: ['Previous utility this round', '이번 라운드의 이전 스킬'],
+  nextUtility: ['Next utility this round', '이번 라운드의 다음 스킬'],
+  laterPlant: ['Next recorded plant', '다음 스파이크 설치 기록'],
+  prevMark: ['Previous marker', '이전 표식'],
+  nextMark: ['Next marker', '다음 표식'],
+  noMoreMarkers: ['No more markers in this direction this round.', '이번 라운드에는 이 방향으로 더 이동할 표식이 없습니다.'],
+  noMoreUtility: ['No more utility in this direction this round.', '이번 라운드에는 이 방향으로 더 이동할 스킬이 없습니다.'],
+  noLaterPlant: ['No later plant recorded.', '이후 스파이크 설치 기록이 없습니다.'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

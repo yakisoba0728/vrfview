@@ -229,7 +229,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   board.hideResults = input('hide-results').checked
   hud = new Hud(board, origin)
   transport = new Transport(board, hud, {
-    refresh, showStage, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open || handoff.open,
+    refresh, showStage, message, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open || handoff.open,
     seek: time => { coaching.seek(time); evidence.clear() },
     playing: () => { coaching.invalidateFrame(); evidence.clear() },
   }, start)
@@ -435,7 +435,7 @@ document.addEventListener('click', event => {
 })
 
 window.onkeydown = e => {
-  if (dialog.open || handoff.open || e.defaultPrevented || e.isComposing) return
+  if (dialog.open || handoff.open || e.defaultPrevented || e.isComposing || el('event-jumps').matches(':popover-open')) return
   const key = shortcutKey(e)
   if (e.repeat && /^(?:escape|\?|h|\d)$/.test(key)) return
   if (e.key === 'Escape') {
@@ -471,10 +471,12 @@ window.onkeydown = e => {
   else if (key === 'j' || key === 'l') transport.skip(key === 'j' ? -5000 : 5000)
   else if (key === 'v') button('live').click()
   else if (key === 'k') button('next-kill').click()
+  else if (key === 'p' && e.shiftKey) transport.navigate('plant', 1)
   else if (key === 'p') button('plant').click()
+  else if (key === 'u') transport.navigate('utility', e.shiftKey ? -1 : 1)
   else if (key === 'f') button('first-hit').click()
   else if (key === 'b') button('lead-in').click()
-  else if (key === ',' || key === '.') transport.marker(key === ',' ? -1 : 1)
+  else if (key === ',' || key === '.') transport.navigate('marker', key === ',' ? -1 : 1)
   else if (key === '[' || key === ']') transport.step(key === '[' ? -1 : 1)
   else if (key === 'r') reset()
   else if (key === 'h') toggleHeat()

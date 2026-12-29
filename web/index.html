@@ -131,6 +131,15 @@
         <select id="event-filter" data-label="eventFilter"></select>
         <select id="event-player" data-label="eventPlayer"></select>
         <button id="current-event" data-title="currentEventHint" data-i18n="currentEvent"></button>
+        <button id="event-steps" popovertarget="event-jumps" data-title="quickJumps" data-label="quickJumps">↦</button>
+      </div>
+      <div popover id="event-jumps" role="group" data-label="quickJumps">
+        <button id="prev-utility" data-i18n="prevUtility" aria-keyshortcuts="Shift+U"></button>
+        <button id="next-utility" data-i18n="nextUtility" aria-keyshortcuts="U"></button>
+        <button id="prev-marker" data-i18n="prevMark" aria-keyshortcuts=","></button>
+        <button id="next-marker" data-i18n="nextMark" aria-keyshortcuts="."></button>
+        <button id="next-plant" data-i18n="laterPlant" aria-keyshortcuts="Shift+P"></button>
+        <button popovertarget="event-jumps" popovertargetaction="hide" data-i18n="close"></button>
       </div>
       <div class="filters" id="filters">
         <button data-filter="all" data-i18n="key"></button>

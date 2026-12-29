@@ -184,3 +184,34 @@ test('bundle validation has no fake row progress and stale completion cannot reo
   assert.deepEqual(stages, ['reading', 'checking', 'reading', 'reading'])
   assert.ok(workers.every(worker => worker.closed))
 })
+
+test('utility, marker and plant navigation have stable identities, bounded rounds and no wrap', () => {
+  const data = synthetic()
+  data.rounds.push({ number: 2, start: 5000, end: 8000 }, { number: 3, start: 8000, end: 10000 })
+  const cast = { kind: 'ultimate', t: 120, p: 1 }
+  const events = data.events = [
+    { kind: 'ability', t: 110, p: 1, slot: 5, targeting: 'cursor' },
+    cast, { kind: 'patch', t: 120 }, { ...cast }, { kind: 'kill', t: 120, p: 1, target: 3 },
+    { kind: 'ability', t: 150, p: 2, slot: 5, targeting: 'single' },
+    { kind: 'plant', t: 250 }, { kind: 'plant', t: 260 }, { kind: 'plant', t: 6000, estimate: true },
+    { kind: 'plant', t: 8100 },
+  ]
+  const replay = new Replay(data)
+  const check = (type, step, from, to) =>
+    assert.equal(replay.adjacent(type, step, events[from].t, events[from]), events[to])
+  assert.equal(replay.adjacent('utility', 1, 100), cast)
+  assert.equal(replay.ordinal(0, events[3]), 3)
+  check('utility', 1, 1, 3)
+  check('utility', -1, 4, 3)
+  check('utility', -1, 3, 1)
+  check('utility', 1, 3, 5)
+  check('utility', 1, 5, -1)
+  check('utility', -1, 1, -1)
+  check('marker', 1, 1, 3)
+  check('marker', 1, 3, 4)
+  check('marker', -1, 4, 3)
+  check('marker', 1, 7, -1)
+  check('plant', 1, 6, 7)
+  check('plant', 1, 7, 9)
+  check('plant', 1, 9, -1)
+})

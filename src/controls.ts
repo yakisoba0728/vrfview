@@ -34,6 +34,7 @@ const groups = {
 const keys: [MessageKey, string[]][] = [
   ['shortcutSpeed', ['-', '=']], ['shortcutPlay', ['Space']], ['shortcutStep', ['[', ']']], ['shortcutJump', ['J', 'L']],
   ['jumpLive', ['V']], ['firstHit', ['F']], ['jumpPlant', ['P']], ['nextKill', ['K']], ['leadIn', ['B']], ['nextMarker', [',', '.']],
+  ['nextUtility', ['U']], ['prevUtility', ['Shift', 'U']], ['laterPlant', ['Shift', 'P']],
   ['shortcutRound', ['←', '→']], ['shortcutFollow', ['1–9', '0']], ['shortcutReset', ['R']],
   ['shortcutHeat', ['H']], ['shortcutUndo', ['Ctrl / ⌘', 'Z']], ['shortcutClose', ['Esc']], ['shortcutHelp', ['?']],
 ]

@@ -1008,3 +1008,11 @@ body:has(#single-keys:not(:checked)) :is(#keys [data-single], #keys [data-single
 #handoff button, .recording button { min-height: 44px; white-space: normal; }
 /* The persistent strip takes over the transient status while a bundle is open. */
 #toast.import-status:has(+ #raw-import[data-source=bundle]:not([hidden])) { display: none; }
+#event-jumps { width: min(300px, 94vw); margin: auto; padding: 6px; border: 1px solid var(--line);
+  background: var(--surface); border-radius: 10px; box-shadow: 0 8px 28px #0009; }
+#event-jumps button { display: block; width: 100%; white-space: normal; min-height: 44px; }
+#event-steps { font-size: 18px; padding-inline: 5px; min-width: 34px; }
+@media (max-width: 930px) {
+  #event-steps { width: 44px; height: 44px; min-width: 44px; }
+  #events-panel .line #event-filter { flex: 1; }
+}

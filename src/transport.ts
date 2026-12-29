@@ -3,12 +3,14 @@ import { clamp } from './geometry.js'
 import { svg } from './glyphs.js'
 import type { Hud } from './hud.js'
 import { t } from './i18n.js'
+import type { MessageKey } from './i18n.js'
+import type { JumpKind } from './playback.js'
 import type { ReplayEvent } from './model.js'
 import { speeds } from './playback.js'
 import { lastSeekTime, liveStart, roundIndex } from './time.js'
 import { active, button, el, input, select, setDisabled } from './ui.js'
 
-type Controls = { refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean, playing?: () => void, seek?: (time: number) => void }
+type Controls = { message?: (key: MessageKey) => void, refresh: () => void, showStage: () => void, cancel: () => void, blocked: () => boolean, playing?: () => void, seek?: (time: number) => void }
 type Selection = { time: number, event?: ReplayEvent }
 
 export class Transport {
@@ -41,6 +43,15 @@ export class Transport {
     button('plant').onclick = () => this.action(this.board.replay.plants[this.index])
     button('next-kill').onclick = () => this.action(this.nextKill())
     button('lead-in').onclick = () => this.replayLead()
+    for (const [id, kind, step] of [
+      ['prev-utility', 'utility', -1], ['next-utility', 'utility', 1], ['next-plant', 'plant', 1],
+      ['prev-marker', 'marker', -1], ['next-marker', 'marker', 1],
+    ] as const) {
+      button(id).onclick = () => {
+        el('event-jumps').hidePopover()
+        this.navigate(kind, step)
+      }
+    }
     this.scrubber()
     this.play(false)
   }
@@ -128,8 +139,12 @@ export class Transport {
     return replay.nextInRound(this.lead?.time ?? this.time, this.lead?.event ?? selectedEvent)
   }
 
-  marker(direction: number) {
-    this.action(this.hud.timeline.adjacent(this.lead?.time ?? this.time, direction))
+  navigate(kind: JumpKind, direction: -1 | 1) {
+    if (this.ui.blocked()) return
+    const cue = this.lead ?? { time: this.time, event: this.board.selectedEvent }
+    const event = this.board.replay.adjacent(kind, direction, cue.time, cue.event)
+    if (event) this.jump(event.t, event)
+    else this.ui.message?.(kind === 'plant' ? 'noLaterPlant' : kind === 'utility' ? 'noMoreUtility' : 'noMoreMarkers')
   }
 
   private action(event?: ReplayEvent) {

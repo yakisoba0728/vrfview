@@ -740,6 +740,91 @@ async function bundleImport(a, host, client) {
   await client.settled()
 }
 
+function tiedDrill() {
+  const data = drill()
+  data.map.name = 'Ties'
+  data.events = [
+    { t: 120, kind: 'ability', p: 2, at: [2, 3, 4], slot: 5, targeting: 'cursor', end: 160 },
+    { t: 180, kind: 'patch', p: 2, active: true, points: [[0, 0], [380, 0], [380, 190], [0, 190]] },
+    { t: 200, kind: 'ultimate', p: 1 },
+    { t: 200, kind: 'ultimate', p: 2 },
+    { t: 200, kind: 'kill', p: 1, target: 3, at: [95, 95, 0] },
+    { t: 350, kind: 'ability', p: 2, at: [2, 3, 4], slot: 5, targeting: 'single' },
+    { t: 600, kind: 'plant', p: 1 }, { t: 700, kind: 'defuse', p: 4 },
+    { t: 900, kind: 'plant', p: 1 }, { t: 24500, kind: 'plant', p: 2 },
+  ]
+  return data
+}
+
+async function eventSteps({ js, click, key, load, check, field, text, value, seekTime, select, pointerClick, resize, t }) {
+  await load(tiedDrill())
+  await click('[data-panel=events]')
+  for (const size of sizes) {
+    await resize(...size)
+    assert.ok(await js(`[...document.querySelectorAll('.event-options > *')].every(el=>{
+      const r=el.getBoundingClientRect(), box=el.parentElement.getBoundingClientRect()
+      return !r.width || (r.left>=box.left-1 && r.right<=box.right+1 && (innerWidth>930 || r.width>=44 && r.height>=44))
+    })`), 'event buttons fit at ' + size)
+    await pointerClick('#event-steps')
+    assert.ok(await js('document.getElementById("event-jumps").matches(":popover-open")'))
+    await key('Escape')
+    assert.ok(!await field('events-panel', 'hidden'))
+  }
+  const current = async (time, id) => {
+    assert.equal(await value('seek'), String(time))
+    assert.equal(await js('document.querySelector("#log .now")?.dataset.entry'), String(id))
+    assert.ok(!await field('spotlight', 'hidden'))
+    return text('spotlight')
+  }
+  await select('#event-filter', 'utility')
+  assert.equal(await js('document.querySelectorAll("#log .log-row").length'), 3)
+  await js('document.getElementById("event-player").focus()')
+  await key('u')
+  assert.equal(await value('seek'), '100')
+  await js('document.getElementById("board").focus()')
+  await key('u')
+  const first = await current(200, 0)
+  await key('u')
+  const second = await current(200, 1)
+  assert.notEqual(first, second)
+  await key('b')
+  await check('document.getElementById("seek").value==="200" && !document.getElementById("spotlight").hidden')
+  assert.equal(await current(200, 1), second)
+  await key('U', 8)
+  assert.equal(await current(200, 0), first)
+  await key('U', 8)
+  assert.equal(await text('toast'), t('noMoreUtility'))
+  assert.equal(await current(200, 0), first)
+  for (const [id, time, row] of [['next-utility', 200, 1], ['next-utility', 350, 2], ['prev-utility', 200, 1]]) {
+    await pointerClick('#event-steps')
+    await pointerClick('#' + id)
+    await current(time, row)
+  }
+  await select('#event-filter', 'all')
+  await key('.')
+  await current(200, 2)
+  await key(',')
+  assert.equal(await current(200, 1), second)
+  await key(',')
+  assert.equal(await current(200, 0), first)
+  await key(',')
+  assert.equal(await text('toast'), t('noMoreMarkers'))
+  await seekTime(190)
+  await key('k')
+  await current(200, 2)
+  await key('p')
+  await current(600, 3)
+  await key('P', 8)
+  await current(900, 5)
+  await pointerClick('#event-steps')
+  await pointerClick('#next-plant')
+  await current(24500, 0)
+  await key('P', 8)
+  assert.equal(await text('toast'), t('noLaterPlant'))
+  await current(24500, 0)
+  await key('Escape')
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -760,6 +845,7 @@ async function suite(client, host, lang) {
   await pathPreview(a)
   await handoff(a, host, client)
   await bundleImport(a, host, client)
+  await eventSteps(a)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')
