@@ -12,6 +12,7 @@ type ReaderEvents = {
   loading: (step: 'opening' | 'reading' | 'checking') => void
   progress: (rows: number) => void
   ready: (data: Bundle, origin?: Origin) => void
+  prepareReview?: () => Promise<void>
   raw?: (state?: Status) => void
   fail: (error: Notice, retry?: () => void) => void
 }
@@ -163,11 +164,17 @@ export class ReplayReader {
     }
     try {
       const current = this.worker = this.create()
-      current.onmessage = ({ data }: MessageEvent<Reply>) => {
+      current.onmessage = async ({ data }: MessageEvent<Reply>) => {
         if (current !== this.worker) return
         if (data?.progress === null) { this.events.loading('checking'); return }
         if (data?.progress !== undefined) { this.events.progress(data.progress); return }
         if (!data?.bundle) { fail(data?.error); return }
+        if (this.events.prepareReview && (data.bundle.review || data.bundle.reviewWarnings?.length)) {
+          // Keep Cancel and replacement live while the optional UI module loads.
+          try { await this.events.prepareReview() }
+          catch { if (this.worker === current) fail(); return }
+          if (this.worker !== current) return
+        }
         this.cancel()
         try {
           if (preview) preview.show(data.bundle)

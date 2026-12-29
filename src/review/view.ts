@@ -1,18 +1,9 @@
 import type { Board } from '../board.js'
 import { join } from '../descriptions.js'
 import { eventNames, localized, number, phaseName, t } from '../i18n.js'
-import type { Frame } from '../playback.js'
 import { preciseTime } from '../time.js'
 import type { Observation } from './observations.js'
 import type { Warning } from './types.js'
-
-/** A frame may only use the revealed prefix at this paused instant, never the full future trace. */
-export function framePath(board: Board, frame: Frame, item?: Observation) {
-  if (!item?.trace || item.round !== frame.index || item.reveal > frame.t ||
-      !board.layers.wall || !board.evidence?.paths) return
-  const count = item.trace.count(frame.t)
-  return count > 0 && count <= 2048 ? item.trace : undefined
-}
 
 export function warning(w: Warning) {
   return join(w.family && t(w.family), t(({ invalid: 'reviewInvalid', revision: 'reviewVersion',

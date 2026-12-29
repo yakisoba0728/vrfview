@@ -1,4 +1,4 @@
-import { EvidencePanel } from './review/panel.js'
+import type { EvidencePanel } from './review/panel.js'
 import { CoachingPanel } from './coaching/panel.js'
 import { Art } from './assets.js'
 import { Board } from './board.js'
@@ -29,7 +29,8 @@ const inspector = new Inspector(refresh), dialog = el<HTMLDialogElement>('shortc
 let resumeAfterHelp: Transport | undefined
 let reference: typeof import('./reference.js') | undefined
 let board!: Board, hud: Hud, maps: MapControls
-let transport: Transport, coaching: CoachingPanel, evidence: EvidencePanel
+let transport: Transport, coaching: CoachingPanel, evidence: EvidencePanel | undefined
+let reviewUI: typeof import('./review/panel.js') | undefined
 let generation = 0
 let animation = 0, toastTimeout = 0
 let imageryDirty = false
@@ -76,10 +77,10 @@ function render(now: number) {
   }
   const frame = transport.tick(now)
   coaching.watch(frame)
-  evidence.watch(frame)
+  evidence?.watch(frame)
   const timeline = hud.timeline.measure()
   board.draw(frame, now)
-  evidence.painted()
+  evidence?.painted()
   pointer.refreshHover()
   maps.annotate()
   hud.update(frame, timeline)
@@ -192,7 +193,7 @@ function switchLanguage() {
   strip.localize()
   hud.localize()
   coaching.localize()
-  evidence.localize()
+  evidence?.localize()
   maps.localize()
   transport.localize()
   syncLayers()
@@ -236,11 +237,11 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   hud = new Hud(board, origin)
   transport = new Transport(board, hud, {
     refresh, showStage, message, cancel: () => pointer.cancel(), blocked: () => maps?.calibrating || dialog.open || handoff.open,
-    seek: time => { coaching.seek(time); evidence.clear() },
-    playing: () => { coaching.invalidateFrame(); evidence.clear() },
+    seek: time => { coaching.seek(time); evidence?.clear() },
+    playing: () => { coaching.invalidateFrame(); evidence?.clear() },
   }, start)
   utility = new UtilityLayers(board, syncLayers, () => message('layerUnavailable'))
-  evidence = new EvidencePanel(board, transport, refresh, () => { utility.custom(); syncLayers() })
+  evidence = reviewUI && new reviewUI.EvidencePanel(board, transport, refresh, () => { utility.custom(); syncLayers() })
   maps = new MapControls(board, {
     refresh, message,
     begin: () => { inspector.show(); transport.play(false); drawing(false); canvas.classList.add('draw') },
@@ -282,6 +283,7 @@ const strip = new ImportStrip(() => void reader.confirm(), cancelled => {
   message(cancelled ? 'rawCancelled' : undefined)
 })
 const reader = new ReplayReader({
+  prepareReview: async () => { reviewUI ??= await import('./review/panel.js') },
   raw: state => {
     strip.show(state)
     workspace.ariaBusy = String(!!state && state.stage !== 'error')
@@ -363,8 +365,8 @@ dialog.onclose = () => {
 }
 input('hide-results').onchange = () => {
   board.hideResults = input('hide-results').checked
-  evidence.clear()
-  evidence.issues()
+  evidence?.clear()
+  evidence?.issues()
   coaching.changed()
   hud.provenance()
   hud.invalidate()
@@ -384,15 +386,16 @@ input('assets').onchange = () => {
 // R9 coaching-ux · use the same display presets on install and subsequent switches.
 function preset(detail = false) {
   utility.clear()
-  evidence.clear()
-  evidence.preset(applyPreset(board, detail ? 'analyze' : 'watch'))
+  evidence?.clear()
+  const show = applyPreset(board, detail ? 'analyze' : 'watch')
+  evidence?.preset(show)
   syncLayers()
 }
 button('watch').onclick = () => preset()
 button('analyze').onclick = () => preset(true)
 button('defaults').onclick = () => {
   board.hideResults = input('hide-results').checked = input('skip-buy').checked = false
-  evidence.issues()
+  evidence?.issues()
   hud.provenance()
   hud.invalidate()
   board.heat = { mode: 'positions', who: 'all', all: false }

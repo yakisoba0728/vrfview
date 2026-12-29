@@ -5,7 +5,6 @@ import { UtilityLayers } from '../dist/controls.js'
 import { ReplayReader } from '../dist/reader.js'
 import { recordingLine, recordingStatus } from '../dist/details.js'
 import { resumeTime } from '../dist/file-controls.js'
-import { framePath } from '../dist/review/view.js'
 import { browserGlobal } from '../tests/browser-globals.mjs'
 import { synthetic } from '../tests/fixtures/review.mjs'
 import { Replay } from '../dist/playback.js'
@@ -14,7 +13,7 @@ import { shortcutKey } from '../dist/controls.js'
 import { setLanguage } from '../dist/i18n.js'
 import { failure, progress } from '../dist/wasm-drop/messages.js'
 import { inspectCell } from '../dist/coaching/index.js'
-import { sameScope } from '../dist/coaching/filter.js'
+import { framePath, sameScope } from '../dist/coaching/filter.js'
 import { applyPreset } from '../dist/controls.js'
 
 test('coaching pages construct nodes for imported values, including names and labels', () => {
@@ -257,4 +256,24 @@ test('unavailable area gates permit measured paths and recorded patches independ
   assert.ok(!board.layers.wall && board.layers.ground && board.layers.cells)
   utility.restore()
   assert.ok(board.layers.wall && board.layers.ground && !board.layers.cells)
+})
+
+test('superseding a bundle during optional UI loading discards the pending installation', async () => {
+  const installed = [], workers = []
+  const gate = Promise.withResolvers()
+  const reader = new ReplayReader({
+    loading() {}, progress() {}, fail: () => assert.fail('stale failure'),
+    prepareReview: () => gate.promise, ready: data => installed.push(data),
+  }, () => {
+    const worker = { postMessage() {}, terminate() {} }
+    workers.push(worker)
+    return worker
+  })
+  reader.read([])
+  const pending = workers[0].onmessage({ data: { bundle: synthetic() } })
+  reader.read([])
+  workers[1].onmessage({ data: { bundle: 2 } })
+  gate.resolve()
+  await pending
+  assert.deepEqual(installed, [2])
 })

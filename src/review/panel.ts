@@ -7,7 +7,8 @@ import type { Transport } from '../transport.js'
 import { button, el, input, select, setDisabled, setText } from '../ui.js'
 import { families } from './types.js'
 import type { Group, Observation } from './observations.js'
-import { describe, framePath, warning } from './view.js'
+import { framePath } from '../coaching/filter.js'
+import { describe, warning } from './view.js'
 
 const pageSize = 16
 const switches = ['paths', 'points', 'annotations'] as const
