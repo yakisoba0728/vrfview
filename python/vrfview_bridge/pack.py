@@ -303,6 +303,8 @@ def pack(root: Path, *, redact=True, hz=12, tools=None, version=None, review=Fal
     """Read a completed export. No executable is run unless a tools directory is supplied."""
     if type(hz) is not int or not 0 <= hz <= 1000:
         raise ExportError("Export sampling rate must be between 0 and 1000")
+    if review and redact is not True:
+        raise ExportError("Review requires redaction")
     if review and (not tools or not Path(tools).is_dir()):
         raise ExportError("Review requires a trusted tools directory")
     source = Export(Path(root).resolve())

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,7 @@ from .source import timestamp
 
 MAX_ROWS = 65_536
 MAX_SAMPLES = 262_144
+MAX_PIECE = 8_192
 MAX_BYTES = 128 * 1024 * 1024
 INPUTS = ("manifest.json", "actors.parquet", "fields.parquet", "events.parquet", "net_guids.parquet")
 STREAMS = ("writes", "balances", "uses", "spans", "snapshots")
@@ -22,6 +24,9 @@ APIS = {
     "ultimate_evidence": "ultimate_evidence.py",
     "ability_lineage": "ability_lineage.py",
     "effect_phases": "extract_effect_phases.py",
+    "combat_evidence": "combat_evidence.py",
+    "last_seen": "last_seen.py",
+    "projectile_contacts": "projectile_contacts.py",
 }
 FAILURES = (
     ValueError,
@@ -63,7 +68,27 @@ def inputs(root):
     return {name: digest(root / name) for name in INPUTS if (root / name).is_file()}
 
 
-def sources(script):
+def _main_only(root, work, before):
+    """Give spatial producers only the verified main tables, never saved snapshots."""
+    main = Path(work) / "main"
+    main.mkdir()
+    for name in INPUTS:
+        shutil.copyfile(root / name, main / name)
+    require(inputs(main) == before)
+    return main
+
+
+def _imports(content):
+    names = set()
+    for node in ast.walk(ast.parse(content)):
+        if isinstance(node, ast.Import):
+            names.update(module.name for module in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module)
+    return tuple(sorted(name + ".py" for name in names if name.isidentifier()))
+
+
+def sources(script, cache=None):
     """Resolve imports from the trusted directory only, without importing any code into the packer."""
     root, pending, result = script.parent, [script], {}
     while pending:
@@ -71,17 +96,18 @@ def sources(script):
         if path.name in result:
             continue
         require(len(result) < 512 and path.stat().st_size <= 4 * 1024 * 1024)
-        result[path.name] = digest(path)
-        for node in ast.walk(ast.parse(path.read_bytes())):
-            if isinstance(node, ast.Import):
-                names = [module.name for module in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                names = [node.module]
-            else:
-                continue
-            for name in names:
-                if name and name.isidentifier() and (root / (name + ".py")).is_file():
-                    pending.append(root / (name + ".py"))
+        require(path.is_file() and not path.is_symlink())
+        content = path.read_bytes()
+        checksum = result[path.name] = hashlib.sha256(content).hexdigest()
+        # Shared dependencies are large. Re-hash each time but parse identical bytes
+        # only once per pack. Resolve candidates afresh so new imports are detected.
+        if cache is None:
+            imports = _imports(content)
+        else:
+            if checksum not in cache:
+                cache[checksum] = _imports(content)
+            imports = cache[checksum]
+        pending.extend(root / name for name in imports if (root / name).is_file())
     return result
 
 
@@ -165,8 +191,15 @@ def _walls(path):
 def _typed(path, name):
     data = document(path)
     require(data["producer"] == name)
+    if name == "projectile_contacts":
+        # The two families have independent shape and budget checks in projection.
+        return data, sum(
+            len(value) for value in (data.get("receipts"), data.get("motion")) if type(value) is list
+        )
     integer(data["unmatched"])
     integer(data["refused"])
+    if name == "item_custody" and data["receipts"] is None:
+        return data, len(rows(data["releases"]))
     count = len(rows(data["receipts"]))
     if name == "item_custody":
         count += len(rows(data["releases"]))
@@ -213,15 +246,19 @@ class ReviewReports:
             self.data["clock_invalid"] = True
 
     def run(self, env):
+        cache = {}
         for name in ("wall_paths", "match_observations", "ultimate_balance", *APIS):
             script = self.tools / APIS.get(name, f"extract_{name}.py")
+            # Reserved until a trusted producer supplies declared adjacent observations.
+            if name == "last_seen" and not script.is_file():
+                continue
             status = self.status[name] = {}
             if not script.is_file():
                 status["status"] = "missing"
                 continue
             try:
                 require(self.build and set(self.before) == set(INPUTS))
-                trusted = sources(script)
+                trusted = sources(script, cache)
                 with tempfile.TemporaryDirectory(prefix="vrfview-review-") as work:
                     path = Path(work) / ("view" if name == "ultimate_balance" else "view.json")
                     flags = (
@@ -234,7 +271,10 @@ class ReviewReports:
                         # Typed producers have no output CLI. Isolate their module paths and project
                         # only the numeric witnesses needed for independent lifetime checks.
                         adapter = Path(__file__).resolve().with_name("review_adapter.py")
-                        command = [sys.executable, "-I", "-B", adapter, name, self.tools, self.root, path]
+                        root = self.root
+                        if name in ("combat_evidence", "last_seen", "projectile_contacts"):
+                            root = _main_only(root, work, self.before)
+                        command = [sys.executable, "-I", "-B", adapter, name, self.tools, root, path]
                     proc = subprocess.run(
                         command,
                         cwd=work,
@@ -247,7 +287,7 @@ class ReviewReports:
                     if proc.returncode:
                         status["status"] = "rejected"
                         continue
-                    require(sources(script) == trusted and not path.is_symlink())
+                    require(sources(script, cache) == trusted and not path.is_symlink())
                     if name in APIS:
                         data, count = _typed(path, name)
                     elif name == "wall_paths":
