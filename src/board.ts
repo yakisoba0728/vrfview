@@ -7,7 +7,7 @@ import { Descriptions, join, lifeStatus } from './descriptions.js'
 import { Sketch } from './drawing.js'
 import { apply, boundsOf, Camera, clamp, distance, imageBounds, visible } from './geometry.js'
 import type { Matrix } from './geometry.js'
-import { displayOptions, t } from './i18n.js'
+import { displayOptions, language, t } from './i18n.js'
 import { Labels } from './labels.js'
 import { callouts } from './callouts.js'
 import { drawEffects } from './effects.js'
@@ -58,6 +58,7 @@ export class Board {
   custom?: ImageLayer
   private background = document.createElement('canvas')
   private redraw = true
+  private penScene?: unknown[]
   private previousIndex = -1
   private heatImage = document.createElement('canvas')
   reviewGrid?: HeatGrid
@@ -103,6 +104,7 @@ export class Board {
     this.art.dispose()
     this.evidence?.clear()
     this.trails.clear()
+    this.penScene = undefined
     this.reviewGrid = this.fightGuide = undefined
     this.background.width = this.background.height = this.heatImage.width = this.heatImage.height = 0
     this.sketch.cancel()
@@ -220,18 +222,37 @@ export class Board {
       camera.fit(official && imageBounds(official.transform))
     }
     this.track(frame, now)
-    const matrix = camera.matrix
-    this.backdrop(frame.index, matrix, running)
-    ctx.lineJoin = ctx.lineCap = 'round'
-    this.hitTargets = []
-    this.hotspots = []
-    this.labels = new Labels(camera.width, camera.height)
+    const matrix = camera.matrix, evidence = this.evidence
+    // While a pen moves on a paused map the existing background can hold the
+    // complete scene below all ink. Replay data is immutable at a fixed time.
+    // Include position-only HUD changes and all transient visual selections.
+    const key = !running && !this.travel && !this.reticle && layers.drawings && this.sketch.penActive &&
+      this.art.status !== 'loading' && document.fonts.status === 'loaded' ?
+      [frame.t, frame.index, ...matrix, this.follow, this.selectedEvent, this.spotlight,
+        this.fightGuide, this.hideResults, this.reviewGrid, this.trail, this.art, this.custom, this.preset, this.reduceMotion,
+        evidence?.selected, evidence?.vertex, evidence?.points, evidence?.paths, evidence?.paused,
+        color('attack'), language, document.fonts.ready,
+        ...Object.values(layers)] : undefined
+    const labels = new Labels(camera.width, camera.height)
     const origin = this.canvas.getBoundingClientRect()
     for (const element of this.overlays) {
       if (element.hidden) continue
       const r = element.getBoundingClientRect()
-      if (r.width && r.height) this.labels.block(r.x - origin.x + r.width / 2, r.y - origin.y + r.height / 2, r.width, r.height)
+      if (!r.width || !r.height) continue
+      const x = r.x - origin.x, y = r.y - origin.y
+      key?.push(x, y, r.width, r.height)
+      labels.block(x + r.width / 2, y + r.height / 2, r.width, r.height)
     }
+    const prior = this.penScene
+    if (prior && (!key || key.length !== prior.length || key.some((v, i) => v !== prior[i]))) this.redraw = true
+    const reuse = prior && !this.redraw
+    this.penScene = key
+    this.backdrop(frame.index, matrix, running)
+    if (reuse) { this.sketch.draw(ctx, matrix, frame.index); return }
+    ctx.lineJoin = ctx.lineCap = 'round'
+    this.hitTargets = []
+    this.hotspots = []
+    this.labels = labels
     const marked = this.fightGuide?.event ??
       (this.selectedEvent?.kind === 'kill' && this.selectedEvent.t === frame.t ? this.selectedEvent : this.spotlight)
     const passes = new Passes()
@@ -284,6 +305,11 @@ export class Board {
     if (official && layers.callouts) callouts(this, matrix)
     for (const draw of passes.captions) draw()
     if (this.reticle) this.highlight(apply(matrix, ...this.reticle))
+    if (key) {
+      const bg = this.background.getContext('2d')!
+      bg.resetTransform()
+      bg.drawImage(this.canvas, 0, 0)
+    }
     if (layers.drawings) this.sketch.draw(ctx, matrix, frame.index)
   }
 

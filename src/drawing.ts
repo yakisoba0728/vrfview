@@ -40,6 +40,7 @@ export class Sketch {
     this.cancel()
   }
   cancel() { this.draft = undefined }
+  get penActive() { return this.draft?.tool === 'pen' }
   undo(round: number) { this.cancel(); if (this.rounds.get(round)?.pop()) this.revision++ }
   clear(round: number) { this.cancel(); if (this.rounds.delete(round)) this.revision++ }
   count(round: number) { return this.rounds.get(round)?.length ?? 0 }

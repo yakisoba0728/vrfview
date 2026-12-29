@@ -588,6 +588,65 @@ async function checkReplacement({ js, tick, click, resize, check }) {
   await js('delete window.oldBoard')
 }
 
+// A cached underlay is safe only while identical to an ordinary complete
+// repaint. Compare pixels and verify invalidation without a timing cutoff.
+function penUnderlay() {
+  const board = view(), { camera, canvas, sketch, evidence } = board
+  const source = frame(), zoom = camera.zoom, vertex = evidence.vertex
+  const hud = $('spotlight'), left = hud.style.left
+  const paint = (f = source) => board.draw(f, performance.now())
+  const full = f => {
+    const cached = canvas.toDataURL()
+    board.invalidate()
+    paint(f)
+    return cached === canvas.toDataURL()
+  }
+  const change = (apply, undo, f) => {
+    const old = board.labels
+    apply?.()
+    paint(f)
+    const updated = old !== board.labels && full(f)
+    undo?.()
+    paint()
+    return updated
+  }
+  paint()
+  const original = canvas.toDataURL(), tool = sketch.tool
+  try {
+    sketch.tool = 'pen'
+    sketch.begin(source.index, [-1200, 350])
+    sketch.move([100, -190])
+    paint()
+    const labels = board.labels, targets = board.targets
+    sketch.move([130, 320])
+    paint()
+    return {
+      reused: board.labels === labels && board.targets === targets,
+      draft: original !== canvas.toDataURL() && full(),
+      pan: change(() => camera.zoom *= 1.05, () => camera.zoom = zoom),
+      overlay: change(() => hud.style.left = '23%', () => hud.style.left = left),
+      evidence: change(() => evidence.vertex = 0, () => evidence.vertex = vertex),
+      time: change(null, null, board.replay.frame(source.t + 100)),
+      layers: change(() => board.layers.labels = !board.layers.labels, () => board.layers.labels = !board.layers.labels),
+      released: (sketch.cancel(), paint(), original === canvas.toDataURL()),
+    }
+  } finally {
+    sketch.cancel()
+    sketch.tool = tool
+    camera.zoom = zoom
+    evidence.vertex = vertex
+    hud.style.left = left
+    paint()
+  }
+}
+
+async function checkPen({ js, tick }) {
+  await js('document.fonts.ready.then(()=>true)')
+  await tick()
+  const checks = await js('(' + penUnderlay + ')()')
+  for (const [name, passed] of Object.entries(checks)) assert.equal(passed, true, 'paused pen ' + name)
+}
+
 function terrainRun() {
   const board = view(), { ctx, camera, canvas, background, terrain } = board
   const source = frame(), original = canvas.toDataURL()
@@ -631,11 +690,12 @@ function terrainRun() {
 }
 
 async function checkBackdrop({ js, tick, resize }) {
-  for (const dpr of [1,1.5,2,3,1]) {
+  for (const dpr of [1.5,2,3,1]) {
     await resize(1280,720,dpr)
     await js('refresh()')
     await tick()
     assert.ok(await js('(' + terrainRun + ')()'), 'continuous follow and paused pixels at DPR ' + dpr)
+    await checkPen({ js, tick })
   }
 }
 

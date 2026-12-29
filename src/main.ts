@@ -67,6 +67,7 @@ function render(now: number) {
   animation = 0
   if (imageryDirty) {
     imageryDirty = false
+    if (board.sketch.penActive) board.invalidate()
     const { art } = board
     el('asset-state').textContent = tr(art.status)
     el('asset-state').dataset.state = art.status
