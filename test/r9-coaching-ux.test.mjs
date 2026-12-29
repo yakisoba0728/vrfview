@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { sameScope } from '../dist/coaching/filter.js'
 import { applyPreset } from '../dist/controls.js'
 
 test('coaching pages construct nodes for imported values, including names and labels', () => {
@@ -44,4 +45,15 @@ test('Watch is idempotent and leaves heat choices untouched through Analyze', ()
   assert.deepEqual([board.trail, board.layers.cells, board.layers.heat], [3, true, true])
   applyPreset(board, 'watch')
   assert.deepEqual(board, original)
+})
+
+test('draft equivalence normalizes scope while keeping mode, current rounds and empty players distinct', () => {
+  const range = { rounds: [1, 2, 3], side: 'defend', team: 'Red', playerIds: [2] }
+  const same = { rounds: [3, 2, 1, 1], side: 'defense', team: 'red', playerIds: [2, 2] }
+  assert.ok(sameScope(range, 'first', same, 'first'))
+  for (const difference of [{ rounds: [4, 5, 6] }, { playerIds: [] }, { rounds: 'current' }, { side: 'attack' }]) {
+    assert.ok(!sameScope(range, 'first', { ...same, ...difference }, 'first'))
+  }
+  assert.ok(!sameScope(range, 'first', same, 'deaths'))
+  assert.ok(sameScope({}, 'first', { rounds: 'all', team: 'all', side: 'all', playerIds: 'all' }, 'first'))
 })

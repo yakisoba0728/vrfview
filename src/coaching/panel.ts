@@ -8,9 +8,10 @@ import type { Point, ReplayEvent } from '../model.js'
 import type { Frame } from '../playback.js'
 import type { Transport } from '../transport.js'
 import { button, el, input, select, setText } from '../ui.js'
-import { CoachingEngine, fight, heatLabels, inspectCell, pinComparison } from './index.js'
+import { CoachingEngine, fight, heatLabels, inspectCell, normalizeFilter, pinComparison, sameScope } from './index.js'
 import type { CoachingDigest, CoachingFilter, CoachingJob, CoachingSnapshot, HeatMode } from './index.js'
 import type { Output } from './output.js'
+import { rangeText } from './view-code.js'
 import type { View } from './view-code.js'
 import type { Imported } from './portable.js'
 import { economy, fightDetails, pageSize, summary, trades } from './view.js'
@@ -27,6 +28,7 @@ export class CoachingPanel {
   private page = 0
   private quick = false
   private applied = false
+  private dirty = false
   private timer = 0
   private continuation?: MessageChannel
   private job?: CoachingJob
@@ -68,7 +70,15 @@ export class CoachingPanel {
       select('review-side').value = side === 'defense' ? 'defend' : side ?? 'all'
       this.filter = { team, side, playerIds: individual ? [] : 'all' }
     }
-    on('review-round', 'change', () => { el('review-range').hidden = select('review-round').value !== 'range' })
+    for (const field of ['round', 'from', 'to', 'team', 'side', 'player', 'mode']) {
+      on('review-' + field, 'change', () => {
+        el('review-range').hidden = select('review-round').value !== 'range'
+        this.dirty = !sameScope(this.filter, this.mode, this.draft(), select('review-mode').value as HeatMode)
+        this.scopeStatus()
+      })
+    }
+    on('review-revert', 'click', () => { this.revert(); select('review-page').focus() })
+    on('review-commit', 'click', () => { this.apply(); select('review-page').focus() })
     on('review-page', 'change', () => {
       this.page = this.panel.scrollTop = 0
       this.content()
@@ -89,7 +99,7 @@ export class CoachingPanel {
       next?.focus()
     })
     on('review-pin', 'click', () => {
-      if (!this.snapshot || !this.ui.current()) return
+      if (!this.snapshot || !this.canProduce()) return
       this.clearBaseline()
       this.baseline = pinComparison(this.snapshot)
       this.content()
@@ -103,7 +113,7 @@ export class CoachingPanel {
     on('review-unpin', 'click', () => { this.clearBaseline(); this.content() })
     on('review-export', 'click', () => {
       const snapshot = this.snapshot
-      if (!snapshot || !this.ui.current() || this.prior?.hide !== this.board.hideResults) return
+      if (!snapshot || !this.canProduce()) return
       const json = JSON.stringify(snapshot.exportObject)
       download(new Blob([json], { type: 'application/json' }), 'review.json')
     })
@@ -154,6 +164,7 @@ export class CoachingPanel {
       if (this.ui.current() && !this.events.signal.aborted) {
         this.output = new Output(this.board, this.transport, {
           signal: this.events.signal, current: this.ui.current, allowed: this.ui.canApply, refresh: this.ui.refresh,
+          canProduce: () => this.canProduce(),
           state: () => ({ filter: this.filter, mode: this.board.layers.heat ? this.mode : 'off', rounds: this.snapshot?.rounds }),
           restore: (view, id) => this.restore(view, id),
         })
@@ -205,7 +216,7 @@ export class CoachingPanel {
   }
 
   open(fromHeat = false) {
-    if (fromHeat && !this.applied) this.useQuick()
+    if (fromHeat && !this.applied && !this.dirty) this.useQuick()
     select('review-page').value = 'scope'
     el('review-panel').scrollTop = 0
     this.content()
@@ -214,6 +225,7 @@ export class CoachingPanel {
   /** Map the original quick selector onto the same scheduled query and spoiler gate. */
   useQuick(force = true) {
     if (!force && this.applied) return
+    if (this.dirty) { this.ui.syncLayers(); return }
     const { all, who, mode } = this.board.heat
     this.reset()
     select('review-round').value = all ? 'all' : 'current'
@@ -223,17 +235,55 @@ export class CoachingPanel {
     this.apply(true)
   }
 
-  private apply(quick = false, heat = true) {
-    this.viewHeat = false
+  private draft(): CoachingFilter {
     const rounds = select('review-round').value
     const from = Number(select('review-from').value), to = Number(select('review-to').value)
     const p = Number(select('review-player').value)
-    this.filter = {
+    return {
       rounds: rounds === 'selection' ? this.shared ?? [] : rounds === 'all' || rounds === 'current' ? rounds :
         this.board.replay.data.rounds.slice(Math.min(from, to) - 1, Math.max(from, to)).map(r => r.number),
       side: select('review-side').value as CoachingFilter['side'],
       team: select('review-team').value as CoachingFilter['team'], playerIds: p ? [p] : 'all',
     }
+  }
+
+  private revert() {
+    const { team, side, playerIds, rounds } = normalizeFilter(this.filter)
+    select('review-team').value = team ?? 'all'
+    select('review-side').value = side === 'defense' ? 'defend' : side ?? 'all'
+    select('review-player').value = playerIds === 'all' || !playerIds.length ? 'all' : String(playerIds[0])
+    select('review-mode').value = this.mode
+    const choice = select('review-round')
+    if (typeof rounds === 'string') choice.value = rounds
+    else if (this.filter.rounds === this.shared) choice.value = 'selection'
+    else {
+      choice.value = 'range'
+      select('review-from').value = String(rounds[0])
+      select('review-to').value = String(rounds.at(-1))
+    }
+    el('review-range').hidden = choice.value !== 'range'
+    this.dirty = false
+    this.scopeStatus()
+  }
+
+  private canProduce() {
+    return !!this.snapshot && this.ui.current() && this.prior?.hide === this.board.hideResults &&
+      !this.dirty && this.filter.playerIds?.length !== 0
+  }
+
+  private scopeStatus() {
+    el('review-pending').hidden = !this.dirty
+    const rounds = this.filter.rounds ?? 'all'
+    const range = rounds === 'all' ? t('reviewAllRounds') : rounds === 'current' ?
+      t('currentRound') + ' R' + (this.transport.index + 1) : 'R' + rangeText(rounds).replaceAll('-', '–').replaceAll('.', ', R')
+    setText('review-applied', t('reviewApplied', range, t(heatLabels[this.mode])))
+    button('review-export').disabled = button('review-pin').disabled = !this.canProduce()
+    this.output?.syncScope()
+  }
+
+  private apply(quick = false, heat = true) {
+    this.viewHeat = this.dirty = false
+    this.filter = this.draft()
     this.mode = select('review-mode').value as HeatMode
     this.page = 0
     this.applied = true
@@ -247,7 +297,7 @@ export class CoachingPanel {
     this.reset()
     this.filter = {}
     this.mode = 'first'
-    this.quick = this.applied = this.viewHeat = false
+    this.dirty = this.quick = this.applied = this.viewHeat = false
     this.clearBaseline()
     this.changed()
   }
@@ -427,7 +477,7 @@ export class CoachingPanel {
     series.hidden = !s || page !== 'economy' && page !== 'fights'
     series.replaceChildren()
     metrics.replaceChildren()
-    button('review-export').disabled = button('review-pin').disabled = !s
+    this.scopeStatus()
     input('review-carry').disabled = !s || !this.baseline
     button('review-unpin').disabled = !s || !(this.baseline || this.imported || this.importing)
     button('review-import').disabled = !s || this.board.hideResults

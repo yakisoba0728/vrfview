@@ -167,6 +167,13 @@
         <option value="output" data-i18n="reviewOutput"></option>
       </select>
       <p id="review-caption" role="status" aria-atomic="true"></p>
+      <div id="review-pending" hidden>
+        <strong role="status" data-i18n="reviewPending"></strong>
+        <div class="presets">
+          <button id="review-revert" data-i18n="reviewRevert"></button>
+          <button class="primary" id="review-commit" data-i18n="applyFilters"></button>
+        </div>
+      </div>
       <div id="review-scope">
         <label class="line"><span data-i18n="rounds"></span>
           <select id="review-round">
@@ -203,6 +210,7 @@
         <p id="review-cell" role="status"></p>
         <button class="wide" data-panel="evidence" aria-controls="evidence-panel" data-i18n="evidence" hidden></button>
       </div>
+      <small id="review-applied"></small>
       <div id="review-summary" hidden>
         <div id="review-metrics"></div>
         <div id="review-comparison">

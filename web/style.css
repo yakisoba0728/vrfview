@@ -992,3 +992,7 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 
 /* R9 coaching-ux */
 #player-choices button[data-cell] { color: var(--mint); white-space: normal; text-align: left; }
+#review-pending { padding: 8px; margin: 5px 0; border-left: 3px solid var(--gold); background: var(--card); }
+#review-pending strong { color: var(--gold); }
+#review-pending .presets { margin: 6px 0 0; }
+#review-applied { overflow-wrap: anywhere; }

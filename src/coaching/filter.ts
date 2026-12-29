@@ -37,6 +37,11 @@ export function normalizeFilter(filter: CoachingFilter) {
 }
 export type Filter = ReturnType<typeof normalizeFilter>
 
+/** Scope comparison keeps "current" dynamic and treats reversed or duplicate selections alike. */
+export function sameScope(a: CoachingFilter, modeA: HeatOptions['mode'], b: CoachingFilter, modeB: HeatOptions['mode']) {
+  return modeA === modeB && JSON.stringify(normalizeFilter(a)) === JSON.stringify(normalizeFilter(b))
+}
+
 export function revealBoundary(replay: Replay, options: RevealOptions) {
   const { rounds } = replay.data
   const t = Math.floor(options.playhead ?? rounds[0].start)

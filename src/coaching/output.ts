@@ -55,6 +55,7 @@ type Host = {
   signal: AbortSignal
   current(): boolean
   allowed(): boolean
+  canProduce(): boolean
   state(): { filter: CoachingFilter, mode: HeatMode | 'off', rounds?: number[] }
   restore(view: View, id?: number): void
   refresh(): void
@@ -128,6 +129,13 @@ export class Output {
     signal.addEventListener('abort', () => { this.clear(); this.release(); this.root.replaceChildren() })
     this.localize()
     this.pending()
+    this.syncScope()
+  }
+
+  syncScope() {
+    const blocked = !this.host.canProduce()
+    for (const id of ['view-create', 'view-copy', 'frame-preview']) el<HTMLButtonElement>(id).disabled = blocked
+    if (blocked) this.release()
   }
 
   private pending() {
@@ -170,6 +178,7 @@ export class Output {
   }
 
   private create() {
+    if (!this.host.canProduce()) return
     this.transport.play(false)
     const { replay, sketch } = this.board, { filter, mode } = this.host.state()
     this.clear()
@@ -203,7 +212,7 @@ export class Output {
   }
 
   private async copy() {
-    if (!this.preview || this.text.value !== this.checked || !this.host.current()) return
+    if (!this.preview || this.text.value !== this.checked || !this.host.canProduce()) return
     const key = this.revision
     try {
       await navigator.clipboard.writeText(this.checked)
@@ -246,6 +255,7 @@ export class Output {
   }
 
   private frame() {
+    if (!this.host.canProduce()) return
     this.release()
     this.transport.play(false)
     const frame = this.transport.frame(), { filter, rounds } = this.host.state()
@@ -268,7 +278,7 @@ export class Output {
 
   private save() {
     const image = this.image, canvas = el<HTMLCanvasElement>('frame-image')
-    if (!image || !this.host.current()) return
+    if (!image || !this.host.canProduce()) return
     const save = el<HTMLButtonElement>('frame-save')
     const fail = () => { save.disabled = false; setText('frame-message', label('failed')) }
     save.disabled = true
