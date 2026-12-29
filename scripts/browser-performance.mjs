@@ -112,6 +112,7 @@ async function querySlices() {
   const select = id => document.getElementById('review-' + id)
   const open = document.getElementById('review')
   if (select('panel').hidden) open.click()
+  while (select('panel').inert) await new Promise(requestAnimationFrame)
   const apply = mode => {
     select('mode').value = mode
     select('apply').click()
@@ -334,7 +335,7 @@ async function activity() {
   }
 }
 
-async function budget(root, scales, only) {
+async function budgetSource(root) {
   const directory = mkdtempSync(join(tmpdir(), 'viewer-frames-'))
   const { server, base } = await viewerServer(executeBundle(), undefined, { root, serve(file, req, res) {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
@@ -345,6 +346,11 @@ async function budget(root, scales, only) {
     return true
   } })
   let client
+  async function close() {
+    await client?.close()
+    server.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
   try {
     client = await chromium(join(directory, 'profile'), { localOnly: true })
     const { check, resize } = controls(client)
@@ -363,36 +369,72 @@ async function budget(root, scales, only) {
     await send('Runtime.addBinding', { name: 'budgetInput' })
     await send('Page.navigate', { url: base + '/vrfview/?lang=en&assets=off&bundle=sample.vrfview.json.gz' })
     await check('document.getElementById("map-name")?.textContent==="Training grid" && !!window.frameBudget', 60000)
-    console.log(JSON.stringify({ browser: (await send('Browser.getVersion')).product, isolated: await js('crossOriginIsolated') }))
+    return {
+      browser: (await send('Browser.getVersion')).product, isolated: await js('crossOriginIsolated'),
+      async scale(dpr) {
+        await resize(1280,720,dpr)
+        // A CDP-only scale override can leave the CSS viewport unchanged and
+        // skip the window and resolution notifications. Require both backings.
+        await js('window.dispatchEvent(new Event("resize"))')
+        await check('devicePixelRatio===' + dpr + ' && ["board","timeline"].every(id => {' +
+          'const c=document.getElementById(id), r=c.getBoundingClientRect();' +
+          'return c.width===Math.round(r.width*devicePixelRatio) && c.height===Math.round(r.height*devicePixelRatio)})')
+      },
+      async sample(scenario) {
+        const sample = await js('window.frameBudget(' + JSON.stringify(scenario) + ')')
+        assert.equal(sample.frames, 300)
+        assert.equal(sample.presses, 30)
+        assert.equal(sample.changes, 30)
+        assert.deepEqual(faults, [])
+        return sample
+      },
+      activity: () => js('window.activity()'),
+      close,
+    }
+  } catch (error) {
+    await close()
+    throw error
+  }
+}
+
+// Optional --baseline=... interleaves trials on two isolated, otherwise idle
+// browsers. Neither page plays while the other is measured. Reverse the
+// first build on alternate runs and scenarios to limit time-of-run bias.
+async function budget(root, scales, only, baseline) {
+  const pages = []
+  try {
+    if (baseline) pages.push(await budgetSource(baseline))
+    pages.push(await budgetSource(root))
+    const { browser, isolated } = pages[0]
+    assert.ok(pages.every(page => page.browser === browser && page.isolated === isolated))
+    console.log(JSON.stringify({ browser, isolated }))
+    const order = pages.map((_,i) => i)
     for (const dpr of scales) {
-      await resize(1280,720,dpr)
+      for (const page of pages) await page.scale(dpr)
       for (const scenario of ['Watch','Analyze stacked','full-trail follow','paused ink','rapid reverse scrub']) {
         if (only && scenario !== only) continue
-        const runs = []
+        const samples = pages.map(() => [])
         for (let run = 0; run < 3; run++) {
-          const sample = await js('window.frameBudget(' + JSON.stringify(scenario) + ')')
-          assert.equal(sample.frames, 300)
-          assert.equal(sample.presses, 30)
-          assert.equal(sample.changes, 30)
-          assert.deepEqual(faults, [])
-          runs.push(sample)
+          for (const i of order) samples[i].push(await pages[i].sample(scenario))
+          order.reverse()
         }
-        const median = key => runs.map(r => r[key]).sort((a,b) => (parseFloat(a) || 0) - (parseFloat(b) || 0))[1]
-        const activity = scenario === 'Analyze stacked' ? await js('window.activity()') : undefined
-        console.log(JSON.stringify({ dpr, scenario, cpu: median('cpu'), interval: median('interval'),
-          input: median('input'), longTasks: median('longTasks'), runs, activity }))
+        for (const [i,runs] of samples.entries()) {
+          const median = key => runs.map(r => r[key]).sort((a,b) => (parseFloat(a) || 0) - (parseFloat(b) || 0))[1]
+          const activity = scenario === 'Analyze stacked' ? await pages[i].activity() : undefined
+          const build = baseline ? i ? 'candidate' : 'baseline' : undefined
+          console.log(JSON.stringify({ build, dpr, scenario, cpu: median('cpu'), interval: median('interval'),
+            input: median('input'), longTasks: median('longTasks'), runs, activity }))
+        }
       }
     }
   } finally {
-    await client?.close()
-    server.close()
-    rmSync(directory, { recursive: true, force: true })
+    for (const page of pages) await page.close()
   }
 }
 
 if (process.argv.includes('--frames')) {
   const get = key => process.argv.find(arg => arg.startsWith('--' + key + '='))?.split('=')[1]
-  await budget(get('root') ?? 'dist', get('dpr') ? [Number(get('dpr'))] : [1,1.5,2,3], get('scenario'))
+  await budget(get('root') ?? 'dist', get('dpr') ? [Number(get('dpr'))] : [1,1.5,2,3], get('scenario'), get('baseline'))
 } else await regression()
 
 async function regression() {
