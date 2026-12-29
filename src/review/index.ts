@@ -4,6 +4,7 @@ import { Budget, Context } from './checks.js'
 import { activeEffects, skillLineage, wallPaths } from './geometry.js'
 import { gunRequests, transfers, weaponDrops, weaponPickups } from './items.js'
 import { matchEnd, spikeClocks, timeouts, timerPauses, transitions, votes } from './match.js'
+import { deathSpots, forecasts, lastSeen, projectileRuns } from './spatial.js'
 import { orbPickups, ultSteps, ultUses } from './ultimate.js'
 import { families } from './types.js'
 import type { Family, Review, Warning } from './types.js'
@@ -11,10 +12,15 @@ export type * from './types.js'
 
 // Fixed order resolves positional links only against already accepted, complete families.
 const readers = { wallPaths, gunRequests, weaponDrops, weaponPickups, transfers, ultSteps, ultUses, orbPickups,
-  skillLineage, activeEffects, transitions, votes, timeouts, timerPauses, matchEnd, spikeClocks } satisfies {
+  skillLineage, activeEffects, transitions, votes, timeouts, timerPauses, matchEnd, spikeClocks,
+  deathSpots, lastSeen, forecasts, projectileRuns } satisfies {
   [K in Family]: (context: Context, value: unknown) => NonNullable<Review[K]>
 }
 export { families }
+
+const sampleCounts: Partial<Record<Family, string>> = {
+  wallPaths: 'wallVertices', deathSpots: 'spottedTargets', forecasts: 'forecastPoints',
+}
 
 export function readReview(bundle: Bundle, input: unknown = bundle.review): { review?: Review, warnings: Warning[] } {
   if (input === undefined) return { warnings: [] }
@@ -25,8 +31,10 @@ export function readReview(bundle: Bundle, input: unknown = bundle.review): { re
   const c = new Context(bundle, review)
   const { counts, layers } = bundle.provenance
   for (const family of families) {
+    const samples = sampleCounts[family]
     if (!Object.hasOwn(input, family)) {
-      if (counts[family] || layers[family] === 'present') warnings.push({ family, reason: 'coverage' })
+      if (counts[family] || samples && counts[samples] || layers[family] === 'present')
+        warnings.push({ family, reason: 'coverage' })
       continue
     }
     const previous = c.budget
@@ -37,9 +45,9 @@ export function readReview(bundle: Bundle, input: unknown = bundle.review): { re
       const count = Array.isArray(rows) ? rows.length : 1
       const layer = layers[family]
       if (counts[family] !== undefined && counts[family] !== count ||
-          layer === 'present' && !count || count && (layer === 'unavailable' || layer === 'empty') ||
-          family === 'wallPaths' && counts.wallVertices !== undefined &&
-            counts.wallVertices !== previous.samples - c.budget.samples) warnings.push({ family, reason: 'coverage' })
+          layer === 'present' && !count || layer === 'unavailable' || count && layer === 'empty' ||
+          samples && counts[samples] !== undefined && counts[samples] !== previous.samples - c.budget.samples)
+        warnings.push({ family, reason: 'coverage' })
       if (c.lostLink) warnings.push({ family, reason: 'link' })
       Object.assign(review, { [family]: rows })
     } catch (error) {

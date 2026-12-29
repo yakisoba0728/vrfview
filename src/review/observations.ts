@@ -13,6 +13,23 @@ export type Observation = Item & {
   decision?: boolean, summary?: boolean, receiptAt?: number
 }
 
+export type SpatialObservation = Extract<Observation, { family: 'deathSpots' | 'lastSeen' | 'forecasts' | 'projectileRuns' }>
+export function isSpatial(item: Observation): item is SpatialObservation {
+  return item.family === 'deathSpots' || item.family === 'lastSeen' ||
+    item.family === 'forecasts' || item.family === 'projectileRuns'
+}
+
+/** The inclusive, observed prefix. Stateless so reverse seeks never expose stale vertices. */
+export function sampleCount(points: Vertex[], t: number) {
+  let lo = 0, hi = points.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (points[mid][0] <= t) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
 /** Derive movements only between two complete balances. Never initialize a missing counter to zero. */
 export function balances(steps: PointStep[]) {
   const byPlayer = new Map<number, Change>()
@@ -51,14 +68,7 @@ export class Trace {
     if (t >= this.last) return this.size
     const i = upperBound(this.starts, t) - 1
     if (i < 0) return 0
-    const points = this.path.pieces[i]
-    let lo = 0, hi = points.length
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1
-      if (points[mid][0] <= t) lo = mid + 1
-      else hi = mid
-    }
-    return this.starts[i].offset + lo
+    return this.starts[i].offset + sampleCount(this.path.pieces[i], t)
   }
 
   piece(n: number) {
@@ -127,7 +137,55 @@ export class List {
 const annotated = new Set<Group>(['transitions', 'votes', 'timeouts', 'timerPauses', 'ultUses', 'ultFlags', 'ultPhases'])
 export const isAnnotated = (item: Observation) => annotated.has(item.family)
 
-export type Band = { marks: Observation[], dots: Observation[], traces: Trace[], intervals: Observation[] }
+export type Band = {
+  marks: Observation[], dots: Observation[], traces: Trace[], intervals: Observation[], spatial: SpatialObservation[]
+  expiry?: ReturnType<typeof spatialExpiry>
+}
+
+const probeLimit = 256, blockSize = 32
+export const spatialPulseMs = 350
+
+/** Dense rounds can have thousands of single-sample flights between two sightings.
+ * Index conservative display deadlines in blocks so expired rows cost no paint probes.
+ * A later receipt only shortens a deadline at or after its own observation time. */
+function spatialExpiry(rows: SpatialObservation[]) {
+  const times = new Float64Array(rows.length), blocks = new Float64Array(Math.ceil(rows.length / blockSize))
+  const plans = new Map<number, number>(), seen = new Map<number, number>()
+  const until = (next: Map<number, number>, id: number, t: number) => {
+    const replacement = next.get(id)
+    next.set(id, t)
+    return replacement === t ? -1 : replacement ?? Infinity
+  }
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const item = rows[i], { t } = item
+    switch (item.family) {
+      case 'deathSpots': times[i] = item.row.targets ? t + spatialPulseMs : -1; break
+      case 'lastSeen': times[i] = item.row.p ? until(seen, item.row.p, t) : t + spatialPulseMs; break
+      case 'forecasts':
+        times[i] = Math.min(until(plans, item.row.object, t), t + Math.ceil(item.row.path.at(-1)!.elapsedSeconds * 1000))
+        break
+      case 'projectileRuns': times[i] = item.row.samples.at(-1)![0]; break
+    }
+    const block = Math.floor(i / blockSize)
+    blocks[block] = Math.max(blocks[block], times[i])
+  }
+  return { times, blocks }
+}
+
+/** Newest receipts first, independently of the previous playhead. Return true on truncation. */
+export function visitSpatial({ spatial, expiry }: Band, t: number, visit: (item: SpatialObservation) => void) {
+  let remaining = probeLimit
+  for (let i = upperBound(spatial, t) - 1; i >= 0; i--) {
+    if (expiry) {
+      const block = Math.floor(i / blockSize)
+      if (expiry.blocks[block] < t) { i = block * blockSize; continue }
+      if (expiry.times[i] < t) continue
+    }
+    if (remaining-- === 0) return true
+    visit(spatial[i])
+  }
+  return false
+}
 
 export class Observations {
   readonly all: List
@@ -138,7 +196,7 @@ export class Observations {
   constructor(bundle: Bundle, review: Review) {
     const { rounds, events } = bundle
     const groups = new Map<Group, Observation[]>(), entries: Observation[] = []
-    this.bands = rounds.map(() => ({ marks: [], dots: [], traces: [], intervals: [] }))
+    this.bands = rounds.map(() => ({ marks: [], dots: [], traces: [], intervals: [], spatial: [] }))
     const add = (entry: Item, i: number, t: number, extra: Partial<Omit<Observation, 'family' | 'row'>> = {}) => {
       const index = roundIndex(rounds, t), seekable = inRound(rounds, index, t)
       const item: Observation = { ...entry, i, t, reveal: t, round: index, seekable, ...extra }
@@ -148,6 +206,7 @@ export class Observations {
       groups.set(item.family, group)
       if (!seekable) return
       const band = this.bands[index]
+      if (isSpatial(item)) band.spatial.push(item)
       if (item.at) (item.end === undefined ? band.dots : band.intervals).push(item)
       if (isAnnotated(item)) {
         band.marks.push(item)
@@ -199,6 +258,10 @@ export class Observations {
       const reveal = Math.max(terminal, resultAt(rounds, roundIndex(rounds, row.t)))
       add({ family: 'spikeClocks', row }, i, row.t, { reveal, at: at(row.event, row.t) })
     })
+    review.deathSpots?.forEach((row, i) => add({ family: 'deathSpots', row }, i, row.t))
+    review.lastSeen?.forEach((row, i) => add({ family: 'lastSeen', row }, i, row.t))
+    review.forecasts?.forEach((row, i) => add({ family: 'forecasts', row }, i, row.t))
+    review.projectileRuns?.forEach((row, i) => add({ family: 'projectileRuns', row }, i, row.t))
     // These are two distinct core signals. Neither is counted as another exact server mark.
     if (review.ultUses) events.forEach((row, i) => {
       if (row.kind === 'ultimate') window({ family: 'ultFlags', row }, i, row)
@@ -208,7 +271,10 @@ export class Observations {
     })
     this.all = new List(entries)
     for (const [key, items] of groups) this.groups.set(key, new List(items))
-    for (const { dots, intervals, marks } of this.bands) {
+    for (const band of this.bands) {
+      const { dots, intervals, marks, spatial } = band
+      spatial.sort(byTime)
+      if (spatial.length > probeLimit) band.expiry = spatialExpiry(spatial)
       dots.sort(byTime)
       intervals.sort(byTime)
       marks.sort(byTime)

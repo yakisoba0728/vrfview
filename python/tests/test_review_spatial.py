@@ -5,6 +5,7 @@ import json
 import sys
 import unittest
 from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace as Obj
 from unittest.mock import patch
 
@@ -82,6 +83,10 @@ def project(data):
 
 
 class SpatialTests(unittest.TestCase):
+    def test_shared_viewer_fixture_matches_published_spatial_records(self):
+        fixture = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "bridge-spatial.json"
+        self.assertEqual(json.loads(fixture.read_text(encoding="utf-8")), project(reports())["review"])
+
     def test_clocks_positions_replacements_and_distinct_observations(self):
         source = reports()
         before = deepcopy(source)

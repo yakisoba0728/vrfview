@@ -1,6 +1,5 @@
 import type { HeatGrid, Trade } from './coaching/index.js'
-import { Observations } from './review/observations.js'
-import { EvidenceLayer } from './review/overlay.js'
+import type { EvidenceLayer } from './review/overlay.js'
 import { Art } from './assets.js'
 import type { ImageLayer } from './assets.js'
 import { Descriptions, join, lifeStatus } from './descriptions.js'
@@ -49,7 +48,6 @@ export class Board {
   trail = 0
   private trails = new Map<number, Trail>()
   readonly info: Descriptions
-  readonly evidence?: EvidenceLayer
   follow?: number
   selectedEvent?: ReplayEvent
   spotlight?: ReplayEvent
@@ -75,9 +73,8 @@ export class Board {
   labels!: Labels
   private fitted?: ImageLayer
 
-  constructor(readonly canvas: HTMLCanvasElement, readonly replay: Replay) {
+  constructor(readonly canvas: HTMLCanvasElement, readonly replay: Replay, readonly evidence?: EvidenceLayer) {
     this.info = new Descriptions(this)
-    if (replay.data.review) this.evidence = new EvidenceLayer(new Observations(replay.data, replay.data.review))
     this.overlays = Array.from(canvas.parentElement!.querySelectorAll<HTMLElement>(
       '#zoom, #following, #scale, #tools, #heat-legend, #spotlight'))
     const bounds = boundsOf(replay)

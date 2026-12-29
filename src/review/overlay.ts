@@ -9,6 +9,7 @@ import type { Frame } from '../playback.js'
 import { preciseTime, upperBound } from '../time.js'
 import { isAnnotated } from './observations.js'
 import type { Observation, Observations, Trace } from './observations.js'
+import { drawSpatial } from './spatial-overlay.js'
 
 const maxPoints = 2048, maxMarks = 64, maxLabels = 8
 const pointTint = '#ffdd82', traceTint = '#a7e7ff', activeTint = '#8cffaa'
@@ -42,7 +43,8 @@ export class EvidenceLayer {
     const item = this.selected
     const selected = this.paused && item?.round === frame.index && item.t <= time &&
       (!board.hideResults || item.reveal <= time) ? item : undefined
-    let remaining = maxPoints, marks = maxMarks, labels = maxLabels, scanned = 0
+    const budget = { points: maxPoints, marks: maxMarks, labels: maxLabels }
+    let scanned = 0
     ctx.save()
     const highlight = (q: Point, time: number, title: string, radius: number) => {
       if (passes && !visible(board.camera, q)) return
@@ -53,13 +55,13 @@ export class EvidenceLayer {
       })
     }
     const label = (q: Point, title: string, stamp: number, tint: string) => {
-      if (marks <= 0 || passes && !visible(board.camera, q)) return
+      if (budget.marks <= 0 || passes && !visible(board.camera, q)) return
       const caption = title + ' · ' + preciseTime(stamp)
       board.hotspots.push({ q, title: caption })
-      if (!labels || !this.paused) return
+      if (!budget.labels || !this.paused) return
       const target: Point = [q[0], q[1] - 18]
       if (board.labels.reserve(target, textWidth(ctx, caption, 10), 14)) {
-        labels--
+        budget.labels--
         enqueue(passes?.captions, () => text(ctx, caption, ...target, 10, tint))
       }
     }
@@ -71,18 +73,18 @@ export class EvidenceLayer {
       else disc(ctx, q, 4, pointTint, '#13202b')
       if (r === selected) highlight(q, r.t, t(r.family), 10)
       label(q, t(r.family), r.t, pointTint)
-      marks--
+      budget.marks--
     }
     const draw = (trace: Trace) => {
       const on = trace.active(time)
       if (!this.paused && !on && time > trace.last) return
       const count = trace.count(time)
       if (!count) return
-      if (count > remaining) this.limited = true
+      if (count > budget.points) this.limited = true
       const tint = on ? activeTint : traceTint
       const positions: Point[] = []
       ctx.beginPath()
-      remaining -= trace.visit(count, remaining, ([x, y], connect) => {
+      budget.points -= trace.visit(count, budget.points, ([x, y], connect) => {
         const q = apply(m, x, y)
         positions.push(q)
         if (connect) ctx.lineTo(...q)
@@ -105,13 +107,14 @@ export class EvidenceLayer {
         highlight(apply(m, x, y), stamp, t('pathButton'), 7)
       }
       label(positions.at(-1)!, t(on ? 'activeFlag' : 'pathButton'), last[0], tint)
-      marks--
+      budget.marks--
     }
     if (selected && this.points) dot(selected)
+    if (selected?.trace && this.paths && board.layers.wall) draw(selected.trace)
+    if (band.spatial.length) drawSpatial(this, board, frame, m, budget, selected, passes)
     if (this.paths && board.layers.wall) {
-      if (selected?.trace) draw(selected.trace)
       for (let i = upperBound(band.traces, time) - 1; i >= 0; i--) {
-        if (!remaining || !marks || ++scanned > 256) { this.limited = true; break }
+        if (!budget.points || !budget.marks || ++scanned > 256) { this.limited = true; break }
         if (band.traces[i] !== selected?.trace) draw(band.traces[i])
       }
     }
@@ -120,7 +123,7 @@ export class EvidenceLayer {
         for (let i = upperBound(entries, time) - 1; i >= 0; i--) {
           const entry = entries[i]
           if (entries === band.dots && time - entry.t > 350) break
-          if (!marks || ++scanned > 512) { this.limited = true; break }
+          if (!budget.marks || ++scanned > 512) { this.limited = true; break }
           if (entry !== selected) dot(entry)
         }
       }
