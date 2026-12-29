@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from math import hypot
 
-from .review_receipts import MAX_SAMPLES, integer, require, rows
+from .review_receipts import MAX_PIECE, MAX_SAMPLES, integer, require, rows
 from .source import finite
 
 PREFIX = "++Ares-Core+release-"
@@ -146,7 +146,7 @@ def paths(c):
                 c.lose("NoLink")
             deployment["pieces"].append([])
         piece = deployment["pieces"][-1]
-        require(len(piece) < 8192)
+        require(len(piece) < MAX_PIECE)
         piece.append(point)
         previous[guid] = (key, first, t, packet)
     require(integer(data["counts"]["actors"]) == len(actors))

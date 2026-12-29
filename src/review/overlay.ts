@@ -1,10 +1,10 @@
 import type { Board } from '../board.js'
-import { apply } from '../geometry.js'
+import { apply, visible } from '../geometry.js'
 import type { Matrix } from '../geometry.js'
 import { t } from '../i18n.js'
 import type { Point, ReplayEvent } from '../model.js'
-import { disc, project, ring, text } from '../paint.js'
-import type { Ctx } from '../paint.js'
+import { disc, enqueue, project, ring, text, textWidth } from '../paint.js'
+import type { Ctx, Passes } from '../paint.js'
 import type { Frame } from '../playback.js'
 import { preciseTime, upperBound } from '../time.js'
 import { isAnnotated } from './observations.js'
@@ -19,6 +19,7 @@ export class EvidenceLayer {
   annotations = true
   paused = true
   selected?: Observation
+  inspected?: { q: Point, title: string, time: number }
   vertex?: number
   limited = false
   private painted = new Set<Trace>()
@@ -30,26 +31,36 @@ export class EvidenceLayer {
     return !!trace && this.painted.has(trace)
   }
 
-  clear() { this.selected = this.vertex = undefined }
+  clear() { this.selected = this.vertex = this.inspected = undefined }
 
-  draw(board: Board, frame: Frame, m: Matrix) {
+  draw(board: Board, frame: Frame, m: Matrix, passes?: Passes) {
+    this.inspected = undefined
     this.painted.clear()
     this.limited = false
     if (!this.points && !this.paths) return
     const { ctx } = board, band = this.index.bands[frame.index], time = frame.t
-    const selected = this.paused ? this.selected : undefined
+    const item = this.selected
+    const selected = this.paused && item?.round === frame.index && item.t <= time &&
+      (!board.hideResults || item.reveal <= time) ? item : undefined
     let remaining = maxPoints, marks = maxMarks, labels = maxLabels, scanned = 0
     ctx.save()
+    const highlight = (q: Point, time: number, title: string, radius: number) => {
+      if (passes && !visible(board.camera, q)) return
+      this.inspected = { q, title, time }
+      enqueue(passes?.foreground, () => {
+        ring(ctx, q, radius, 1, '#091018', 4)
+        ring(ctx, q, radius, 1, '#fff', 1.75)
+      })
+    }
     const label = (q: Point, title: string, stamp: number, tint: string) => {
-      if (marks <= 0) return
+      if (marks <= 0 || passes && !visible(board.camera, q)) return
       const caption = title + ' · ' + preciseTime(stamp)
       board.hotspots.push({ q, title: caption })
       if (!labels || !this.paused) return
-      ctx.font = '700 10px system-ui, sans-serif'
-      const target: Point = [q[0], q[1] - 15]
-      if (board.labels.reserve(target, ctx.measureText(caption).width + 8, 14)) {
+      const target: Point = [q[0], q[1] - 18]
+      if (board.labels.reserve(target, textWidth(ctx, caption, 10), 14)) {
         labels--
-        text(ctx, caption, ...target, 10, tint)
+        enqueue(passes?.captions, () => text(ctx, caption, ...target, 10, tint))
       }
     }
     const dot = (r: Observation) => {
@@ -58,7 +69,7 @@ export class EvidenceLayer {
       const q = project(m, r.at)
       if (r.end !== undefined) ring(ctx, q, 7, 1, activeTint, 2)
       else disc(ctx, q, 4, pointTint, '#13202b')
-      if (r === selected) ring(ctx, q, 10, 1, '#fff', 1.5)
+      if (r === selected) highlight(q, r.t, t(r.family), 10)
       label(q, t(r.family), r.t, pointTint)
       marks--
     }
@@ -89,9 +100,9 @@ export class EvidenceLayer {
       ctx.fill()
       this.painted.add(trace)
       const last = trace.vertex(count - 1)
-      if (selected?.trace === trace && this.vertex !== undefined && this.vertex < count) {
-        const [, x, y] = trace.vertex(this.vertex)
-        ring(ctx, apply(m, x, y), 6, 1, '#fff', 1.5)
+      if (selected?.trace === trace && this.vertex !== undefined && this.vertex >= 0 && this.vertex < count) {
+        const [stamp, x, y] = trace.vertex(this.vertex)
+        highlight(apply(m, x, y), stamp, t('pathButton'), 7)
       }
       label(positions.at(-1)!, t(on ? 'activeFlag' : 'pathButton'), last[0], tint)
       marks--

@@ -160,12 +160,16 @@ def pickups(c):
 
 
 def transfers(c):
-    if "weaponPickups" not in c.review:
+    if "weaponPickups" not in c.review or "weaponDrops" not in c.review:
+        # Never synthesize a handoff when its source family was quarantined.
+        c.lose("NoLink")
         return None
     data = c.reports["item_custody"]
     _gaps(c, data)
     c.lose("NoLink", len(data["receipts"]) - len(c.review["weaponPickups"]))
     output = []
+    # Enumerate final confirmation order, including self-recoveries. The public
+    # zero-based pickup link must resolve before following its original drop.
     for i, row in enumerate(c.review["weaponPickups"]):
         before = c.review["weaponDrops"][row["drop"]]
         # A self-recovery is still a pickup. Purchases and replacement flags never count as handoffs.

@@ -18,13 +18,14 @@ async function stream(blob: Blob) {
   return blob.stream().pipeThrough(new DecompressionStream('gzip'))
 }
 
-export async function parseBundle(blob: Blob): Promise<Bundle> {
+export async function parseBundle(blob: Blob, checking?: () => void): Promise<Bundle> {
   let data: unknown
   try { data = await new Response(await stream(blob)).json() }
   catch (error) {
     if (error instanceof ViewerError || error instanceof DOMException && error.name === 'NotReadableError') throw error
     throw new ViewerError('jsonError')
   }
+  checking?.()
   return withReview(validate(data))
 }
 
@@ -140,10 +141,10 @@ function header(row: Row) {
   return table
 }
 
-export async function loadFiles(files: File[], progress: Progress = () => {}): Promise<Bundle> {
+export async function loadFiles(files: File[], progress: Progress = () => {}, checking?: () => void): Promise<Bundle> {
   if (!files.length || files.some(f => rawCandidate(f.name))) throw new ViewerError('filesError')
   const name = (f: File) => f.name.toLowerCase().replace(/\.gz$/, '')
-  if (files.length === 1 && !/\.(ndjson|jsonl)$/.test(name(files[0]))) return parseBundle(files[0])
+  if (files.length === 1 && !/\.(ndjson|jsonl)$/.test(name(files[0]))) return parseBundle(files[0], checking)
   const manifest = files.find(f => name(f) === 'manifest.json')
   const metadata: unknown = manifest ? await new Response(await stream(manifest)).json() : {}
   if (!record(metadata)) throw new ViewerError('manifestError')
@@ -198,5 +199,6 @@ export async function loadFiles(files: File[], progress: Progress = () => {}): P
     projection.tables[table] = observations
     total += observations
   }
+  checking?.()
   return projection.finish()
 }

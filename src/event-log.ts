@@ -3,16 +3,16 @@ import { join, roundCaption } from './descriptions.js'
 import { t } from './i18n.js'
 import { side } from './model.js'
 import type { ReplayEvent } from './model.js'
-import { objective, preciseTime, timeText, upperBound, utility } from './playback.js'
+import { isUtility, objective, preciseTime, timeText, upperBound } from './playback.js'
 import type { Frame } from './playback.js'
 import { active, button, el, escapeHTML as esc, select } from './ui.js'
 
 function matches(e: ReplayEvent, mode: string) {
-  if (e.targeting) return e.targeting !== 'cursor' && mode === 'utility'
+  if (mode === 'utility') return isUtility(e)
+  if (e.targeting) return false
   if (mode === 'kill') return e.kind === 'kill'
   if (mode === 'combat') return e.kind === 'damage' || e.kind === 'shot'
   if (mode === 'spike') return objective.has(e.kind)
-  if (mode === 'utility') return (e.kind !== 'patch' && utility.has(e.kind)) || e.kind === 'ability' || e.kind === 'ultimate'
   return !['fuse', 'progress', 'shot', 'damage', 'patch'].includes(e.kind)
 }
 

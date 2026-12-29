@@ -3,7 +3,7 @@ import { coachingAria, coachingCaption, heatLabels } from './coaching/strings.js
 import type { CoachingSnapshot } from './coaching/index.js'
 import type { Board } from './board.js'
 import { hitDetails, join } from './descriptions.js'
-import { details } from './details.js'
+import { details, recordingLine } from './details.js'
 import { EventLog } from './event-log.js'
 import { clamp, scaleBar } from './geometry.js'
 import { language, number, phaseName, t } from './i18n.js'
@@ -48,7 +48,6 @@ export class Hud {
     this.strip.build()
     this.log.localize()
     this.timeline.localize()
-    this.reviewText()
     select('heat-who').replaceChildren(new Option(t('both'), 'all'), new Option(t('attack'), 'attack'),
       new Option(t('defend'), 'defend'), ...data.players.map(p => new Option(this.board.info.name(p.id), String(p.id))))
     select('heat-who').value = String(this.board.heat.who)
@@ -58,6 +57,7 @@ export class Hud {
 
   provenance() {
     const { data, lives } = this.board.replay
+    this.reviewText()
     el('provenance').innerHTML = details(data.provenance, lives.simultaneous, this.board.hideResults, this.origin)
   }
 
@@ -123,6 +123,8 @@ export class Hud {
 
   private reviewText() {
     const snapshot = this.review, legend = el('heat-legend')
+    const coverage = recordingLine(this.board.replay.data, this.origin, snapshot, this.board.hideResults)
+    for (const id of ['review-recording', 'display-recording']) setText(id, coverage)
     const scope = snapshot && join(snapshot.scope.team && t(snapshot.scope.team),
       this.reviewPlayer !== undefined && this.board.info.name(this.reviewPlayer))
     legend.classList.toggle('review', !!snapshot && !this.quick)

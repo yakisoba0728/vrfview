@@ -18,6 +18,18 @@ def check(ok):
         raise ValueError("Inconsistent typed review evidence")
 
 
+def _section(build):
+    """A malformed optional section must not discard a parallel observation."""
+    try:
+        records = build()
+        # Fail closed on invalid numbers before the common receipt is written.
+        for record in records:
+            json.dumps(record, allow_nan=False)
+        return records
+    except (AttributeError, LookupError, OverflowError, TypeError, ValueError):
+        return None
+
+
 def orb_receipt(claim, deliveries, holds):
     a, b, h = claim.first, claim.second, claim.hold
     key = a.orb, a.opening
@@ -137,10 +149,14 @@ def custody(root):
     check(result.combat_checked is False and result.input_checked is False)
     edges = {(e.item, e.position.row) for item in result.items for e in item.edges if e.verified}
     unmatched = sum(1 for _ in result.unconfirmed())
-    check(result.gun_calls == len(result.receipts) + unmatched)
+
+    def pickups():
+        check(result.gun_calls == len(result.receipts) + unmatched)
+        return [pickup_row(r, edges) for r in result.receipts]
+
     return {
         "releases": [release_row(r, edges) for r in result.releases],
-        "receipts": [pickup_row(r, edges) for r in result.receipts],
+        "receipts": _section(pickups),
         "unmatched": unmatched,
         "refused": len(result.refused),
     }
@@ -279,6 +295,138 @@ def phases(root):
     return {"receipts": receipts, "unmatched": unmatched, "refused": len(history.refused)}
 
 
+def alarms(root):
+    import combat_evidence
+
+    # The integrated ledger renamed _events and now reads physical event
+    # ordinals from the export itself. Adapt only inside this one-shot process.
+    ledger = getattr(combat_evidence, "ledger", None)
+    adapt = not hasattr(ledger, "_events") and hasattr(ledger, "_read_events")
+    if adapt:
+        ledger._events = lambda events, identity, counts: ledger._read_events(root, identity, counts)
+    try:
+        history = combat_evidence.build(root, with_effects=False)
+    finally:
+        if adapt:
+            del ledger._events
+    receipts = []
+    for death, alarm in history.confirmed_alarms():
+        caller = alarm.caller_body
+        check(alarm.time_ms == death.time_ms and alarm.packet_id < death.packet_id)
+        check(alarm.last_row < death.hit_row and alarm.caller == caller.pawn == death.pawn)
+        check(caller.player == death.victim and max(caller.state_row, caller.spawn_row) <= alarm.first_row)
+        receipt = {
+            "t": alarm.time_ms,
+            "packet": alarm.packet_id,
+            "row": alarm.first_row,
+            "body": caller.pawn,
+            "player": caller.player,
+        }
+        if alarm.sightings is not None:
+            check(1 <= len(alarm.sightings) <= 5)
+            targets = []
+            for (pawn, point), body in zip(alarm.sightings, alarm.target_bodies, strict=True):
+                target = {"body": pawn, "at": point}
+                if body:
+                    check(pawn == body.pawn and max(body.state_row, body.spawn_row) <= alarm.first_row)
+                    target["player"] = body.player
+                targets.append(target)
+            receipt["targets"] = targets
+        receipts.append(receipt)
+    receipts.sort(key=lambda row: row["row"])
+    return {
+        "receipts": receipts,
+        "unmatched": len(history.sightings) - len(receipts),
+        "refused": history.counts.get("invalid_signals", 0),
+    }
+
+
+def last_seen_rows(root):
+    """Reserved API. No movement fallback if the trusted tools lack this producer."""
+    import last_seen
+
+    history = last_seen.build(root, with_checkpoints=False)
+    check(history.with_checkpoints is False)
+    receipts = []
+    for observation in history.snapshots:
+        location, facing = observation.location, observation.facing
+        check(location.role == "location" and facing.role == "facing")
+        check(location.declared is True and facing.declared is True)
+        check(location.source == facing.source == "fields")
+        a, b = location.at, facing.at
+        check(b.row == a.row + 1 and a.time_ms == b.time_ms and a.packet_id == b.packet_id)
+        check(a.actor == b.actor and a.channel == b.channel and a.component == b.component)
+        receipt = {
+            "t": a.time_ms,
+            "packet": a.packet_id,
+            "row": a.row,
+            "facingRow": b.row,
+            "body": observation.pawn,
+            "at": location.value,
+            "facing": facing.value,
+        }
+        if observation.player is not None:
+            receipt["player"] = observation.player
+        receipts.append(receipt)
+    return {
+        "build": history.build,
+        "mainOnly": True,
+        "receipts": receipts,
+        "refused": len(history.refused),
+        "unmatched": 0,
+    }
+
+
+def projectiles(root):
+    import projectile_contacts as contacts
+
+    history = contacts.build(root, with_placements=False)
+    actors = {life.actor: life for life in history.projectiles}
+
+    def witness(at):
+        life = actors[at.actor]
+        check(life.includes(at) and life.channel == at.channel)
+        return {
+            "t": at.time_ms,
+            "packet": at.packet_id,
+            "row": at.row,
+            "actor": at.actor,
+            "opening": life.opening,
+            "channel": at.channel,
+        }
+
+    def plans():
+        records = []
+        for plan in history.paths:
+            if plan.children in ("verified", "absent"):
+                records.append(dict(witness(plan.at), path=plan.points))
+            else:
+                check(plan.children == "invalid")
+        return records
+
+    def motion():
+        # Stops and plan replacements end measured continuity even when a
+        # forecast cannot be published. Never mix their coordinates with motion.
+        boundaries = [plan.at for plan in history.paths] + [stop.at for stop in history.stops]
+        records = [{"actor": at.actor, "row": at.row, "boundary": True} for at in boundaries]
+        for sample in history.movement:
+            records.append(dict(witness(sample.at), at=sample.location, velocity=sample.velocity))
+        for failure in rejected:
+            if failure.projectile in actors:
+                records.append({"actor": failure.projectile, "row": failure.at.row, "boundary": True})
+        return sorted(records, key=lambda row: row["row"])
+
+    refused = sum(f.role in (contacts.PATH, "path_children") for f in history.refused)
+    rejected = [f for f in history.refused if f.role in (contacts.PATH, contacts.STOP, "ReplicatedMovement")]
+    return {
+        "receipts": _section(plans),
+        "refused": refused,
+        "unmatched": 0,
+        "motion": _section(motion),
+        "rejected": len(rejected),
+    }
+
+
 if __name__ == "__main__":
     name, tools, folder, destination = sys.argv[1:]
     sys.path.insert(0, tools)
@@ -287,6 +435,9 @@ if __name__ == "__main__":
         "ultimate_evidence": orbs,
         "ability_lineage": lineage,
         "effect_phases": phases,
+        "combat_evidence": alarms,
+        "last_seen": last_seen_rows,
+        "projectile_contacts": projectiles,
     }
     result = producers[name](Path(folder))
     with Path(destination).open("x", encoding="utf-8") as output:

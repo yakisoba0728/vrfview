@@ -1,5 +1,6 @@
 /** Viewer and drawing controls only. Game artwork comes from the remote catalogues. */
 export const glyphs = {
+  inspect: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M7 10h6M10 7v6',
   pan: 'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',
   pen: 'M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4M5 15l4 4',
   arrow: 'M5 19L19 5M7 5h12v12',

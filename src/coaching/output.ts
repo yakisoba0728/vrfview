@@ -2,10 +2,12 @@
 import type { Board } from '../board.js'
 import { download } from '../download.js'
 import { drawStroke } from '../drawing.js'
+import { InkControls } from '../drawing-limits.js'
 import type { Stroke } from '../drawing.js'
 import { compose, distance, scaling, translation } from '../geometry.js'
 import { localized, number, t } from '../i18n.js'
 import { preciseTime } from '../time.js'
+import type { Trace } from '../review/observations.js'
 import type { Transport } from '../transport.js'
 import { el, input, select, setText } from '../ui.js'
 import type { CoachingFilter, HeatMode } from './index.js'
@@ -39,6 +41,8 @@ export const outputMessages = {
   photo: ['Tactical frame', '전술 화면'],
   caution: ['Only visible positions within the filter and the selected recorded path are drawn. No names, images or sketches. Positions can identify a match.',
     '필터에 맞는 화면 내 위치와 선택한 기록 경로만 표시합니다. 이름, 이미지, 그림은 제외합니다. 위치로 경기를 알아볼 수 있습니다.'],
+  removePath: ['Remove path from frame', '전술 화면에서 경로 제거'],
+  nextPath: ['Recorded path ready for one preview.', '다음 미리 보기에만 기록된 경로를 표시합니다.'],
   prepare: ['Preview paused frame', '일시 정지 화면 미리 보기'],
   save: ['Save frame · PNG', '화면 저장 · PNG'],
   absent: ['Choose a revealed round with current positions in view.', '결과가 공개되고 현재 위치가 보이는 라운드를 선택하세요.'],
@@ -55,6 +59,9 @@ type Host = {
   signal: AbortSignal
   current(): boolean
   allowed(): boolean
+  canProduce(): boolean
+  takePath(): Trace | undefined
+  hasPath(): boolean
   state(): { filter: CoachingFilter, mode: HeatMode | 'off', rounds?: number[] }
   restore(view: View, id?: number): void
   refresh(): void
@@ -82,8 +89,9 @@ export class Output {
   private text: HTMLTextAreaElement
   private preview?: View
   private checked = ''
-  private image?: { at: number, matrix: string }
+  private image?: { at: number, matrix: string, path: boolean }
   private revision = 0
+  private ink: InkControls
 
   constructor(private board: Board, private transport: Transport, private host: Host) {
     this.root.innerHTML = `<details open>
@@ -103,12 +111,19 @@ export class Output {
       <p id="view-message" role="status"></p>
       </details><details id="frame-options">
       <summary data-word="photo"></summary><p data-word="caution"></p>
+      <small id="frame-path" data-word="nextPath" hidden></small>
+      <button class="wide" id="frame-remove" data-word="removePath" hidden></button>
       <button class="wide" id="frame-preview" data-word="prepare"></button>
       <canvas id="frame-image" role="img" hidden width="0" height="0"></canvas>
       <p id="frame-message" role="status"></p><button class="wide" id="frame-save" data-word="save" hidden></button>
       </details>`
     this.text = el<HTMLTextAreaElement>('view-text')
     const { signal } = host
+    this.ink = new InkControls(board.sketch, signal, time => {
+      const { filter, mode } = host.state()
+      return encodeView(board.replay.data.rounds, time, filter, mode).length
+    }, () => { this.text.value = ''; this.clear() })
+    this.ink.watch(transport.frame().t, transport.index)
     const on = (id: string, fn: () => void, event = 'click') => el(id).addEventListener(event, fn, { signal })
     on('view-create', () => this.create())
     on('view-text', () => this.clear(), 'input')
@@ -121,13 +136,27 @@ export class Output {
       el('view-remove').hidden = true
       host.refresh()
     })
+    on('frame-remove', () => {
+      host.takePath()
+      this.release()
+      el('frame-preview').focus()
+    })
     on('frame-preview', () => this.frame())
     on('frame-save', () => this.save())
-    on('frame-options', () => { if (!el<HTMLDetailsElement>('frame-options').open) this.release() }, 'toggle')
+    on('frame-options', () => {
+      if (!el<HTMLDetailsElement>('frame-options').open) { host.takePath(); this.release() }
+    }, 'toggle')
     window.addEventListener('hashchange', () => this.pending(), { signal })
     signal.addEventListener('abort', () => { this.clear(); this.release(); this.root.replaceChildren() })
     this.localize()
     this.pending()
+    this.syncScope()
+  }
+
+  syncScope() {
+    const blocked = !this.host.canProduce()
+    for (const id of ['view-create', 'view-copy', 'frame-preview']) el<HTMLButtonElement>(id).disabled = blocked
+    if (blocked) this.release()
   }
 
   private pending() {
@@ -170,13 +199,14 @@ export class Output {
   }
 
   private create() {
+    if (!this.host.canProduce()) return
     this.transport.play(false)
-    const { replay, sketch } = this.board, { filter, mode } = this.host.state()
+    const { replay } = this.board, { filter, mode } = this.host.state()
     this.clear()
     const ink = input('view-ink').checked
     try {
       this.text.value = encodeView(replay.data.rounds, this.transport.frame().t, filter, mode,
-        ink ? sketch.snapshot(this.transport.index) : [])
+        ink ? this.ink.snapshot(this.transport.index) : [])
       this.inspect()
     } catch { this.text.value = ''; this.message(ink ? 'tooMuch' : 'invalid') }
   }
@@ -203,7 +233,7 @@ export class Output {
   }
 
   private async copy() {
-    if (!this.preview || this.text.value !== this.checked || !this.host.current()) return
+    if (!this.preview || this.text.value !== this.checked || !this.host.canProduce()) return
     const key = this.revision
     try {
       await navigator.clipboard.writeText(this.checked)
@@ -231,27 +261,39 @@ export class Output {
 
   heatOff() { this.message('noHeat') }
 
+  showPath() {
+    el<HTMLDetailsElement>('frame-options').open = true
+    el('frame-path').hidden = el('frame-remove').hidden = false
+    const preview = el<HTMLButtonElement>('frame-preview')
+    if (preview.disabled) el('frame-remove').focus()
+    else preview.focus()
+  }
+
   release() {
     const canvas = el<HTMLCanvasElement>('frame-image')
     this.image = undefined
     if (canvas.width) canvas.width = canvas.height = 0
     canvas.hidden = el('frame-save').hidden = true
+    el('frame-path').hidden = el('frame-remove').hidden = !this.host.hasPath()
+    canvas.removeAttribute('aria-label')
     el<HTMLButtonElement>('frame-save').disabled = false
     setText('frame-message', '')
   }
 
   watch(t: number) {
+    this.ink.watch(t, this.transport.index)
     if (this.image && (this.transport.running || this.image.at !== t || this.root.hidden ||
+        this.image.path && (!this.board.layers.wall || !this.board.evidence?.paths) ||
         el('review-panel').hidden || this.image.matrix !== this.board.camera.matrix.join(','))) this.release()
   }
 
   private frame() {
+    if (!this.host.canProduce()) return
+    const trace = this.host.takePath()
     this.release()
     this.transport.play(false)
     const frame = this.transport.frame(), { filter, rounds } = this.host.state()
-    const { evidence, layers, replay, camera, hideResults } = this.board
-    const selected = evidence?.selected, trace = selected?.round === frame.index && layers.wall &&
-      evidence?.paths ? selected.trace : undefined
+    const { replay, camera, hideResults } = this.board
     const canvas = el<HTMLCanvasElement>('frame-image')
     const result = rounds?.includes(frame.round.number) &&
       paintFrame(canvas, camera, replay, frame, filter, hideResults, trace)
@@ -260,22 +302,26 @@ export class Output {
       trace ? label('pathOmitted') : ''
     const description = [label('shown') + ' ' + result.count, label('between') + ' ' + result.interpolated,
       label('skipped') + ' ' + result.missing, path].filter(Boolean).join(' · ')
-    this.image = { at: frame.t, matrix: camera.matrix.join(',') }
+    this.image = { at: frame.t, matrix: camera.matrix.join(','), path: !!result.path }
+    el('frame-remove').hidden = !result.path
     setText('frame-message', description)
     canvas.setAttribute('aria-label', description)
     canvas.hidden = el('frame-save').hidden = false
   }
 
   private save() {
+    this.watch(this.transport.frame().t)
     const image = this.image, canvas = el<HTMLCanvasElement>('frame-image')
-    if (!image || !this.host.current()) return
+    if (!image || !this.host.canProduce()) return
     const save = el<HTMLButtonElement>('frame-save')
     const fail = () => { save.disabled = false; setText('frame-message', label('failed')) }
     save.disabled = true
     setText('frame-message', '')
     try {
       canvas.toBlob(blob => {
-        if (image !== this.image || !this.host.current()) return
+        if (image !== this.image || !this.host.canProduce()) return
+        this.watch(this.transport.frame().t)
+        if (image !== this.image) return
         if (!blob) { fail(); return }
         try { download(blob, 'review-frame.png'); this.release() } catch { fail() }
       }, 'image/png')

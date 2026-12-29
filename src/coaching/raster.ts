@@ -1,9 +1,6 @@
+import { ramp } from '../heat.js'
 import { binSize, maxSide } from './heat.js'
 import type { HeatGrid, HeatScratch } from './heat.js'
-
-const ramp = [
-  [50, 97, 231], [30, 190, 224], [67, 230, 163], [253, 214, 77], [255, 132, 44], [255, 54, 76],
-]
 
 /** Resumable counterpart to heatRaster. Coverage cells are physical units and never blurred. */
 export function* rasterize(grid: HeatGrid, scratch: HeatScratch) {

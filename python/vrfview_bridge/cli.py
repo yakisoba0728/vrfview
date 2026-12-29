@@ -112,6 +112,12 @@ def parser() -> PublicParser:
         help="Use redacted main-stream vrfkit vrfview output for --vrf (no checkpoint export or tools)",
     )
     cli.add_argument(
+        "--backend",
+        choices=["auto", "cli", "py"],
+        help="Select native --vrf packing. auto prefers the optional vrfkit Python binding "
+        "and falls back to the CLI when unavailable. --native cli alone always uses the CLI.",
+    )
+    cli.add_argument(
         "--tools",
         type=Path,
         default=os.environ.get("VRFKIT_TOOLS"),
@@ -148,18 +154,23 @@ def main(argv=None) -> int:
         cli.reject("choose a .json or .json.gz output other than manifest.json")
     if not 0 <= args.hz <= 1000:
         cli.reject("--hz must be between 0 and 1000")
-    if args.review and (args.native or not args.tools):
+    native = args.backend or args.native
+    if args.review and not args.redact:
+        cli.reject("--review requires redaction")
+    if args.review and (native or not args.tools):
         cli.reject("--review requires a trusted --tools directory or VRFKIT_TOOLS and a Parquet export")
-    if args.native and (args.export or args.tools or not args.redact):
+    if native and (args.export or args.tools or not args.redact):
         cli.reject(
-            "--native cli requires --vrf and redaction without --tools or VRFKIT_TOOLS. "
-            "Omit --native for --export, enrichment or private labels"
+            "Native packing requires --vrf and redaction without --tools or VRFKIT_TOOLS. "
+            "Omit --native and --backend for --export, enrichment or private labels"
         )
     try:
         if _conflicts(args.out, args.export, args.vrf):
             cli.reject("choose an output outside the export directory and distinct from every input")
-        if args.native:
-            players, rounds, movement, kills, size = pack_native(args.vrf, args.out, args.vrfkit, args.hz)
+        if native:
+            players, rounds, movement, kills, size = pack_native(
+                args.vrf, args.out, args.vrfkit, args.hz, backend=native
+            )
             print(
                 f"vrfview v1 | native | {players} players | {rounds} rounds | "
                 f"{movement} samples | {kills} kills | {size} bytes"

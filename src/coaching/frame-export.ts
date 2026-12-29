@@ -4,7 +4,7 @@ import type { Camera, Matrix } from '../geometry.js'
 import { localized, t } from '../i18n.js'
 import { side } from '../model.js'
 import type { Point } from '../model.js'
-import { color, disc, heading, ring } from '../paint.js'
+import { color, disc, heading, ring, sideCue } from '../paint.js'
 import type { Ctx } from '../paint.js'
 import type { Frame, Replay } from '../playback.js'
 import type { Trace } from '../review/observations.js'
@@ -110,7 +110,10 @@ export function paintFrame(canvas: HTMLCanvasElement, camera: Camera, replay: Re
     }
     const full = !labelled.some(p => Math.hypot(p[0] - q[0], p[1] - q[1]) < 33)
     const r = full ? 13 : 4
-    disc(ctx, q, r, tint, '#0b1620', 2)
+    if (full) {
+      disc(ctx, q, r, tint, '#0b1620', 2)
+      sideCue(ctx, role, [q[0] + 10, q[1] - 9], 5)
+    } else sideCue(ctx, role, q, r)
     if (pose.source === 'interpolated') {
       ctx.setLineDash([3, 4])
       ring(ctx, q, r + 3, 1, '#fff', 2)
@@ -123,6 +126,9 @@ export function paintFrame(canvas: HTMLCanvasElement, camera: Camera, replay: Re
   }
   ctx.restore()
   caption(ctx, 'VRFVIEW     /     R' + round.number + '     ·     ' + preciseTime(frame.t - round.start), 32, 42, 26)
+  sideCue(ctx, 'attack', [802, 42], 10)
+  sideCue(ctx, 'defend', [997, 42], 10)
+  sideCue(ctx, 'unknown', [1197, 42], 10)
   caption(ctx, t('attack'), 825, 42, 22, color('attack'))
   caption(ctx, t('defend'), 1020, 42, 22, color('defend'))
   caption(ctx, t('unknown'), 1220, 42, 22, color('unknown'))

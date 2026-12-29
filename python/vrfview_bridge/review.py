@@ -13,6 +13,7 @@ from .review_phases import collect_phases, windows
 from .review_points import steps, uses
 from .review_receipts import FAILURES, MAX_ROWS, MAX_SAMPLES, integer, require, rows
 from .review_skills import collect_skills, lineages
+from .review_spatial import alarms, forecasts, runs, snapshots
 from .review_walls import paths
 from .source import finite, timestamp
 
@@ -33,7 +34,26 @@ FAMILIES = (
     "timerPauses",
     "matchEnd",
     "spikeClocks",
+    "deathSpots",
+    "lastSeen",
+    "forecasts",
+    "projectileRuns",
 )
+
+NESTED = {"deathSpots": "spottedTargets", "forecasts": "forecastPoints"}
+REPORT_FAMILIES = {
+    "wall_paths": ("wallPaths",),
+    "match_observations": ("gunRequests", "transitions", "votes", "timeouts", "timerPauses", "matchEnd"),
+    "item_custody": ("weaponDrops", "weaponPickups", "transfers"),
+    "ultimate_balance": ("ultSteps", "ultUses"),
+    "ultimate_evidence": ("orbPickups",),
+    "ability_lineage": ("skillLineage",),
+    "effect_phases": ("activeEffects",),
+    "spike_interactions": ("spikeClocks",),
+    "combat_evidence": ("deathSpots",),
+    "last_seen": ("lastSeen",),
+    "projectile_contacts": ("forecasts", "projectileRuns"),
+}
 
 
 class Projection:
@@ -83,6 +103,8 @@ class Projection:
         layers = self.provenance["layers"]
         counts = self.provenance["counts"]
         layers[key], counts[key] = "unavailable", 0
+        if key in NESTED:
+            counts[NESTED[key]] = 0
         if not valid_source:
             return
         try:
@@ -99,6 +121,12 @@ class Projection:
                         len(path["pieces"]) + len(path.get("baseEvents", ())) + len(path.get("active", ()))
                     )
                     spatial += sum(map(len, path["pieces"]))
+            elif key in NESTED:
+                field = "targets" if key == "deathSpots" else "path"
+                spatial = sum(len(record.get(field, ())) for record in data)
+                size += spatial
+            elif key == "projectileRuns":
+                spatial = sum(len(record["samples"]) for record in data)
             elif key == "votes":
                 size += sum(len(vote["states"]) for vote in data)
             elif key == "matchEnd":
@@ -110,6 +138,8 @@ class Projection:
             self.spatial -= spatial
             self.review[key] = data
             counts[key] = count
+            if key in NESTED:
+                counts[NESTED[key]] = spatial
             if key == "wallPaths":
                 counts["wallVertices"] = spatial
             layers[key] = "partial" if any(self.loss.values()) else "present" if count else "empty"
@@ -281,13 +311,22 @@ def attach_review(bundle, core, reports):
         "timerPauses": (pauses, match.get("voting") is not None),
         "matchEnd": (completion, match.get("completion") is not None),
         "spikeClocks": (clocks, "spike_interactions" in reports),
+        "deathSpots": (alarms, "combat_evidence" in reports),
+        "lastSeen": (snapshots, "last_seen" in reports),
+        "forecasts": (forecasts, "projectile_contacts" in reports),
+        "projectileRuns": (runs, "projectile_contacts" in reports),
     }
     for key in FAMILIES:
-        if key in source:
-            c.apply(key, *source[key])
-        else:
-            c.apply(key, None, False)
-    if reports.get("clock_invalid"):
-        c.provenance["diagnostics"]["review_spikeClocks_Rejected"] = 1
+        c.apply(key, *source[key])
+    # A selected producer that failed or returned a bad receipt is distinct
+    # from an uninstalled producer. Keep any independent fallback evidence.
+    for name, families in REPORT_FAMILIES.items():
+        status = c.provenance.get("extractors", {}).get(name, {}).get("status")
+        if status in ("invalid", "rejected") or (
+            name == "spike_interactions" and reports.get("clock_invalid")
+        ):
+            for key in families:
+                c.provenance["layers"][key] = "partial"
+                c.provenance["diagnostics"].setdefault("review_" + key + "_Rejected", 1)
     if len(c.review) > 1:
         bundle["review"] = c.review

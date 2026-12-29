@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from vrfview_bridge import native_cli
@@ -133,6 +133,65 @@ class NativeCliTests(unittest.TestCase):
                 self.assertEqual(self.invoke("--redact", *flags, dest=target), 0)
                 self.assertEqual(target.read_bytes(), data)
 
+    def test_optional_binding_and_cli_publish_identical_bytes(self):
+        binding = Mock()
+        with patch.dict(sys.modules, vrfkit=binding):
+            for compressed in (False, True):
+                data = gzip.compress(encoded(), mtime=0) if compressed else encoded()
+                os.environ["TEST_GZIP"] = str(int(compressed))
+                self.source.write_bytes(data)
+                binding.to_vrfview_bytes.return_value = data
+                dest = self.root / ("pack.json.gz" if compressed else "pack.json")
+                for backend in ("cli", "py", "auto"):
+                    binding.reset_mock()
+                    self.assertEqual(self.invoke("--backend", backend, dest=dest), 0)
+                    self.assertEqual(dest.read_bytes(), data)
+                    if backend == "cli":
+                        binding.to_vrfview_bytes.assert_not_called()
+                    else:
+                        binding.to_vrfview_bytes.assert_called_once_with(
+                            self.source.resolve(), sample_hz=12, gzip=compressed
+                        )
+
+    def test_backend_implies_native_without_cli_or_export(self):
+        binding = Mock()
+        binding.to_vrfview_bytes.return_value = encoded(0)
+        with (
+            patch.dict(sys.modules, vrfkit=binding),
+            patch.object(native_cli.shutil, "which", return_value=None),
+            patch.object(subprocess, "Popen", side_effect=AssertionError("unexpected execution")),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(
+                main(["--backend", "py", "--vrf", str(self.source), "--hz", "0", "-o", str(self.dest)]), 0
+            )
+        binding.to_vrfview_bytes.assert_called_once_with(self.source.resolve(), sample_hz=0, gzip=False)
+        self.assertEqual(self.dest.read_bytes(), encoded(0))
+
+    def test_auto_falls_back_only_when_binding_unavailable(self):
+        for module in (None, object()):
+            with patch.dict(sys.modules, vrfkit=module):
+                self.assertEqual(self.invoke("--backend", "py"), 2)
+                self.assertEqual(self.invoke("--backend", "auto", dest=self.root / "other.json"), 0)
+        binding = Mock()
+        with (
+            patch.dict(sys.modules, vrfkit=binding),
+            patch.object(subprocess, "Popen", side_effect=AssertionError("unexpected retry")),
+        ):
+            for failure in (
+                RuntimeError("private-canary"),
+                b"private-canary",
+                encoded().replace(b"Player 1", b"private-canary"),
+                bytearray(encoded()),
+            ):
+                binding.to_vrfview_bytes.side_effect = [failure]
+                self.assertEqual(self.invoke("--backend", "auto"), 2)
+            binding.to_vrfview_bytes.side_effect = [encoded()]
+            with patch.object(native_cli, "MAX_ENCODED", len(encoded()) - 1):
+                self.assertEqual(self.invoke("--backend", "py"), 2)
+            for flags in (("--review",), ("--tools", self.root), ("--no-redact",)):
+                self.assertEqual(self.invoke("--backend", "py", *flags, reject=True), 2)
+
     def test_child_failure_and_failed_replace_do_not_publish_or_retry(self):
         os.environ["TEST_EXIT"] = "9"
         self.assertEqual(self.invoke("--vrfkit", self.program), 2)
@@ -235,6 +294,13 @@ class NativeCliTests(unittest.TestCase):
         ):
             self.source.write_bytes(bad)
             self.assertEqual(self.invoke(), 2)
+
+    def test_parked_motion_is_an_anonymous_integer_diagnostic(self):
+        doc = document()
+        for value in (-1, True, "private-canary", 2):
+            doc["provenance"]["diagnostics"]["parked"] = value
+            self.source.write_bytes(json.dumps(doc).encode())
+            self.assertEqual(self.invoke(), 0 if value == 2 and type(value) is int else 2)
 
     def test_rejects_private_or_inconsistent_documents(self):
         for path, value in (
