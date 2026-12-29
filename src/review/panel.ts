@@ -158,7 +158,8 @@ export class EvidencePanel {
     const layer = this.layer
     if (!layer) return
     layer.paused = !this.transport.running
-    if (this.active && (!layer.paused || this.panel.hidden)) this.clear()
+    // The paused path also supplies the tactical frame preview in the coaching panel.
+    if (this.active && (!layer.paused || this.panel.hidden && !this.active.trace)) this.clear()
     if (this.panel.hidden) return
     const group = select('evidence-family').value as Group | 'all'
     const list = group === 'all' ? layer.index.all : layer.index.groups.get(group)

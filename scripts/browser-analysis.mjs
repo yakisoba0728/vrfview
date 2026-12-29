@@ -347,6 +347,9 @@ async function evidence(client, work, lang) {
   const text = id => js(`document.getElementById("${id}").textContent`)
   const position = () => js('Number(document.querySelector("#seek").value)')
   const data = evidenceFixture(), panel = '#evidence-family'
+  for (const track of data.tracks) {
+    for (const time of [100,110,220]) track.samples.push(time,...track.samples.slice(1,6))
+  }
   const load = async (doc, name) => {
     doc.map.name = name
     const path = join(work, name + '.json')
@@ -417,6 +420,22 @@ async function evidence(client, work, lang) {
   assert.equal(await position(),220)
   assert.ok((await text('evidence-position')).includes('9 / 0 / 3'))
   assert.ok(await js('window.pathInk.some(([color,w])=>color==="#8cffaa" && w===1.5)'))
+  await click('#map-settings')
+  await click('#review')
+  await select('#review-page','output')
+  await check('!!document.getElementById("frame-preview") && !document.getElementById("review-export").disabled')
+  await click('#frame-options summary')
+  await click('#frame-preview')
+  assert.ok((await text('frame-message')).includes(format(lang,'pathMeasure',3)))
+  assert.ok(await js(`(()=>{
+    const c=document.getElementById('frame-image')
+    const a=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+    for(let i=0;i<a.length;i+=4)if(a[i]===255 && a[i+1]===198 && a[i+2]===92)return true
+    return false
+  })()`), 'the paused path is drawn on the clean frame')
+  await click('#map-settings')
+  await click('#evidence')
+  assert.equal(await js('document.getElementById("frame-image").width'),0)
   await click('#point-previous')
   assert.equal(await position(),110)
   await click('#evidence-before')

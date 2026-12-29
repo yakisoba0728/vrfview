@@ -49,12 +49,16 @@ export function paintFrame(canvas: HTMLCanvasElement, camera: Camera, replay: Re
   const matrix = compose(translation(x, y), compose(scaling(scale), camera.matrix))
   const scope = normalizeFilter(filter), { round } = frame
   const ids = scope.playerIds === 'all' ? null : new Set(scope.playerIds)
+  // A path without an attributed player is usable only in an unrestricted view.
+  let includePath = !ids && !scope.team && !scope.side
   const marks = []
   let missing = 0
   for (const p of frame.players) {
     const role = side(p.team, round)
-    if (p.death || ids && !ids.has(p.id) || scope.team && scope.team !== p.team ||
+    if (ids && !ids.has(p.id) || scope.team && scope.team !== p.team ||
         scope.side && (scope.side === 'attack' ? 'attack' : 'defend') !== role) continue
+    if (selected?.path.p === p.id) includePath = true
+    if (p.death) continue
     const pose = reading(replay, p.id, frame.t, hidden ? frame.t : Infinity)
     if (!pose || pose.source === 'held') { missing++; continue }
     const q = apply(matrix, pose.x, pose.y)
@@ -75,7 +79,7 @@ export function paintFrame(canvas: HTMLCanvasElement, camera: Camera, replay: Re
   ctx.clip()
   const step = grid(ctx, matrix)
   let path = 0
-  if (selected) {
+  if (selected && includePath) {
     const count = selected.count(frame.t)
     if (count <= 2048) {
       const points: Point[] = []

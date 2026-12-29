@@ -4,7 +4,7 @@ import { download } from '../download.js'
 import { drawStroke } from '../drawing.js'
 import type { Stroke } from '../drawing.js'
 import { compose, distance, scaling, translation } from '../geometry.js'
-import { localized, t } from '../i18n.js'
+import { localized, number, t } from '../i18n.js'
 import { preciseTime } from '../time.js'
 import type { Transport } from '../transport.js'
 import { el, input, select, setText } from '../ui.js'
@@ -45,6 +45,7 @@ export const outputMessages = {
   shown: ['Positions', '위치'],
   between: ['Interpolated', '보간 위치'],
   skipped: ['Unavailable or outside the view', '확인 불가 또는 화면 밖'],
+  pathOmitted: ['Selected path omitted by the filter or point limit.', '필터 또는 지점 수 제한으로 선택한 경로를 제외했습니다.'],
   failed: ['Could not save this frame.', '화면을 저장하지 못했습니다.'],
 } as const
 type Word = keyof typeof outputMessages
@@ -255,8 +256,10 @@ export class Output {
     const result = rounds?.includes(frame.round.number) &&
       paintFrame(canvas, camera, replay, frame, filter, hideResults, trace)
     if (!result) { setText('frame-message', label('absent')); return }
+    const path = result.path ? t('pathButton') + ' · ' + t('pathMeasure', number(result.path)) :
+      trace ? label('pathOmitted') : ''
     const description = [label('shown') + ' ' + result.count, label('between') + ' ' + result.interpolated,
-      label('skipped') + ' ' + result.missing, result.path ? t('pathButton') : ''].filter(Boolean).join(' · ')
+      label('skipped') + ' ' + result.missing, path].filter(Boolean).join(' · ')
     this.image = { at: frame.t, matrix: camera.matrix.join(',') }
     setText('frame-message', description)
     canvas.setAttribute('aria-label', description)

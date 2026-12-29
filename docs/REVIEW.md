@@ -14,6 +14,8 @@ Open a bundle or the demo, then choose **More → Review**. Coaching works from 
 
 **Save anonymous totals · JSON** exports the aggregate scope and counts. This file has a different schema from a comparison baseline. **View code and frame** lets you preview a local view or save an art-free 1440 × 810 PNG of the filtered, paused board. The PNG omits labels, portraits, map imagery and drawings. Positions and statistics can still identify a match.
 
+To include a measured path, select it in **Recorded evidence** and open the frame preview while paused. The preview uses only points through the current time, up to 2,048. It omits longer paths and paths outside the player, team or side filter. Seeking or resuming playback clears the selection.
+
 A view code starts with `#review=1&` and fits within 1,800 characters. Open the same replay independently. Check the round, preview the settings and choose **Apply view**. A code cannot verify or fetch a replay, change the recipient's reveal preference or identify the selected player. Including your drawings requires separate consent. At most six strokes and 64 points fit, at 25 cm precision. Anyone with the code can read the included drawings.
 
 ## 경기 분석 사용법
@@ -29,6 +31,8 @@ A view code starts with `#review=1&` and fits within 1,800 characters. Open the 
 **비교 기준 A 열기 · JSON**은 로컬 UTF-8 `vrfkit.compare` v1 파일 한 개를 받습니다. 압축하지 않은 16 KiB 이하의 파일이어야 합니다. 이후 승패를 숨기는 동안에는 가져온 기준을 사용할 수 없습니다. 팀 승률 차이는 완전한 경기 보고서와 검증된 결과가 있고 빌드, 관점, 공수와 분모 조건이 일치할 때 계산합니다. 게임플레이 기반 파일에는 필요한 라운드 시작 근거가 없어 집계만 표시합니다.
 
 **익명 집계 저장 · JSON 형식**으로 선택 범위와 집계값을 저장합니다. 비교 기준 파일과 형식이 다릅니다. **보기 코드 및 화면 저장**에서 일시 정지한 지도를 1440 × 810 PNG로 저장할 수 있습니다. 이름, 초상화, 지도 이미지와 그림은 제외합니다. 위치와 통계로도 경기를 알아볼 수 있으니 공유 전 확인하세요.
+
+실측 경로를 포함하려면 **관측 기록**에서 경로를 선택한 뒤 일시 정지한 상태로 화면을 미리 보세요. 현재 시점까지 기록된 지점이 2,048개를 넘거나 플레이어, 팀, 공수 필터와 맞지 않으면 해당 경로를 제외합니다. 다른 시점으로 이동하거나 재생을 다시 시작하면 선택이 해제됩니다.
 
 보기 코드는 `#review=1&`로 시작하며 최대 1,800자입니다. 같은 경기를 따로 열고 라운드와 미리보기를 확인한 뒤 **보기 적용**을 누르세요. 코드는 경기를 확인하거나 내려받을 수 없고, 받는 사람의 승패 표시 설정을 바꾸거나 플레이어를 지정할 수 없습니다. 그림은 별도로 동의해야 포함됩니다. 25 cm 단위로 최대 6획, 총 64개 지점까지 담을 수 있습니다. 코드를 가진 누구나 포함된 그림을 읽을 수 있습니다.
 

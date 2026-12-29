@@ -6,6 +6,8 @@ import { Sketch, palette } from '../dist/drawing.js'
 import { Camera, boundsOf } from '../dist/geometry.js'
 import { Replay } from '../dist/playback.js'
 import { validate } from '../dist/model.js'
+import { Trace } from '../dist/review/observations.js'
+import { synthetic } from './fixtures/review.mjs'
 import { workload } from '../scripts/coaching-workload.mjs'
 
 const rounds = Array.from({length:200}, (_,i)=>({number:i+1,start:i*10000,end:i*10000+10000}))
@@ -100,4 +102,25 @@ test('clean frame drawing accepts no image API and reveals no names, labels, map
   const live=new Replay(validate(dense))
   assert.equal(paintFrame(canvas,camera,live,live.frame(50),{},false).interpolated,2)
   assert.equal(paintFrame(canvas,camera,live,live.frame(50),{},true),undefined)
+})
+
+test('tactical frames limit measured paths to the playhead and the selected player, team and side',()=>{
+  const data=synthetic()
+  for(const track of data.tracks) for(const t of [100,110,220]) track.samples.push(t,...track.samples.slice(1,6))
+  const replay=new Replay(validate(data)), camera=new Camera(boundsOf(replay))
+  camera.width=1024;camera.height=512
+  const ctx=new Proxy({},{get:()=>()=>{}})
+  const canvas={getContext:()=>ctx}
+  const wall=data.review.wallPaths[0], trace=new Trace(wall)
+  const render=(filter,t=220,path=trace)=>paintFrame(canvas,camera,replay,replay.frame(t),filter,false,path).path
+  assert.equal(render({},100),1)
+  assert.equal(render({},110),2)
+  assert.equal(render({playerIds:[1],team:'Red',side:'attack'}),3)
+  for(const filter of [{playerIds:[2]},{team:'Blue'},{side:'defend'}]) assert.equal(render(filter),0)
+  const unknown=new Trace({...wall,p:undefined})
+  assert.equal(render({},220,unknown),3)
+  assert.equal(render({team:'Red'},220,unknown),0)
+  const dense=n=>new Trace({...wall,pieces:[Array.from({length:n},(_,i)=>[100,i,0,0])]})
+  assert.equal(render({},220,dense(2048)),2048)
+  assert.equal(render({},220,dense(2049)),0)
 })
