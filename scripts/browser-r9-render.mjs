@@ -446,7 +446,7 @@ function sketch(strokes) {
   refresh()
 }
 
-async function checkInk({ js, tick, click, pointerClick, select, check, tr }) {
+async function checkInk({ js, tick, click, pointerClick, select, check, tr, lang }) {
   await click('#map-settings')
   await click('#review')
   await check('!$("review-export").disabled')
@@ -494,6 +494,16 @@ async function checkInk({ js, tick, click, pointerClick, select, check, tr }) {
   await js('view().sketch.clear(0); view().sketch.removeShared(); refresh()')
   await tick()
   assert.ok(await js('!$("view-simplify").checked'))
+  // The list was created lazily and is now hidden. Its name and the open
+  // preflight must both follow language changes after monitor scale changes.
+  for (const next of [lang === 'en' ? 'ko' : 'en', lang]) {
+    await click('#language')
+    await tick()
+    assert.equal(await js('$("inspect-prev").getAttribute("aria-label")'), format(next, 'inspectEarlier'))
+    assert.equal(await js('$("inspect-keys").textContent'), format(next, 'inspectKeys'))
+    assert.equal(await js('$("round-actions").getAttribute("aria-label")'), format(next, 'roundMenu'))
+    assert.ok((await js('$("ink-usage").textContent')).includes(format(next, 'inkPrecision')))
+  }
   await click('#close')
 }
 
