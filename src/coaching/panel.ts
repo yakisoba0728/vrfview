@@ -400,7 +400,7 @@ export class CoachingPanel {
         this.panel.hidden || select('review-page').value !== 'fights') return
     const f = fight(this.board.replay, e, this.board.hideResults ? e.t : Infinity)
     this.board.fightGuide = { event: e, fight: f }
-    node.innerHTML = fightDetails(this.board, e, f)
+    node.replaceChildren(fightDetails(this.board, e, f))
   }
 
   private content() {
@@ -430,11 +430,11 @@ export class CoachingPanel {
       button('review-export').disabled = button('review-pin').disabled = true
       return
     }
-    if (page === 'summary') metrics.innerHTML = summary(s, this.baseline)
+    if (page === 'summary') metrics.replaceChildren(summary(s, this.baseline))
     if (!series.hidden) {
       const count = page === 'economy' ? s.economy.length : s.trades.losses.length + s.trades.reportedWithoutLink.length
       this.page = Math.max(0, Math.min(this.page, Math.ceil(count / pageSize) - 1))
-      series.innerHTML = (page === 'economy' ? economy : trades)(this.board, s, this.page)
+      series.replaceChildren((page === 'economy' ? economy : trades)(this.board, s, this.page))
     }
     this.showFight(true)
   }
