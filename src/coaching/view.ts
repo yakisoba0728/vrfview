@@ -7,8 +7,10 @@ import type { ReplayEvent, Team } from '../model.js'
 import { preciseTime } from '../time.js'
 import { difference, rate } from './index.js'
 import { tradeRows } from './trades.js'
-export { tradeRows }
 import type { CoachingDigest, CoachingSnapshot, EconomyRound, Metric, Trade } from './index.js'
+
+export { tradeRows }
+export { rangeText } from './view-code.js'
 
 const value = (n?: number) => n === undefined ? '–' : number(n)
 const signed = (n: number) => (n > 0 ? '+' : '') + number(n)

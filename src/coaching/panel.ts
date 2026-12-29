@@ -15,7 +15,6 @@ import { framePath, normalizeFilter, sameScope } from './filter.js'
 import { heatLabels } from './strings.js'
 import type { CoachingDigest, CoachingFilter, CoachingJob, CoachingSnapshot, HeatMode } from './index.js'
 import type { Output } from './output.js'
-import { rangeText } from './view-code.js'
 import type { View } from './view-code.js'
 import type { Imported } from './portable.js'
 
@@ -359,7 +358,8 @@ export class CoachingPanel {
     el('review-pending').hidden = !this.dirty
     const rounds = this.filter.rounds ?? 'all'
     const range = rounds === 'all' ? t('reviewAllRounds') : rounds === 'current' ?
-      t('currentRound') + ' R' + (this.transport.index + 1) : 'R' + rangeText(rounds).replaceAll('-', '–').replaceAll('.', ', R')
+      t('currentRound') + ' R' + (this.transport.index + 1) :
+      'R' + (this.runtime?.view.rangeText(rounds) ?? rounds.join('.')).replaceAll('-', '–').replaceAll('.', ', R')
     setText('review-applied', t('reviewApplied', range, t(heatLabels[this.mode])))
     button('review-export').disabled = button('review-pin').disabled = !this.canProduce()
     this.output?.syncScope()
