@@ -56,7 +56,7 @@ _DIAGNOSTICS = _names(
     "estimatedCastTime invalidAction invalidCastOffset invalidDefuseSection invalidFirearm invalidFuse "
     "invalidInventory invalidPhaseOrder invalidPose invalidProgress invalidReset invalidShield invalidTimer "
     "missingBlindUpdates missingCastClock missingCastTransition missingLocationPlays missingRoundPhases "
-    "openBlind parkedReset previousLifeSamples projectiles refusedLocationPlay resetCorrections resetGaps "
+    "openBlind parked parkedReset previousLifeSamples projectiles refusedLocationPlay resetCorrections resetGaps "
     "resetWithoutTrack ultimateMarkers unassignedBlind unknownAgent unknownBlindClass unknownPawn unknownReset "
     "unknownRevive unknownReviver unlabelledArmor unlabelledItem unmatchedKillDamage unmeasuredLocationProfile "
     "unorderedResetSamples unplacedArmorLife unplacedCast unplayedAwards unresolvedCarrier unresolvedDeathKiller "

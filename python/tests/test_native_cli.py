@@ -295,6 +295,13 @@ class NativeCliTests(unittest.TestCase):
             self.source.write_bytes(bad)
             self.assertEqual(self.invoke(), 2)
 
+    def test_parked_motion_is_an_anonymous_integer_diagnostic(self):
+        doc = document()
+        for value in (-1, True, "private-canary", 2):
+            doc["provenance"]["diagnostics"]["parked"] = value
+            self.source.write_bytes(json.dumps(doc).encode())
+            self.assertEqual(self.invoke(), 0 if value == 2 and type(value) is int else 2)
+
     def test_rejects_private_or_inconsistent_documents(self):
         for path, value in (
             ("version", True),
