@@ -134,7 +134,7 @@
         <select id="event-filter" data-label="eventFilter"></select>
         <select id="event-player" data-label="eventPlayer"></select>
         <button id="current-event" data-title="currentEventHint" data-i18n="currentEvent"></button>
-        <button id="event-steps" popovertarget="event-jumps" data-title="quickJumps" data-label="quickJumps">↦</button>
+        <button id="event-steps" popovertarget="event-jumps" data-title="quickJumps" data-label="quickJumps" data-i18n="stepEvents"></button>
       </div>
       <div popover id="event-jumps" role="group" data-label="quickJumps">
         <button id="prev-utility" data-i18n="prevUtility" aria-keyshortcuts="Shift+U"></button>
@@ -179,7 +179,6 @@
         <option value="bookmarks" data-i18n="bookmarks"></option>
         <option value="output" data-i18n="reviewOutput"></option>
       </select>
-      <p id="review-caption" role="status" aria-atomic="true"></p>
       <div id="review-pending" hidden>
         <strong role="status" data-i18n="reviewPending"></strong>
         <div class="presets">
@@ -187,6 +186,7 @@
           <button class="primary" id="review-commit" data-i18n="applyFilters"></button>
         </div>
       </div>
+      <p id="review-caption" role="status" aria-atomic="true"></p>
       <div id="review-scope">
         <label class="line"><span data-i18n="rounds"></span>
           <select id="review-round">
@@ -445,18 +445,22 @@
     <p class="camera-guide" data-i18n="cameraGuide"></p>
   </dialog>
   <dialog id="handoff" aria-labelledby="handoff-title" aria-describedby="handoff-warning">
-    <h2 id="handoff-title" data-i18n="openEnriched"></h2>
-    <p data-i18n="enrichedGuide"></p>
-    <p id="handoff-art"></p>
-    <p id="handoff-warning" data-i18n="switchWarning"></p>
-    <p data-i18n="verifyRound"></p>
-    <p id="handoff-source" hidden></p>
-    <p id="handoff-offset"></p>
+    <div class="panel-head">
+      <h2 id="handoff-title" data-i18n="openEnriched"></h2>
+      <button id="handoff-cancel" data-title="cancel" data-label="cancel" autofocus><i data-icon="close"></i></button>
+    </div>
+    <div id="handoff-copy" tabindex="0">
+      <p id="handoff-art"></p>
+      <p id="handoff-warning" data-i18n="switchWarning"></p>
+      <p data-i18n="verifyRound"></p>
+      <p id="handoff-source" role="status" hidden></p>
+      <p id="handoff-offset"></p>
+      <p id="handoff-guide" data-i18n="enrichedGuide"></p>
+    </div>
     <input id="enriched-file" type="file" accept=".json,.json.gz,.gz" hidden>
     <button class="wide primary" id="handoff-pick" data-i18n="pickBundle"></button>
     <button class="wide primary" id="handoff-resume" hidden></button>
     <button class="wide" id="handoff-start" data-i18n="startFile" hidden></button>
-    <button class="wide" id="handoff-cancel" data-i18n="cancel" autofocus></button>
   </dialog>
   <script type="module" src="./main.js"></script>
 </body>

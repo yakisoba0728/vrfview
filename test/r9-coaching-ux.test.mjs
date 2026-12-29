@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { tradeRows } from '../dist/coaching/trades.js'
-import { UtilityLayers } from '../dist/controls.js'
+import { applyPreset, shortcutKey, UtilityLayers } from '../dist/controls.js'
 import { ReplayReader } from '../dist/reader.js'
 import { recordingLine, recordingStatus } from '../dist/details.js'
 import { resumeTime } from '../dist/file-controls.js'
@@ -10,12 +10,11 @@ import { browserGlobal } from '../tests/browser-globals.mjs'
 import { synthetic } from '../tests/fixtures/review.mjs'
 import { Replay } from '../dist/playback.js'
 import { Bookmarks, Transport } from '../dist/transport.js'
-import { shortcutKey } from '../dist/controls.js'
 import { setLanguage } from '../dist/i18n.js'
 import { failure, progress } from '../dist/wasm-drop/messages.js'
 import { CoachingEngine, inspectCell } from '../dist/coaching/index.js'
 import { framePath, sameScope } from '../dist/coaching/filter.js'
-import { applyPreset } from '../dist/controls.js'
+import { CoachingPanel } from '../dist/coaching/panel.js'
 
 test('coaching pages construct nodes for imported values, including names and labels', () => {
   for (const name of ['panel', 'view']) {
@@ -23,8 +22,6 @@ test('coaching pages construct nodes for imported values, including names and la
     assert.doesNotMatch(source, /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|document\.write)\b/)
   }
 })
-
-import { CoachingPanel } from '../dist/coaching/panel.js'
 
 test('grid hit testing is side-effect-free, revalidates ownership and ignores empty fringe bins', () => {
   const grid = { x: 0, y: 0, width: 2, height: 1, counts: [2, 0], firstTime: [100, 0] }

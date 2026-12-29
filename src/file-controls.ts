@@ -220,6 +220,7 @@ export class BundleHandoff {
     const data = this.candidate?.data, point = this.moment!
     const available = !data || resumeTime(data.rounds, point) !== undefined
     setText('handoff-art', t(input('assets').checked ? 'artEnabled' : 'artDisabled'))
+    el('handoff-guide').hidden = !!data
     el('handoff-source').hidden = button('handoff-start').hidden = !data
     setText('handoff-source', data ? recordingLine(data, undefined, undefined, input('hide-results').checked) : '')
     const cue = t('resumeHere', point.round, preciseTime(point.offset))
@@ -228,7 +229,7 @@ export class BundleHandoff {
     button('handoff-resume').hidden = !data || !available
     button('handoff-pick').hidden = !!data
     this.dialog.showModal()
-    this.dialog.scrollTop = 0
+    el('handoff-copy').scrollTop = 0
   }
 
   private accept(resume: boolean) {

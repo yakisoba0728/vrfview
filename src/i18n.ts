@@ -496,6 +496,7 @@ export const messages = {
   beyondScope: ['Round {0} is outside the applied filters.', '{0}라운드는 적용한 필터의 범위 밖입니다.'],
   hiddenContext: ['This round’s summary is hidden until the round ends.', '이 라운드가 종료될 때까지 요약은 숨겨집니다.'],
   lossUnavailable: ['This loss is no longer in the current results.', '현재 결과에 이 데스가 없습니다.'],
+  stepEvents: ['Jump', '이동'],
 } as const satisfies Record<string, Pair>
 
 export const displayOptions = {

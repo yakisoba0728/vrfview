@@ -996,22 +996,34 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 #review-pending strong { color: var(--gold); }
 #review-pending .presets { margin: 6px 0 0; }
 #review-applied { overflow-wrap: anywhere; }
+@media (max-width: 499px) and (max-height: 572px) {
+  #review-pending { margin-top: 0; padding-block: 0; font-size: 13px; line-height: 18px; }
+  #review-pending .presets { margin-top: 2px; }
+}
 .raw-actions button { white-space: normal; overflow-wrap: anywhere; }
 #tools button:focus-visible { outline-offset: -3px; }
 body:has(#single-keys:not(:checked)) :is(#keys [data-single], #keys [data-single] + dd, #jump-controls kbd) { display: none; }
 .recording { margin-block: 10px; border-block: 1px solid var(--line); padding-block: 6px; }
 .recording small { color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
-#handoff { width: min(440px, calc(100vw - 24px)); padding: 16px; overflow-wrap: anywhere; }
+#handoff { width: min(440px, calc(100vw - 24px)); padding: 10px 14px 14px; overflow-wrap: anywhere; }
+#handoff[open] { display: flex; flex-direction: column; }
+#handoff .panel-head { padding: 0 0 5px; gap: 8px; }
+#handoff .panel-head button { min-width: 44px; }
+#handoff-copy { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#handoff-copy:focus-visible { outline-offset: -2px; }
 #handoff p { margin: 10px 0; color: var(--muted); line-height: 1.5; }
 #handoff #handoff-warning { color: var(--gold); }
 #handoff #handoff-offset { color: var(--mint); }
 #handoff button, .recording button { min-height: 44px; white-space: normal; }
+@media (max-height: 500px) {
+  #handoff p { margin-block: 6px; line-height: 1.35; }
+}
 /* The persistent strip takes over the transient status while a bundle is open. */
 #toast.import-status:has(+ #raw-import[data-source=bundle]:not([hidden])) { display: none; }
 #event-jumps { width: min(300px, 94vw); margin: auto; padding: 6px; border: 1px solid var(--line);
   background: var(--surface); border-radius: 10px; box-shadow: 0 8px 28px #0009; }
 #event-jumps button { display: block; width: 100%; white-space: normal; min-height: 44px; }
-#event-steps { font-size: 18px; padding-inline: 5px; min-width: 34px; }
+#event-steps { font-size: 12px; padding-inline: 4px; min-width: 40px; }
 @media (max-width: 930px) {
   #event-steps { width: 44px; height: 44px; min-width: 44px; }
   #events-panel .line #event-filter { flex: 1; }

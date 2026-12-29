@@ -201,9 +201,10 @@ function switchLanguage() {
   syncLayers()
   if (notice) el('toast').textContent = tr(notice.key, ...notice.values)
   el('tip').hidden = true
-  pointer.hide()
   inspector.localize()
   loadAssets(document.body.classList.contains('pending'))
+  // Recheck the backing size on relabel. A display scale change can leave the CSS size unchanged.
+  resize()
 }
 function loadAssets(defer = false) {
   reference?.clearGuide()

@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib'
 import { synthetic } from '../tests/fixtures/review.mjs'
 import { guard, site } from './browser-drop-tools.mjs'
 import { controls } from './browser-tools.mjs'
+import { until } from './chrome.mjs'
 import { Camera, boundsOf, apply } from '../dist/geometry.js'
 import { Replay } from '../dist/playback.js'
 import { rawMessages } from '../dist/wasm-drop/messages.js'
@@ -46,6 +47,11 @@ function actions(client, lang) {
   const field = (id, prop) => js(c.node('#' + id) + '.' + prop)
   const text = id => field(id, 'textContent')
   const value = id => field(id, 'value')
+  const visible = (selector, container) => js(`(()=>{
+    const el=${c.node(selector)}, box=${c.node(container)}.getBoundingClientRect(), r=el.getBoundingClientRect()
+    return r.height>=44 && r.width>=44 && r.left>=box.left && r.right<=box.right && r.top>=box.top && r.bottom<=box.bottom &&
+      el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+  })()`)
   const ready = () => c.check('!document.getElementById("review-export").disabled')
   async function load(data) {
     await c.file('#file', [fixture(data)])
@@ -58,7 +64,7 @@ function actions(client, lang) {
     await js('{const s=document.getElementById("seek");s.value=' + time + ';s.dispatchEvent(new Event("input"))}')
     await c.tick()
   }
-  return { ...c, js, send, lang, t: (k, ...args) => format(lang, k, ...args), load, field, value, text, ready, seekTime }
+  return { ...c, js, send, lang, t: (k, ...args) => format(lang, k, ...args), load, field, value, text, ready, seekTime, visible }
 }
 
 async function privacy({ load, resize, click, select, ready, js, text, value, t, key, tick }) {
@@ -217,7 +223,7 @@ async function presets({ load, js, click, select, ready, value, field, seekTime 
   await click('#defaults')
 }
 
-async function drafts({ load, js, click, select, ready, field, text, value, check, t, lang }) {
+async function drafts({ load, js, click, select, ready, field, text, value, check, t, lang, resize, visible }) {
   const data = drill()
   data.map.name = 'Draft'
   await load(data)
@@ -236,8 +242,10 @@ async function drafts({ load, js, click, select, ready, field, text, value, chec
   assert.equal(await value('review-mode'), 'first')
   await select('#review-from', '4')
   await select('#review-to', '6')
-  for (const page of ['fights', 'summary', 'output']) {
+  for (const [page, size] of [['fights', sizes[0]], ['summary', sizes[1]], ['output', sizes[2]]]) {
+    await resize(...size)
     await select('#review-page', page)
+    for (const id of ['review-revert', 'review-commit']) assert.ok(await visible('#' + id, '#review-panel'), id + ' visible')
     assert.equal(await field('review-pending', 'hidden'), false)
     assert.ok((await text('review-pending')).includes(t('reviewPending')))
     assert.ok((await text('review-applied')).includes('R1–3'))
@@ -558,7 +566,7 @@ async function pathPreview({ js, click, select, load, ready, check, value, t, te
 }
 
 async function handoff(a, host, client) {
-  const { js, file, click, check, text, value, field, seekTime, key, ready, select, t, resize } = a
+  const { js, file, click, check, text, value, field, seekTime, key, ready, select, t, resize, visible } = a
   host.mode = 'mock'
   const direct = async () => {
     const before = await js('dropResults.direct')
@@ -569,6 +577,10 @@ async function handoff(a, host, client) {
     assert.ok((await text('display-recording')).includes(t('movement') + ' · ' + t('limited')))
     assert.ok((await text('display-recording')).includes(t('utilityAreas') + ' · ' + t('unavailable')))
     assert.ok(await js('[...document.querySelectorAll("[data-panel=evidence]")].every(el=>el.hidden)'))
+    assert.ok(await js('document.querySelector("[data-layer=smoke]").disabled'))
+    await js('document.getElementById("board").focus()')
+    await key('s')
+    assert.equal(await text('toast'), t('layerUnavailable'))
   }
   await resize(1280, 720)
   await direct()
@@ -580,6 +592,8 @@ async function handoff(a, host, client) {
   await resize(320, 480)
   await click('#layers-panel [data-enriched]')
   assert.ok(await field('handoff', 'open'))
+  assert.ok(await visible('#handoff-cancel', '#handoff'))
+  assert.ok(await visible('#handoff-pick', '#handoff'))
   assert.equal(await text('handoff-art'), t('artDisabled'))
   assert.equal(await text('handoff-warning'), t('switchWarning'))
   assert.ok((await text('handoff')).includes('--review'))
@@ -595,6 +609,9 @@ async function handoff(a, host, client) {
   const preview = async path => {
     await file('#enriched-file', [path])
     await check('document.getElementById("handoff").open && !document.getElementById("handoff-start").hidden')
+    assert.ok(await visible('#handoff-cancel', '#handoff'))
+    assert.ok(await visible('#handoff-start', '#handoff'))
+    if (!await field('handoff-resume', 'hidden')) assert.ok(await visible('#handoff-resume', '#handoff'))
     assert.ok(!await field('undo', 'disabled'))
     assert.equal(await value('seek'), '110')
     assert.ok((await text('display-recording')).startsWith(t('rawSource')))
@@ -619,6 +636,9 @@ async function handoff(a, host, client) {
   await click('#review')
   await ready()
   assert.ok((await text('review-recording')).startsWith(t('rawSource')))
+  await select('#review-player', '1')
+  await click('#review-apply')
+  await ready()
   await click('#review-source [data-enriched]')
   await preview(enriched)
   await click('#handoff-resume')
@@ -626,6 +646,7 @@ async function handoff(a, host, client) {
   assert.equal(await value('seek'), '110')
   assert.ok(await field('undo', 'disabled'))
   assert.ok(await field('following', 'hidden'))
+  assert.equal(await value('review-player'), 'all')
   assert.ok(await js('[...document.querySelectorAll("[data-panel=evidence]")].some(el=>!el.hidden)'))
   await click('#map-settings')
   await click('#review')
@@ -1155,6 +1176,38 @@ async function lossReview(a) {
   await key('Escape')
 }
 
+async function offlineEntry({ send, js, key, click, resize, check, field, lang, t, text }, host, client) {
+  // Both duplicate orders must override a remembered preference to load artwork.
+  await js('localStorage.setItem("vrfview:runtime-imagery","on")')
+  for (const query of ['assets=on&assets=off', 'assets=off&assets=on']) {
+    await send('Page.navigate', { url: host.base + '/?lang=' + lang + '&' + query + '&bundle=waiting.js' })
+    await until(() => !!host.url, 'pending same-origin bundle')
+    await check('document.body.classList.contains("pending") && document.getElementById("workspace").ariaBusy==="true"')
+    assert.equal(await text('raw-status'), t('opening'))
+    assert.equal(await field('assets', 'checked'), false)
+    assert.ok(!await js('document.getElementById("raw-progress").hasAttribute("value")'))
+    await key('Escape')
+    host.url()
+    host.url = undefined
+    await check('!document.body.classList.contains("pending") && document.getElementById("raw-import").hidden')
+    assert.equal(await field('workspace', 'ariaBusy'), 'false')
+    assert.equal(await text('round-number'), 'R11')
+    await js('window.dispatchEvent(new Event("online"))')
+    await client.settled()
+  }
+  await resize(1920, 1080)
+  await resize(1920, 1080, 3)
+  await click('#language')
+  await check('document.getElementById("board").width===Math.round(3*document.getElementById("board").getBoundingClientRect().width)')
+  assert.equal(await js('document.documentElement.lang'), lang === 'ko' ? 'en' : 'ko')
+  assert.equal(await field('assets', 'checked'), false)
+  await resize(1280, 720)
+  await click('#language')
+  await js('localStorage.removeItem("vrfview:runtime-imagery")')
+  assert.equal(await js('document.documentElement.lang'), lang)
+  await client.settled()
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -1179,6 +1232,7 @@ async function suite(client, host, lang) {
   await isolation(a)
   await bookmarks(a)
   await lossReview(a)
+  await offlineEntry(a, host, client)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')
