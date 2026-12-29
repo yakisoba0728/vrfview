@@ -7,7 +7,10 @@ import { el, input } from './ui.js'
 export const limits = { strokes: 6, pen: 32, total: 64, cm: 25, coordinate: 32767, characters: 1800 } as const
 export const inkTools = { a: 'arrow', p: 'pen', c: 'circle', r: 'ruler' } as const
 export const palette = ['#ffce65', '#8ce4ff', '#ff929c', '#8affb4']
-const units = (v: number) => Math.round(v / limits.cm)
+function units(v: number) {
+  const q = Math.round(v / limits.cm)
+  return q === 0 ? 0 : q // The wire format has one spelling of zero.
+}
 const tags = Object.keys(inkTools) as (keyof typeof inkTools)[]
 
 /** Compute the exact suffix the encoder will use. Never serialize an arbitrary
@@ -34,12 +37,6 @@ export function drawingEligibility(strokes: readonly Stroke[], header = 0) {
   return result(header + wire.length > limits.characters ? 'inkCodeLimit' : undefined, wire)
 }
 
-function squaredDistance([x, y]: Point, [u, v]: Point, [a, b]: Point) {
-  const dx = a - u, dy = b - v
-  const f = Math.max(0, Math.min(1, ((x - u) * dx + (y - v) * dy) / (dx * dx + dy * dy || 1)))
-  return (x - u - f * dx) ** 2 + (y - v - f * dy) ** 2
-}
-
 /** Endpoints and turns are measured on the 25 cm lattice. The half-cell
  * tolerance applies to the entire replaced subpath. If we already need more
  * than 32 points, keep the full path and let eligibility explain the limit. */
@@ -52,9 +49,16 @@ function simplifyPen(source: Point[]): Point[] {
   const keep = new Set([0, points.length - 1]), stack = [[0, points.length - 1]]
   while (stack.length && keep.size <= limits.pen) {
     const [left, right] = stack.pop()!
-    let best = 0.25, pivot = -1
+    if (right - left < 2) continue
+    const [u, v] = points[left], dx = points[right][0] - u, dy = points[right][1] - v
+    const length2 = dx * dx + dy * dy || 1
+    let best = 0.25, pivot = -1, along = 0
     for (let i = left + 1; i < right; i++) {
-      const d = squaredDistance(points[i], points[left], points[right])
+      const x = points[i][0] - u, y = points[i][1] - v
+      // Projections must advance in drawing order. Perpendicular error
+      // alone loses a reversal that runs back over the same line.
+      along = Math.max(along, Math.min(1, (x * dx + y * dy) / length2))
+      const d = (x - along * dx) ** 2 + (y - along * dy) ** 2
       if (d > best) { pivot = i; best = d }
     }
     if (pivot >= 0) {

@@ -133,6 +133,12 @@ test('simplification keeps quantized turns and endpoints and never edits or re-s
   assert.deepEqual(parseView(code, rounds).strokes, result)
   assert.doesNotMatch(code, /105|label|bundle|player|name/)
   assert.deepEqual(simplifiedCopy([arrow]), [arrow])
+  const retraced = { ...pen(4), points: [[0,0],[100,0],[25,0],[200,0]] }
+  assert.deepEqual(simplifiedCopy([retraced]), [retraced])
+  const crossing = simplifiedCopy([{ ...pen(2), points: [[-11, -1], [24, -2]] }])
+  assert.deepEqual(crossing, [pen(2)])
+  assert.deepEqual(parseView(encodeView(rounds, 1, {}, 'off', crossing), rounds).strokes, crossing)
+  assert.equal(drawingEligibility(simplifiedCopy([{ ...pen(0), points: [] }])).rule, 'inkCollapsed')
   const zigzag = { ...pen(70), points: Array.from({ length: 70 }, (_, i) => [50 * i, 100 * (i % 2)]) }
   assert.equal(drawingEligibility(simplifiedCopy([zigzag])).rule, 'inkPenLimit')
   assert.equal(simplifiedCopy([zigzag])[0].points.length, 70)
