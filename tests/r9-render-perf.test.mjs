@@ -3,8 +3,15 @@ import assert from 'node:assert/strict'
 import { workload } from '../scripts/coaching-workload.mjs'
 import { LazyCoaching } from '../dist/coaching/lazy.js'
 import { CoachingEngine } from '../dist/coaching/index.js'
-import { HeatScratch } from '../dist/coaching/heat.js'
-import { boundsOf } from '../dist/geometry.js'
+import { HeatScratch, bin, cellCenter, inspectCell } from '../dist/coaching/heat.js'
+import { apply, boundsOf, Camera, crosses } from '../dist/geometry.js'
+import { drawEffects, effect, latestTargets } from '../dist/effects.js'
+import { Labels } from '../dist/labels.js'
+import { combat, drawSpike } from '../dist/markers.js'
+import { Passes, color, setPalette, sideCue } from '../dist/paint.js'
+import { tickPixels } from '../dist/timeline.js'
+import { heatGradient, ramp } from '../dist/heat.js'
+import { nextUtility, visibleCells } from '../dist/board-inspect.js'
 import { Replay } from '../dist/playback.js'
 import { drawingEligibility, limits, simplifiedCopy } from '../dist/drawing-limits.js'
 import { palette, Sketch } from '../dist/drawing.js'
@@ -130,4 +137,163 @@ test('simplification keeps quantized turns and endpoints and never edits or re-s
   assert.equal(drawingEligibility(simplifiedCopy([zigzag])).rule, 'inkPenLimit')
   assert.equal(simplifiedCopy([zigzag])[0].points.length, 70)
   assert.equal(sketch.hasShared, true)
+})
+
+const identity = [1, 0, 0, 1, 0, 0]
+const frame = { t: 1000, players: [], index: 0, round: { attack: 'Red' } }
+function scene() {
+  const log = []
+  const gradient = type => (...args) => { log.push([type, ...args]); return { addColorStop() {} } }
+  const ctx = new Proxy({ globalAlpha: 1, createLinearGradient: gradient('ray'), createRadialGradient: gradient('area'),
+    measureText: value => ({ width: value.length * 8 }) }, {
+    get: (ctx, key) => ctx[key] ?? ((...args) => { log.push([key, ...args]) }),
+  })
+  return { ctx, log, hotspots: [], replay: { events: [[]] }, art: { skill() {} }, reduceMotion: true,
+    labels: new Labels(640, 480), camera: { width: 640, height: 480, scale: 1, matrix: identity },
+    layers: { targeting: true, shots: true, smoke: true, trap: true, ground: true, cells: true } }
+}
+
+test('caster and slot lookup stays linear with tied multi-target confirmations and later single targets', () => {
+  const board = scene()
+  let reads = 0
+  const events = []
+  function add(t, p, slot, mode) {
+    const at = [40 + events.length, 55, 0]
+    events.push({ t, p, slot, at, get targeting() { reads++; return mode }, kind: 'ability' })
+  }
+  for (let p = 1; p <= 80; p++) {
+    add(700, p, 3, 'single')
+    add(730, p, 3, 'multi')
+    add(730, p, 4, 'single')
+    add(800, p, 3, 'single')
+    add(800, p, 3, 'multi')
+    add(800, p, 3, 'multi')
+    add(810, p, 3, 'single')
+  }
+  assert.equal(latestTargets(events).size, 80)
+  reads = 0
+  drawEffects(board, { ...frame, effects: events }, identity, new Passes())
+  assert.ok(reads <= 5 * events.length)
+  assert.deepEqual(board.hotspots.map(h => h.event), events.filter((_, i) => [2,4,5,6].includes(i % 7)))
+})
+
+test('offscreen gradients are culled without clipping visible crossing strokes or moving their color stops', () => {
+  const board = scene()
+  assert.ok(!crosses(board.camera, [-100, 40], 40, -100, 2))
+  assert.ok(crosses(board.camera, [-20, -1], 820, -1, 2))
+  combat(board, { t: 980, kind: 'shot', at: [-500, 51, 0], vector: [1, 0, 0],
+    extraVectors: [[0,1,0],[-1,0,0],[.6,-.8,0]] }, frame, identity)
+  effect(board, { t: 900, end: 2000, kind: 'smoke', radius: 120, at: [-250, 40, 0] }, frame, identity)
+  assert.deepEqual(board.log.filter(([k]) => k === 'ray' || k === 'area'), [['ray', -500, 51, 1100, 51]])
+  assert.deepEqual(board.log.find(([k]) => k === 'lineTo'), ['lineTo', 1100, 51])
+})
+
+test('disjoint cells batch, overlap flushes, and measured ground and traps use distinct silhouettes', () => {
+  const paint = event => {
+    const board = scene()
+    effect(board, { t: 990, at: [300, 240, 0], ...event }, frame, identity)
+    return key => board.log.filter(([k]) => k === key)
+  }
+  const cells = paint({ kind: 'cells', points: [[0,0], [240,0], [333,0], [565,0], [1800,0]] })
+  assert.equal(cells('arc').length, 4)
+  assert.equal(cells('fill').length, 2)
+  assert.equal(cells('stroke').length, 2)
+  const ground = paint({ kind: 'ground', radius: 55 })
+  assert.equal(ground('clip').length, 1)
+  assert.ok(ground('rect').length > 100)
+  assert.ok(ground('setLineDash').every(([, dashes]) => !dashes.length))
+  const huge = paint({ kind: 'ground', radius: 50000 })
+  assert.ok(huge('rect').length > 3500 && huge('rect').length < 4300)
+  const trap = paint({ kind: 'trap', radius: 55 })
+  assert.equal(trap('moveTo').length, 4)
+  assert.equal(trap('lineTo').length, 8)
+  assert.equal(trap('clip').length, 0)
+  const estimated = paint({ kind: 'ground', referenceRadius: 55 })
+  assert.deepEqual(estimated('setLineDash')[0], ['setLineDash', [5, 3]])
+  assert.equal(estimated('clip').length, 0)
+})
+
+test('selected labels and Spike use remaining HUD space first and never reserve a smoke diameter', () => {
+  const run = () => {
+    const board = scene(), passes = new Passes(), { labels } = board
+    labels.block(320, 240, 480, 360)
+    const label = labels.priority([320,240], 112, 26)
+    assert.ok(label)
+    drawSpike(board, { ...frame, phase: 'POST-PLANT', spike: { status: 'defusing', at: [320,240,0] } }, identity, passes)
+    effect(board, { kind: 'smoke', t: 850, end: 1800, radius: 180, at: [270,26,0] }, frame, identity, null, passes)
+    assert.equal(board.log.some(([method]) => method === 'fillText'), false)
+    for (const draw of [...passes.connection, ...passes.badges, ...passes.captions]) draw()
+    assert.ok(board.log.some(([method, value]) => method === 'fillText' && value === 'S'))
+    for (const [i, a] of labels.used.entries()) {
+      if (i > 0) assert.ok(a.w <= 112 && a.h <= 46)
+      for (const b of labels.used.slice(i + 1)) assert.ok(
+        Math.abs(a.x - b.x) * 2 >= a.w + b.w + 4 || Math.abs(a.y - b.y) * 2 >= a.h + b.h + 4)
+    }
+    return labels.used
+  }
+  assert.deepEqual(run(), run())
+  assert.equal(new Labels(60, 20).priority([25,8], 84, 25), undefined)
+})
+
+test('fixed team shapes, palette tokens and raster legend remain consistent at fractional display scales', () => {
+  const values = new Map(), style = { setProperty: (key, value) => values.set(key, value) }
+  for (const alternate of [true, false]) {
+    setPalette(alternate, style)
+    for (const [side, signature] of [['attack','lineTo'],['defend','arc'],['unknown','rect']]) {
+      const board = scene()
+      sideCue(board.ctx, side, [90, 90], 4)
+      assert.ok(board.log.some(([k]) => k === signature))
+      assert.equal(values.get('--side-' + side), color(side))
+    }
+  }
+  assert.equal(ramp.length, 6)
+  assert.deepEqual(heatGradient.match(/rgb\([^)]+\)/g), ramp.map(rgb => 'rgb(' + rgb.join(' ') + ')'))
+  for (const ratio of [1,1.5,2,3,1001/704]) {
+    const [left, width] = tickPixels(341.77, ratio)
+    assert.ok(Number.isInteger(left) && Math.abs(left - 341.77 * ratio) <= .5)
+    assert.equal(width, Math.round(ratio))
+  }
+})
+
+test('Inspect reads populated visible bins including time zero, with a spoiler boundary and no raster', () => {
+  const grid = new HeatScratch().grid('coverage', { width: 5, height: 3, x: -190, y: 0 })
+  const board = scene()
+  grid.counts.fill(3)
+  grid.counts[2] = 0
+  grid.firstTime[3] = 101
+  assert.deepEqual(visibleCells(grid, board.camera, 100), [1,6,7,8,11,12,13])
+  for (const k of visibleCells(grid, board.camera)) {
+    const at = cellCenter(grid, k)
+    assert.equal(bin(grid, ...at), k)
+    assert.deepEqual(inspectCell(grid, ...at), { count: 3, t: k === 3 ? 101 : 0 })
+  }
+})
+
+test('short round actions skip non-utility, cursor and patch rows and step across ties without wrapping', () => {
+  const rows = [{ t: 1, kind: 'kill' }, { t: 2, kind: 'ability', targeting: 'cursor' }, { t: 3, kind: 'patch' },
+    { t: 5, kind: 'trap' }, { t: 5, kind: 'ability', targeting: 'multi' }, { t: 8, kind: 'ultimate' }]
+  assert.equal(nextUtility(rows, 0), rows[3])
+  assert.equal(nextUtility(rows, 5, rows[3]), rows[4])
+  assert.equal(nextUtility(rows, 5, rows[4]), rows[5])
+  assert.equal(nextUtility(rows, 8), undefined)
+})
+
+test('padded terrain adds only a translation for every orientation, fit and fractional backing ratio', () => {
+  const camera = new Camera({ minX: -2900, minY: -970, maxX: 1800, maxY: 3100 })
+  camera.width = 768.375
+  camera.height = 535.125
+  for (const fitted of [undefined, { minX: -1450, minY: 240, maxX: 4110, maxY: 5300 }]) {
+    camera.fit(fitted)
+    camera.zoom = 2.15
+    for (const rotation of [0,90,180,270]) for (const flipX of [true,false]) for (const flipY of [true,false]) {
+      camera.orientation = { rotation, flipX, flipY }
+      const x = 192 * camera.width / 1153, y = 192 * camera.height / 803
+      const view = camera.padded(x,y)
+      assert.ok(Math.abs(view.scale - camera.scale) < 1e-12)
+      for (const point of [[0,0],[234.25,402.74],[-3300.8,1140.5]]) {
+        const [u,v] = apply(camera.matrix,...point), [a,b] = apply(view.matrix,...point)
+        assert.ok(Math.abs(u + x - a) < 1e-9 && Math.abs(v + y - b) < 1e-9)
+      }
+    }
+  }
 })

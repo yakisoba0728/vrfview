@@ -184,7 +184,7 @@ function cells(board: Board, points: Point[], m: Matrix) {
 }
 
 // One path of staggered dots clipped to the measured shape. Bound work by
-// the visible row count and keep the phase attached to the moving shape.
+// the visible bounds and keep the phase attached to the moving shape.
 function stipple({ ctx, camera }: Board, x: number, y: number, right: number, bottom: number) {
   right = Math.min(camera.width + 1, right)
   bottom = Math.min(camera.height + 1, bottom)
@@ -196,15 +196,11 @@ function stipple({ ctx, camera }: Board, x: number, y: number, right: number, bo
   ctx.beginPath()
   let shift = 0
   for (let v = top + 3; v < bottom; v += 8) {
-    ctx.moveTo(start + shift, v)
-    ctx.lineTo(right, v)
+    for (let u = start + shift; u < right; u += 10) ctx.rect(u, v, 1.5, 1.5)
     shift = 5 - shift
   }
-  ctx.lineCap = 'butt'
-  ctx.setLineDash([1.5, 8.5])
-  ctx.lineWidth = 1.5
-  ctx.strokeStyle = '#ffca847a'
-  ctx.stroke()
+  ctx.fillStyle = '#ffca847a'
+  ctx.fill()
   ctx.restore()
 }
 
