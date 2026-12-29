@@ -1184,3 +1184,11 @@ body:has(#map-inspection:not([hidden])) footer { visibility: hidden; }
   #round-menu > div { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   :root:has(#round-menu:not([hidden])) { --sheet: min(max(204px, var(--workspace) - 198px), var(--workspace) - 54px); }
 }
+@media (max-width: 390px) {
+  #inspector:has(#events-panel:not([hidden])) .panel-head { padding-right: 2px; gap: 2px; }
+  #events-panel { padding-inline: 2px; }
+  #events-panel .line { margin-right: 90px; gap: 1px; }
+  #events-panel .line #event-round { flex: 0 0 44px; }
+  #events-panel .line #event-filter, #events-panel .line #event-player { flex: 1 1 44px; min-width: 44px; }
+  #current-event, #event-steps { flex: 0 0 44px; width: 44px; min-width: 44px; padding-inline: 1px; font-size: 11px; }
+}
