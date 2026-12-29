@@ -151,7 +151,8 @@ export class BoardInput {
 
   private choose(q: Point, touch: boolean) {
     const hits = this.board.pick(q, touch)
-    const cell = !this.playback.running ? this.ui.inspect?.(this.board.camera.world(q)) : undefined
+    // A shared target pauses for a choice. Isolated cell jumps remain a paused-only action.
+    const cell = hits.length || !this.playback.running ? this.ui.inspect?.(this.board.camera.world(q)) : undefined
     if (!hits.length) { cell?.activate(); return }
     if (hits.length === 1 && !cell) {
       const { p, death } = hits[0]

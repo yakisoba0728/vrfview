@@ -100,7 +100,7 @@ export class CoachingPanel {
       this.showFight(true)
       this.ui.refresh()
     })
-    on('review-trade-filter', 'change', () => { this.page = 0; this.content() })
+    on('review-trade-filter', 'change', () => { this.page = 0; this.content(); this.ui.refresh() })
     on('review-all-applied', 'click', () => {
       this.resetContext()
       this.content()
@@ -534,14 +534,15 @@ export class CoachingPanel {
     const lookup = () => {
       const grid = this.board.reviewGrid
       if (request !== this.request || !this.ui.current() || !grid || grid !== this.snapshot?.grid ||
-          !this.applied || !this.board.layers.heat || this.transport.running) return
+          !this.applied || !this.board.layers.heat) return
       return this.runtime?.api.inspectCell(grid, ...world)
     }
     const time = lookup()?.t
     if (time === undefined) return
     return {
-      valid: () => lookup()?.t === time,
+      valid: () => !this.transport.running && lookup()?.t === time,
       activate: () => {
+        if (this.transport.running) return
         const cell = lookup()
         if (cell?.t !== time) return
         this.transport.jump(time)
@@ -572,10 +573,11 @@ export class CoachingPanel {
         !this.runtime || this.panel.hidden || select('review-page').value !== 'fights') return
     if (this.contextRound && (!this.snapshot?.rounds.includes(this.contextRound) ||
         roundIndex(this.board.replay.data.rounds, e.t) + 1 !== this.contextRound)) return
+    const id = this.board.replay.killIndex.get(e)
+    if (select('review-trade-filter').value !== 'all' && !series.querySelector('[data-kill="' + id + '"]')) return
     const f = this.runtime.api.fight(this.board.replay, e, this.board.hideResults ? e.t : Infinity)
     this.board.fightGuide = { event: e, fight: f }
     // Keep details after the selected row's actions so returning does not push the link off screen.
-    const id = this.board.replay.killIndex.get(e)
     series.querySelector('[data-buy-for="' + id + '"]')?.after(node)
     node.replaceChildren(this.runtime.view.fightDetails(this.board, e, f))
   }

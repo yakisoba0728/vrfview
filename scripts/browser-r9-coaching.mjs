@@ -92,7 +92,7 @@ async function privacy({ load, resize, click, select, ready, js, text, value, t,
   assert.ok(await js('!document.getElementById("assets").checked'))
 }
 
-async function mapClicks({ js, load, click, select, ready, seekTime, rect, clickAt, touch, value, text, t, key, check }) {
+async function mapClicks({ js, load, click, select, ready, seekTime, rect, clickAt, touch, value, text, t, key, check, tick }) {
   const data = drill()
   data.map.name = 'Overlaps'
   await load(data)
@@ -118,6 +118,17 @@ async function mapClicks({ js, load, click, select, ready, seekTime, rect, click
   await shared(clickAt)
   await key('Escape')
   assert.equal(await js('document.activeElement.id'), 'board')
+  await click('#play')
+  await clickAt(...point(95))
+  assert.ok(await js('document.querySelector("#player-choices [data-cell]") !== null'))
+  assert.equal(await js('document.getElementById("play").ariaLabel'), t('play'))
+  const held = await value('seek')
+  await tick()
+  assert.ok(Number(held) >= 1500)
+  assert.equal(await value('seek'), held, 'a shared selection pauses a running replay')
+  await key('Escape')
+  await seekTime(1500)
+  await ready()
   await shared(touch)
   await click('#player-choices [data-player="2"]')
   assert.equal(await value('seek'), '1500')
@@ -1077,6 +1088,7 @@ async function lossReview(a) {
     proto.open=function(...args){
       proto.open=open
       this.board.art.weaponCatalog=[{displayName:'Classic',category:'EEquippableCategory::Sidearm',shopData:{cost:0}}]
+      this.catalogs()
       return open.apply(this,args)
     }
   })()`)
@@ -1152,6 +1164,8 @@ async function lossReview(a) {
   })()`), 'return focus stays visible at the restored scroll position')
   assert.ok((await text('review-series')).includes(t('reviewPageCount', 2, 2)))
   assert.ok((await text('review-fight')).includes(t('visibilityUnknown')))
+  await select('#review-trade-filter', 'incomplete')
+  assert.equal(await text('review-fight'), '', 'do not retain fight details from an excluded row')
   await select('#review-page', 'scope')
   await select('#review-round', 'range')
   await select('#review-to', '3')
