@@ -42,7 +42,7 @@ export function initializeControls() {
   for (const item of document.querySelectorAll<HTMLElement>('[data-icon]')) item.innerHTML = svg(item.dataset.icon as Icon)
   select('speeds').replaceChildren(...speeds.map(n => new Option(n + '×', String(n))))
   const tool = (key: Tool | 'undo' | 'clear', hint: MessageKey) =>
-    `<button ${key === 'undo' || key === 'clear' ? 'id' : 'data-tool'}="${key}" data-title="${hint}">
+    `<button ${key === 'undo' || key === 'clear' ? 'id' : 'data-tool'}="${key}" data-label="${key}" data-title="${hint}">
       ${svg(key)}<span data-i18n="${key}"></span></button>`
   el('tools').innerHTML = (Object.keys(tools) as Tool[]).map(k => tool(k, tools[k])).join('') +
     '<hr>' + tool('undo', 'undoHint') + tool('clear', 'clearHint')
@@ -52,8 +52,15 @@ export function initializeControls() {
   translateControls()
 }
 
+export function focusDrawingTool() {
+  const selected = el('tools').querySelector<HTMLButtonElement>('[data-tool][aria-pressed="true"]')
+  selected?.focus({ preventScroll: true })
+  selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
 export function translateControls() {
   translatePage()
+  for (const button of el('tools').querySelectorAll('button')) button.setAttribute('aria-description', button.title)
   for (const option of select('trail').options) {
     if (!option.hasAttribute('data-i18n')) option.textContent = t('seconds', option.value)
   }

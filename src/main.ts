@@ -6,7 +6,7 @@ import { BoardInput } from './board-input.js'
 import type { Layer } from './board.js'
 import { demo, DEMO_ROUND, DEMO_TIME } from './demo.js'
 import { downloadDemo } from './download.js'
-import { applyPreset, initializeControls, Inspector, translateControls } from './controls.js'
+import { applyPreset, focusDrawingTool, initializeControls, Inspector, translateControls } from './controls.js'
 import type { Panel } from './controls.js'
 import type { Tool } from './drawing.js'
 import { Hud } from './hud.js'
@@ -142,13 +142,17 @@ function openPanel(which: Panel, trigger: HTMLElement) {
   if (which === 'review' && inspector.open) coaching.open(trigger.id === 'heat-scope')
   if (which === 'events' && inspector.open) hud.log.filter(undefined, transport.index)
 }
-function drawing(show: boolean) {
+function drawing(show: boolean, moveFocus = false) {
   if (show && maps.calibrating) return
   if (show) { transport.play(false); inspector.show(); showStage() }
   el('tools').hidden = !show
   button('draw').setAttribute('aria-expanded', String(show))
   button('draw').classList.toggle('active', show)
   setTool(show ? 'pen' : 'pan')
+  if (moveFocus) {
+    if (show) focusDrawingTool()
+    else button('draw').focus({ preventScroll: true })
+  }
 }
 async function help() {
   resumeAfterHelp = transport.running ? transport : undefined
@@ -306,10 +310,13 @@ button('zoom-in').onclick = () => centerZoom(1.25)
 button('zoom-out').onclick = () => centerZoom(0.8)
 button('reset').onclick = reset
 button('following').onclick = reset
-button('undo').onclick = () => { board.sketch.undo(transport.index); refresh() }
-button('clear').onclick = () => { board.sketch.clear(transport.index); refresh() }
+for (const action of ['undo', 'clear'] as const) button(action).onclick = () => {
+  board.sketch[action](transport.index)
+  if (!board.sketch.count(transport.index) && document.activeElement === button(action)) focusDrawingTool()
+  refresh()
+}
 button('help').onclick = help
-button('draw').onclick = () => drawing(el('tools').hidden)
+button('draw').onclick = e => drawing(el('tools').hidden, e.detail === 0)
 button('all-kills').onclick = () => { openPanel('events', button('all-kills')); hud.log.filter('kill', transport.index) }
 for (const side of ['attack', 'defend']) {
   button('compact-' + side).onclick = () => {
@@ -411,7 +418,7 @@ window.onkeydown = e => {
     if (pointer.dismiss()) return
     if (maps.calibrating) maps.cancel()
     else if (inspector.open) inspector.close()
-    else if (!el('tools').hidden) drawing(false)
+    else if (!el('tools').hidden) drawing(false, true)
     else reset()
     return
   }

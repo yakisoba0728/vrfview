@@ -380,6 +380,57 @@ async function rawImport({ js, file, t, resize, pointerClick, click, check, fiel
   await resize(1280, 720)
 }
 
+async function addInk({ mouse, rect, check }) {
+  const board = await rect('#board'), x = board.x + board.width / 2, y = board.y + board.height / 2
+  await mouse('mousePressed', x, y)
+  await mouse('mouseMoved', x + 35, y + 12)
+  await mouse('mouseReleased', x + 35, y + 12)
+  await check('!document.getElementById("undo").disabled')
+}
+
+async function drawingTools(a) {
+  const { js, send, resize, key, t, field, click } = a
+  const tools = ['pan', 'pen', 'arrow', 'circle', 'ruler', 'undo', 'clear']
+  for (const size of sizes) {
+    await resize(...size)
+    await js('document.getElementById("draw").focus()')
+    await key('Enter')
+    assert.equal(await js('document.activeElement.dataset.tool'), 'pen')
+    assert.ok(await js('document.activeElement.matches(":focus-visible") && getComputedStyle(document.activeElement).outlineStyle!=="none"'))
+    const { root } = await send('DOM.getDocument')
+    const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '#tools button' })
+    assert.equal(nodeIds.length, tools.length)
+    for (const [i, nodeId] of nodeIds.entries()) {
+      const { nodes } = await send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false })
+      const ax = nodes[0]
+      assert.equal(ax.name.value, t(tools[i]))
+      assert.equal(ax.description.value, t(tools[i] + 'Hint'))
+      if (i < 5) assert.equal(ax.properties.find(p => p.name === 'pressed').value.value, String(i === 1))
+    }
+    assert.ok(await field('undo', 'disabled') && await field('clear', 'disabled'))
+    await addInk(a)
+    await js('document.querySelector("[data-tool=pen]").focus()')
+    for (let i = 2; i < tools.length; i++) {
+      await key('Tab')
+      assert.equal(await js('document.activeElement.dataset.tool || document.activeElement.id'), tools[i])
+      assert.ok(await js(`(()=>{const b=document.activeElement,r=b.getBoundingClientRect()
+        return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()`))
+    }
+    await key('Enter')
+    assert.ok(await field('clear', 'disabled'))
+    assert.equal(await js('document.activeElement.dataset.tool'), 'pen')
+    await key('Escape')
+    assert.ok(await field('tools', 'hidden'))
+    assert.equal(await js('document.activeElement.id'), 'draw')
+    assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'))
+  }
+  await click('#draw')
+  await click('[data-panel="layers"]')
+  assert.equal(await js('document.activeElement.id'), 'close', 'panel transitions retain their own focus destination')
+  await key('Escape')
+  await resize(1280, 720)
+}
+
 async function suite(client, host, lang) {
   const a = actions(client, lang)
   const { send, check, resize, js } = a
@@ -395,6 +446,7 @@ async function suite(client, host, lang) {
   await presets(a)
   await drafts(a)
   await rawImport(a, host, client)
+  await drawingTools(a)
   await client.settled()
   assert.ok(client.control.started > 0)
   assert.deepEqual(host.faults, [], 'No third-party requests, sockets or page errors under ?assets=off')

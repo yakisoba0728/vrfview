@@ -997,3 +997,4 @@ kbd { display: inline-block; min-width: 24px; line-height: 22px; padding: 0 5px;
 #review-pending .presets { margin: 6px 0 0; }
 #review-applied { overflow-wrap: anywhere; }
 .raw-actions button { white-space: normal; overflow-wrap: anywhere; }
+#tools button:focus-visible { outline-offset: -3px; }
