@@ -103,7 +103,7 @@ h1 span { color: var(--mint); }
 .post #clock { color: var(--gold); }
 .actions { gap: 5px; }
 #drop-hint { display: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
-@media (min-width: 1240px) { #map-preview:empty ~ #source.demo + #drop-hint { display: block; } }
+@media (min-width: 1280px) { #map-preview:empty ~ #drop-hint { display: block; } }
 .actions button { min-height: 36px; }
 .actions > button:not(.primary) { color: var(--muted); }
 .actions .primary { padding-inline: 14px; }

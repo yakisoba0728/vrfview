@@ -267,6 +267,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   showStage()
   inspector.show()
   button('save-demo').hidden = !synthetic
+  el('drop-hint').hidden = !synthetic
   preset()
   drawing(false)
   loadAssets(deferImagery)

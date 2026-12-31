@@ -157,6 +157,7 @@ async function session(lang,prefix,index) {
       await choose(path)
       await check(openGrid+' && '+quiet)
       await settled()
+      assert.ok(await js('document.getElementById("drop-hint").hidden'))
       assert.equal(host.rawCount(),0)
       assert.equal(await js('dropResults.starts'),0)
     }
