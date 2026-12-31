@@ -1,8 +1,8 @@
-import { installDecoder, verifyDecoder } from './decoder.mjs'
+import { decoderForBuild, installDecoder } from './decoder.mjs'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
-const decoder = verifyDecoder(process.env.VRFVIEW_WASM_DIR, process.env.VRFVIEW_WASM_BUILD_SHA256)
+const decoder = decoderForBuild(process.env)
 rmSync('dist', { recursive: true, force: true })
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc'], { stdio: 'inherit' })
 const classes = JSON.parse(readFileSync('python/vrfview_bridge/classes.json', 'utf8'))

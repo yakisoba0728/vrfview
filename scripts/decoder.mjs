@@ -1,9 +1,13 @@
-/** Optional, offline packaging. The operator pins the reviewed build.json digest independently. */
+/** Offline packaging. Trust the reviewed manifest pin, never a checksum supplied by the package. */
 import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
+// vrfkit e96b16d251c6ae912751be2aee274c37d632c62f, @vrfkit/browser ABI 1.
+const bundled = fileURLToPath(new URL('../vendor/vrfkit-wasm', import.meta.url))
+const bundledDigest = 'e7b66cdb9a6af49aeb309680c50a7b25ce05e80df222a57e16ec3465adcbee94'
 const policy = JSON.parse(readFileSync(new URL('browser-policy.json', import.meta.url), 'utf8'))
 const binding = 'vrfkit_wasm.js', binary = 'vrfkit_wasm_bg.wasm'
 const notices = ['LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.md', 'vendor/oozextract/LICENSE']
@@ -11,7 +15,7 @@ const files = ['package.json', 'browser-policy.json', binding, binary, 'vrfkit_w
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const matches = (value, fields) => Object.entries(fields).every(([key, field]) => value?.[key] === field)
 function ensure(ok) {
-  if (!ok) throw new Error('Invalid optional decoder package, policy, notices or build digest')
+  if (!ok) throw new Error('Invalid decoder package, policy, notices or build digest')
 }
 
 function packageFiles(directory) {
@@ -33,7 +37,10 @@ function packageFiles(directory) {
 }
 
 export function verifyDecoder(directory, digest) {
-  if (!directory && !digest) return
+  if (directory === undefined && digest === undefined) {
+    directory = bundled
+    digest = bundledDigest
+  }
   ensure(directory && /^[a-f0-9]{64}$/.test(digest))
   const data = packageFiles(directory)
   ensure(hash(data.get('build.json')) === digest)
@@ -66,6 +73,18 @@ export function verifyDecoder(directory, digest) {
   ensure(WebAssembly.validate(data.get(binary)))
   return data
 }
+
+export function decoderForBuild({ VRFVIEW_WASM_DIR, VRFVIEW_WASM_BUILD_SHA256, VRFVIEW_WASM_DISABLE }) {
+  if (VRFVIEW_WASM_DISABLE === '1') return
+  ensure(VRFVIEW_WASM_DISABLE === undefined || VRFVIEW_WASM_DISABLE === '0')
+  if ((VRFVIEW_WASM_DIR === undefined) !== (VRFVIEW_WASM_BUILD_SHA256 === undefined)) {
+    throw new Error('Set VRFVIEW_WASM_DIR and VRFVIEW_WASM_BUILD_SHA256 together')
+  }
+  return verifyDecoder(VRFVIEW_WASM_DIR, VRFVIEW_WASM_BUILD_SHA256)
+}
+
+// Give the tracked-file audit only the verified manifest, ignoring all build overrides.
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.stdout.write(verifyDecoder().get('build.json'))
 
 export function installDecoder(dest, data, html) {
   const write = (file, bytes) => {

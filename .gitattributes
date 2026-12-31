@@ -1,0 +1,5 @@
+# Preserve the exact bytes covered by the decoder manifest on every checkout.
+/vendor/vrfkit-wasm/** -text
+/vendor/vrfkit-wasm/THIRD-PARTY-NOTICES.md -whitespace
+# Preserve native JSON byte comparisons even on CRLF checkouts.
+/tests/fixtures/wasm-native.json text eol=lf

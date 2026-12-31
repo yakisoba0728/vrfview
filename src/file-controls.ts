@@ -36,30 +36,51 @@ export function fileControls(handlers: FileHandlers) {
     }
   }
 
-  let depth = 0
   const drop = el('drop')
+  // Native file drags hide filenames until drop. Track the latest target so
+  // leaving a child after entering its sibling cannot flicker the overlay.
+  let hovered: EventTarget | null = null
+  let expiry = 0
   function clear() {
-    depth = 0
+    clearTimeout(expiry)
+    hovered = null
+    if (drop.hidden) return
+    drop.hidePopover?.()
     drop.hidden = true
   }
-  window.addEventListener('dragenter', e => {
+  function hover(e: DragEvent) {
     if (!e.dataTransfer?.types.includes('Files')) return
     e.preventDefault()
-    depth++
+    e.dataTransfer.dropEffect = 'copy'
+    hovered = e.target
+    // A canceled OS drag can stop sending dragover without a final leave or end.
+    clearTimeout(expiry)
+    expiry = window.setTimeout(clear, 1500)
+    if (!drop.hidden) return
     drop.hidden = false
-  })
-  window.addEventListener('dragover', e => e.preventDefault())
-  window.addEventListener('dragleave', () => {
-    if (depth > 0) depth--
-    if (!depth) drop.hidden = true
-  })
-  window.addEventListener('dragend', clear)
+    drop.showPopover?.()
+  }
+  window.addEventListener('dragenter', hover, true)
+  window.addEventListener('dragover', hover, true)
+  window.addEventListener('dragleave', e => {
+    if (e.relatedTarget instanceof Node && document.contains(e.relatedTarget)) return
+    if (e.target === hovered || e.target === window || e.target === document) clear()
+  }, true)
+  window.addEventListener('dragend', clear, true)
   window.addEventListener('blur', clear)
+  window.addEventListener('pagehide', clear)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clear() })
+  window.addEventListener('keydown', e => {
+    if (!drop.hidden && e.key === 'Escape') {
+      e.preventDefault()
+      clear()
+    }
+  }, true)
   window.addEventListener('drop', e => {
     e.preventDefault()
     clear()
     open(Array.from(e.dataTransfer?.files ?? []))
-  })
+  }, true)
 }
 
 type StripState = Omit<Status, 'stage'> & {

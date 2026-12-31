@@ -39,6 +39,7 @@ _EVENTS = _names(
     "kill damage revive shot plant planting defuse defusing explode carry drop switch progress fuse "
     "ability ultimate blind"
 )
+_RESULTS = _names("elimination defuse detonation time_expired cheat surrendered round_outcome_count invalid")
 _STATES = _names(
     "hp overheal armor armorType regenPool credits weapon equippedSlot magazineAmmo reserveAmmo "
     "reloading ult assists"
@@ -52,6 +53,9 @@ _LAYERS = (
     )
 )
 _DIAGNOSTICS = _names(
+    "actor_closed ambiguous_actor_lifecycle ambiguous_player_state event_time_lifecycle_boundary "
+    "event_time_mapping_boundary lifecycle_time_regression no_prior_actor_open no_prior_player_state "
+    "non_character_actor null_player_state null_reference untyped_player_state "
     "ambiguousCastClock ambiguousKillDamage ambiguousPawns conflictingTeam damageWithoutPlayer duplicateTimes "
     "estimatedCastTime invalidAction invalidCastOffset invalidDefuseSection invalidFirearm invalidFuse "
     "invalidInventory invalidPhaseOrder invalidPose invalidProgress invalidReset invalidShield invalidTimer "
@@ -161,10 +165,7 @@ def _rounds(rounds, players):
             end = value
         _check(row["end"] > row["start"])
         _check(all(row[k] in _TEAMS for k in ("attack", "winner") if k in row))
-        _check(
-            row.get("result", "elimination")
-            in ("elimination", "detonation", "defuse", "time_expired", "surrendered", "cheat")
-        )
+        _check("result" not in row or row["result"] in _RESULTS)
         _check(all(type(row[k]) is bool for k in ("scoreAward", "hasPlayedResult") if k in row))
         _check(not (row.get("scoreAward") and row.get("hasPlayedResult")))
         seen = set()

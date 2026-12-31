@@ -3,10 +3,10 @@ import type { Failure, Phase, Status } from './types.js'
 
 export const rawMessages = {
   loading: ['Loading the local replay decoder…', '이 기기에서 사용할 리플레이 디코더를 불러오는 중입니다…'],
-  decode: ['Preparing the two passes…', '두 단계의 분석을 준비하는 중입니다…'],
-  evidence: ['Pass 1 of 2 · Round data · {0}%', '1/2단계 · 라운드 정보 · {0}%'],
-  motion: ['Pass 2 of 2 · Movement · {0}%', '2/2단계 · 이동 기록 · {0}%'],
-  build: ['Assembling the replay…', '리플레이 구성 중…'],
+  decode: ['Preparing the replay…', '리플레이 준비 중…'],
+  evidence: ['1/3 · Round data · {0}%', '1/3단계 · 라운드 정보 · {0}%'],
+  motion: ['2/3 · Movement · {0}%', '2/3단계 · 이동 기록 · {0}%'],
+  build: ['3/3 · Assembling the replay…', '3/3단계 · 리플레이 구성 중…'],
   handoff: ['Transferring the replay for checks…', '검증을 위해 리플레이 전송 중…'],
   validate: ['Validating the replay…', '리플레이 검증 중…'],
   3: ['The .vrf file is incomplete or has an invalid format.', '.vrf 파일의 내용이 일부 없거나 형식이 올바르지 않습니다.'],

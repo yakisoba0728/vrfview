@@ -1,3 +1,4 @@
+import hashlib
 import unittest
 from pathlib import Path
 
@@ -26,3 +27,15 @@ class RuntimeSourceTests(unittest.TestCase):
     def test_generated_package_is_excluded_even_when_files_are_tiny(self):
         for name in ("package.tgz", "binary.wasm", "vrfkit_wasm.js", "vrfkit_wasm_bg.wasm.d.ts"):
             self.assertEqual(inspect(Path(name), b"x"), ["replay, media or local data file"])
+
+    def test_only_the_pinned_decoder_files_in_the_bundled_package_are_admitted(self):
+        root = Path("vendor/vrfkit-wasm")
+        for name in ("vrfkit_wasm.js", "vrfkit_wasm.d.ts", "vrfkit_wasm_bg.wasm", "vrfkit_wasm_bg.wasm.d.ts"):
+            path = root / name
+            content = (Path(__file__).resolve().parents[2] / path).read_bytes()
+            digest = hashlib.sha256(content).hexdigest()
+            self.assertEqual(inspect(path, content, digest), [])
+            self.assertTrue(inspect(path, content))
+            self.assertTrue(inspect(path, content + b"x", digest))
+            self.assertTrue(inspect(Path("elsewhere") / name, content, digest))
+        self.assertTrue(inspect(root / "other.wasm", b"x", hashlib.sha256(b"x").hexdigest()))

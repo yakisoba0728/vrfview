@@ -25,6 +25,21 @@ test('every native agent code has matching English and Korean labels in the brid
   }
 })
 
+test('all native diagnostic counters have a named entry in Korean and English replay details', () => {
+  const data = anonymous()
+  data.provenance.diagnostics = {
+    ...Object.fromEntries(policy.keys.diagnostics.map(key => [key, 1])),
+    ...data.provenance.diagnostics,
+  }
+  validateDirect(data)
+  for (const lang of ['ko', 'en']) {
+    setLanguage(lang)
+    const html = details(data.provenance, 0, false, 'direct-vrf').split('<pre>')[0]
+    assert.ok(!html.includes(t('otherIssues')))
+    for (const key of policy.keys.diagnostics.filter(key => key.includes('_'))) assert.ok(html.includes(t(key)))
+  }
+})
+
 test('direct mode accepts every pinned build and catalog map while keeping exact native coverage', () => {
   const data = anonymous()
   for (const build of [null, ...policy.builds]) {

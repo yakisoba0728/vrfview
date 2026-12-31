@@ -21,9 +21,11 @@ npm run dev
 
 Open [the viewer on localhost](http://127.0.0.1:4173/). **한국어 / EN** changes the interface and game catalogue language during playback. An explicit [Korean](http://127.0.0.1:4173/?lang=ko) or [English](http://127.0.0.1:4173/?lang=en) query takes priority over the saved `vrfview:lang` preference. Otherwise, a Korean browser starts in Korean and other browsers start in English.
 
-For **zero external requests from the first page load**, use [the offline view](http://127.0.0.1:4173/?assets=off). Otherwise the viewer loads game artwork by default. Toggle it in **More → Game artwork**. The setting persists in this browser. Explicit URL settings take priority at page load. If they conflict, `assets=off` wins. Changing the setting updates any explicit URL override.
+The viewer starts with **zero external requests** in a fresh browser. Game artwork is opt-in under **More → Game artwork**. The setting persists, and [the offline view](http://127.0.0.1:4173/?assets=off) overrides a saved preference. Explicit URL settings take priority at page load. If they conflict, `assets=off` wins. Each direct `.vrf` import starts with artwork off for that replay, even if another match used it. You can enable artwork again in More.
 
-For a standalone build, run `npm run build`. Serve the whole `dist/` directory over HTTP, including `LICENSE` and `NOTICE.md` linked from **More → About vrfview**. Both scenarios work offline. The viewer has no runtime npm dependencies. The [optional local decoder](docs/LOCAL_IMPORT.md) is a separately verified build input.
+Drop **one original `.vrf`** anywhere in the window or choose **Open replay**. The [bundled decoder](docs/LOCAL_IMPORT.md) runs locally in a worker. It loads only after you choose a replay and confirm any large-file prompt. No Rust installation or separate decoder download is needed.
+
+For a standalone build, run `npm run build`. Serve the whole `dist/` directory over HTTP, including `wasm/`, `licenses/`, `LICENSE` and `NOTICE.md`. Both scenarios work offline. The viewer has no runtime npm dependencies. Build and dev verify the pinned offline package from vrfkit `e96b16d2` before installing it. See the [deployment guide](docs/LOCAL_IMPORT.md#bundled-decoder-and-overrides) for overrides and `VRFVIEW_WASM_DISABLE=1`.
 
 ```sh
 python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
@@ -48,6 +50,10 @@ With dependencies already installed you can substitute `python python/vrfview_pa
 # Pack an existing export directly.
 vrfview-pack --export "$WORK/export" --out "$WORK/review.vrfview.json.gz"
 
+# Keep the native 12 Hz main-stream output, without a temporary export.
+vrfview-pack --vrf "$WORK/input.vrf" --vrfkit "$VRFKIT/target/release/vrfkit" \
+  --backend cli --out "$WORK/native.vrfview.json"
+
 # Add verified views to an existing export.
 vrfview-pack --export "$WORK/export" --tools "$VRFKIT/tools" \
   --out "$WORK/analysis.vrfview.json.gz"
@@ -64,6 +70,7 @@ vrfview-pack --vrf "$WORK/input.vrf" --vrfkit "$VRFKIT/target/release/vrfkit" \
 | Option | Behaviour |
 | --- | --- |
 | `--export DIR` or `--vrf FILE` | Choose one. The replay route runs `vrfkit export` with checkpoints. `--vrfkit PATH` selects the executable, defaulting to `vrfkit` on PATH. |
+| `--backend cli\|py\|auto` | For `--vrf`, validate and preserve the redacted native output. `auto` prefers the optional Python binding and uses the CLI if the binding is unavailable. Omit `--tools`, `VRFKIT_TOOLS` and `--review` for this route. |
 | `--tools DIR` | Run [trusted upstream extractors](docs/BUNDLE_SCHEMA.md#source-coverage) in temporary directories. Defaults to `VRFKIT_TOOLS` when set. The packer never downloads tools. |
 | `--review` | Include [optional evidence](docs/REVIEW.md) from trusted tools. Requires `--tools` or `VRFKIT_TOOLS`. Use Python 3.11+ with current upstream tools. |
 | `--hz N` | Integer from 0 to 1000. The default 12 Hz bins preserve observed timestamps, XYZ, yaw, pitch and discontinuities. Zero keeps every distinct valid time after filtering. |
@@ -78,26 +85,27 @@ For the most complete review, use checkpoints, `--tools` and `--review`. This ad
 
 | Select together | What the viewer can recover |
 | --- | --- |
-| One local `*.vrf` | [Optional browser decoder](docs/LOCAL_IMPORT.md). Confirm at 48 MiB, use native conversion above 64 MiB. No raw URLs or outer gzip wrappers. |
+| One local `*.vrf` | [Built-in browser decoder](docs/LOCAL_IMPORT.md). Confirm at 48 MiB, use native conversion above 64 MiB. No raw URLs or outer gzip wrappers. |
 | `*.vrfview.json` or `*.vrfview.json.gz` | The [v1 contract](docs/BUNDLE_SCHEMA.md), validated in a worker before playback. Gzip is detected by its magic bytes. |
 | Valplay `manifest.json`, `events.ndjson` and `movement.ndjson` | Ownership, movement, server events and supported property and combat records. Include the matching `net_guids.jsonl` for equipment class lookups. Include both `net_guids.jsonl` and `fields.jsonl` for typed changes such as shield balances and repeated same-tick writes. |
 | `movement.jsonl` with optional `events.jsonl`, `actors.jsonl`, `fields.jsonl`, `net_guids.jsonl` and export `manifest.json` | Streamed vrfkit tables. Supply all five tables for the most coverage. Without player ownership, moving actors appear as independent anonymous paths. |
 
 Older v1 files still open. Files with explicit Spike timer or checkpoint clears need reader `0d446a8` or later. See [reader compatibility](docs/BUNDLE_SCHEMA.md#vrfview-replay-bundle-v1).
 
-The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Use the Python packer for Parquet. Direct `.vrf` import also shows partial coverage. The optional module uses the native main stream and skips checkpoints. **Cancel** keeps the current replay and drawings. The source-only build shows a local CLI command when the decoder is absent.
+The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Use the Python packer for Parquet. Direct `.vrf` import also shows partial coverage. It uses the native main stream and skips checkpoints. **Cancel** or **Escape** keeps the current replay and drawings. If decoding is disabled or blocked, the viewer shows a local CLI command.
 
-**브라우저에서 직접 열기** · [선택 디코더](docs/LOCAL_IMPORT.md)를 포함한 빌드에서 원본 `.vrf` 하나를 여세요. 48 MiB부터 확인이 필요하며 64 MiB를 넘으면 로컬 명령으로 변환하세요. **취소**하면 기존 경기와 그림이 유지됩니다. 체크포인트와 일부 효과는 직접 열기에 포함되지 않습니다. `?assets=off`로 열면 외부 요청이 없습니다.
+**브라우저에서 직접 열기** · 원본 `.vrf` 파일 하나를 창 어디에나 놓거나 **리플레이 열기**를 누르세요. [내장 디코더](docs/LOCAL_IMPORT.md)는 파일을 열 때만 불러옵니다. 48 MiB부터 확인이 필요하며 64 MiB를 넘으면 로컬 명령으로 변환하세요. **취소**하거나 **Esc**를 누르면 기존 경기와 그림이 유지됩니다. 체크포인트와 일부 효과는 직접 열기에 포함되지 않습니다. `?assets=off`로 열면 외부 요청이 없습니다.
 
 For typed Valplay imports, keep the Valplay manifest and use the complete registry and field schemas from the same export. The viewer checks column encodings, values and adapter row counts. It requires a matching nonzero player or equipment handoff, consistent final bindings and matching damage calls before replacing grouped records. If the companions fail these checks, open the three Valplay files alone for grouped playback. A verified registry can also be used without the fields table.
 
-Generate the two interchange formats with the upstream tools when needed.
+For the two interchange formats, run the current `vrfkit_tools` commands from a trusted checkout with Python 3.11+, PyArrow and NumPy. The 24 adapters under `tools/` are for the bridge and must stay beside their matching `vrfkit_tools/` package. With `--review` the packer supports all 20 Review v1 families, including the reserved `lastSeen` family, which stays unavailable without verified observations.
 
 ```sh
-python "$VRFKIT/tools/to_valplay_bundle.py" "$WORK/export" -o "$WORK/valplay"
+cd "$VRFKIT"
+python -B -m vrfkit_tools valplay "$WORK/export" --out "$WORK/valplay"
 for table in net_guids actors events fields movement
 do
-  python "$VRFKIT/tools/export_jsonl.py" --export "$WORK/export" \
+  python -B -m vrfkit_tools jsonl --export "$WORK/export" \
     --table "$table" --out "$WORK/$table.jsonl"
 done
 ```
@@ -162,7 +170,7 @@ Most game maps align automatically. Some Team Deathmatch maps have a minimap ima
 
 ## Runtime imagery and rights
 
-[Valorant-API](https://valorant-api.com/) is an unofficial data service. The viewer requests seven fixed public catalogues in `en-US` or `ko-KR`. It matches the replay to these records locally and uses only the matching PNGs from `media.valorant-api.com`.
+[Valorant-API](https://valorant-api.com/) is an unofficial data service. When you enable game artwork, the viewer requests seven fixed public catalogues in `en-US` or `ko-KR`. It matches the replay to these records locally and uses only the matching PNGs from `media.valorant-api.com`.
 
 | Catalogue | On screen |
 | --- | --- |
@@ -193,7 +201,7 @@ The original viewer controls, code and fictional scenarios are [Apache-2.0](LICE
 | `src/geometry.ts`, `src/terrain.ts`, `src/heat.ts` | World transforms, occupancy contours, elevation and density |
 | `src/coaching/` | Filtered review, heatmaps, economy, trades, comparisons, view codes and frame export |
 | `src/review/` | Validation, time-indexed evidence, map annotations and inspector |
-| `src/wasm-drop/` | Optional local conversion, worker handoff and validation |
+| `src/wasm-drop/`, `vendor/vrfkit-wasm/` | Lazy local conversion, worker handoff, validation and pinned offline decoder |
 | `src/board.ts`, `src/board-input.ts`, `src/markers.ts`, `src/effects.ts`, `src/drawing.ts` | Canvas, hit testing, overlays and per-round drawings |
 | `src/assets.ts`, `src/catalog.ts`, `src/names.ts`, `src/map-controls.ts` | Runtime imagery, catalogue matching, local storage and calibration |
 | `src/i18n.ts`, `src/descriptions.ts`, `src/controls.ts`, `src/reference.ts`, `src/details.ts` | Korean and English text, tooltips, agent and equipment references, legend and replay information |

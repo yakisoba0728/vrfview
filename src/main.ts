@@ -36,8 +36,9 @@ let animation = 0, toastTimeout = 0
 let imageryDirty = false
 let pointer: BoardInput, utility: UtilityLayers, bookmarks: BookmarkControls
 const assetKey = 'vrfview:runtime-imagery'
-let assetsEnabled = !query.getAll('assets').includes('off')
-try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) !== 'off' } catch { /* Optional browser store. */ }
+let assetsEnabled = query.getAll('assets').includes('on') && !query.getAll('assets').includes('off')
+try { if (!query.has('assets')) assetsEnabled = localStorage.getItem(assetKey) === 'on' } catch { /* Optional browser store. */ }
+let localOnly = false
 
 setLanguage(initialLanguage(query))
 const boardInspect = new DeferredInspect(refresh, follow, () => message('inspectUnavailable'))
@@ -213,14 +214,14 @@ function loadAssets(defer = false) {
   reference?.clearGuide()
   board.art.dispose()
   const art = board.art = new Art()
-  input('assets').checked = assetsEnabled
+  input('assets').checked = assetsEnabled && !localOnly
   const changed = () => {
     if (board.art !== art) return
     coaching.catalogs()
     imageryDirty = true
     refresh()
   }
-  if (assetsEnabled && !defer) void art.load(board.replay.data, changed)
+  if (assetsEnabled && !localOnly && !defer) void art.load(board.replay.data, changed)
   changed()
 }
 
@@ -237,6 +238,8 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   pointer?.dispose()
   board?.dispose()
   board = next
+  // A prior artwork preference must never cause a request for a newly dropped recording.
+  localOnly = origin === 'direct-vrf'
   board.resize()
   const start = synthetic ? data.rounds[DEMO_ROUND].start + DEMO_TIME : roundEntry(data.rounds[0])
   board.hideResults = input('hide-results').checked
@@ -264,6 +267,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   showStage()
   inspector.show()
   button('save-demo').hidden = !synthetic
+  el('drop-hint').hidden = !synthetic
   preset()
   drawing(false)
   loadAssets(deferImagery)
@@ -325,7 +329,12 @@ const handoff = new BundleHandoff({
 })
 
 fileControls({
-  replay: files => { handoff.close(); reader.read(files) },
+  replay: files => {
+    dialog.close()
+    handoff.close()
+    el('event-jumps').hidePopover?.()
+    reader.read(files)
+  },
   image: file => maps.open(file).then(syncLayers),
   calibration: file => maps.import(file),
   error,
@@ -387,6 +396,7 @@ input('assets').onchange = () => {
   const toggle = input('assets'), mode = toggle.checked ? 'on' : 'off'
   // Never start a remote request while an explicit offline override is still in the URL.
   assetsEnabled = updateOverride('assets', mode) && toggle.checked
+  localOnly = false
   toggle.checked = assetsEnabled
   try { localStorage.setItem(assetKey, assetsEnabled ? 'on' : 'off') } catch { /* session-only */ }
   loadAssets()
@@ -516,7 +526,7 @@ document.addEventListener('visibilitychange', () => transport.resumeClock())
 window.addEventListener('pagehide', () => { handoff.close(); reader.cancel() })
 window.addEventListener('pageshow', e => { if (e.persisted) showAfterLoadError() })
 window.addEventListener('online', () => {
-  if (assetsEnabled && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
+  if (assetsEnabled && !localOnly && ['fallback', 'partial'].includes(board.art.status)) loadAssets()
 })
 new ResizeObserver(() => { board.resize(); maps.resize(); refresh() }).observe(canvas)
 // HUD layout can change after painting, including on a paused frame.

@@ -14,9 +14,8 @@ vrfview is an independent fan project using assets owned by Riot Games.
 Riot Games does not endorse or sponsor this project.
 See [Riot's Legal Jibber Jabber policy](https://www.riotgames.com/en/legal).
 
-The public browser output policy is derived from the vrfkit native projection
-and catalogs, used under Apache-2.0. The optional local decoder is distributed
-only in builds that include a verified vrfkit browser package. In those builds
-see `licenses/vrfkit/LICENSE`, `licenses/vrfkit/NOTICE.md`,
-`licenses/vrfkit/vendor/oozextract/LICENSE` and
-`licenses/vrfkit/THIRD-PARTY-NOTICES.md` for its license and attributions.
+The public browser output policy and bundled @vrfkit/browser 0.9.0 decoder
+come from vrfkit (revision e96b16d2), used under Apache-2.0. See
+`vendor/vrfkit-wasm/` in the source tree or `licenses/vrfkit/` in the
+default distribution for the decoder's `LICENSE`, `NOTICE.md`,
+`vendor/oozextract/LICENSE` and `THIRD-PARTY-NOTICES.md`.
