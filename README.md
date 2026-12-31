@@ -1,6 +1,9 @@
-# vrfview
+# vrfview — Offline 2D VALORANT `.vrf` Replay Viewer
 
-A 2D tactical replay viewer for [vrfkit](https://github.com/yakisoba0728/vrfkit). Open a local match, follow a player, inspect a fight or draw a route on a round. The browser renders the replay using TypeScript and Canvas 2D. There is no replay backend.
+A zero-backend, offline-first 2D tactical VALORANT `.vrf` replay viewer powered by [vrfkit](https://github.com/yakisoba0728/vrfkit) (Rust/WASM). Drop a local `.vrf` file directly in the browser to play back rounds, follow players, inspect fights, or draw tactical routes on Canvas 2D — no server upload and no Rust install required.
+
+- **Live viewer (zero install, local `.vrf` drag & drop):** [https://yakisoba0728.github.io/vrfview/](https://yakisoba0728.github.io/vrfview/) · [한국어 바로 열기](https://yakisoba0728.github.io/vrfview/?lang=ko)
+- **Ecosystem:** Powered by [vrfkit](https://github.com/yakisoba0728/vrfkit) (VALORANT `.vrf` replay parser) · pairs with [vrfscout](https://github.com/yakisoba0728/vrfscout) (scouting & MCP), [vrfclip](https://github.com/yakisoba0728/vrfclip) (highlights & OBS), and [vrfhub](https://github.com/yakisoba0728/vrfhub) (self-hosted replay portal).
 
 **Try the demo first.** The viewer opens on a fictional Bind post-plant with ten players and 26 rounds. Press **Space** to play. Click a kill in the feed to see the hit, then press **B** to replay the preceding three seconds. Click a player to follow. **?** explains the map and shortcuts. Choose **More → Download this demo** for a portable v1 file. The original three-site Foundry scenario is available under **More → Open the Foundry demo** or `?demo=foundry`.
 
