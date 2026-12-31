@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { installDecoder, verifyDecoder } from '../scripts/decoder.mjs'
+import { decoderForBuild, installDecoder, verifyDecoder } from '../scripts/decoder.mjs'
 import policy from '../dist/wasm-drop/policy.js'
 
 const hash = data => createHash('sha256').update(data).digest('hex')
@@ -49,14 +49,38 @@ function sample(ctx,edit=()=>{}) {
   return [root,hash(manifest)]
 }
 
-test('the default build carries a no-network unavailable binding and omits optional notice links', ctx=>{
+test('the offline default installs the pinned browser release, original notices and no other package files', ctx=>{
+  const root=temp(ctx), data=decoderForBuild({})
+  assert.equal(data.size,11)
+  assert.equal(JSON.parse(data.get('build.json')).commit,'e96b16d251c6ae912751be2aee274c37d632c62f')
+  assert.deepEqual(data.get('browser-policy.json'),bytes('scripts/browser-policy.json'))
+  installDecoder(root,data,bytes('web/index.html').toString())
+  assert.match(readFileSync(join(root,'wasm-drop/binding.js'),'utf8'),/export const installed = true/)
+  assert.deepEqual(readdirSync(join(root,'wasm')).sort(),['vrfkit_wasm.js','vrfkit_wasm_bg.wasm'])
+  for (const name of ['vrfkit_wasm.js','vrfkit_wasm_bg.wasm']) {
+    assert.deepEqual(readFileSync(join(root,'wasm',name)),bytes('vendor/vrfkit-wasm/'+name))
+  }
+  for (const name of notices) assert.deepEqual(readFileSync(join(root,'licenses/vrfkit',name)),data.get(name))
+})
+
+test('explicitly disabling the decoder emits an unavailable binding and omits optional notice links', ctx=>{
   const root=temp(ctx)
-  const data=verifyDecoder()
+  const data=decoderForBuild({VRFVIEW_WASM_DISABLE:'1'})
   assert.equal(data,undefined)
   installDecoder(root,data,bytes('web/index.html').toString())
   assert.equal(readFileSync(join(root,'wasm-drop/binding.js'),'utf8'),'export const installed = false\n')
   assert.doesNotMatch(readFileSync(join(root,'index.html'),'utf8'),/licenses\/vrfkit/)
   assert.ok(!existsSync(join(root,'wasm')))
+})
+
+test('overrides require the reviewed package and its independent digest together', ctx=>{
+  const [directory,digest]=sample(ctx)
+  const env={VRFVIEW_WASM_DIR:directory,VRFVIEW_WASM_BUILD_SHA256:digest}
+  assert.deepEqual(decoderForBuild(env),verifyDecoder(directory,digest))
+  for (const bad of [{VRFVIEW_WASM_DIR:directory},{VRFVIEW_WASM_BUILD_SHA256:digest},
+    {VRFVIEW_WASM_DIR:'',VRFVIEW_WASM_BUILD_SHA256:''},{...env,VRFVIEW_WASM_BUILD_SHA256:'0'.repeat(64)}]) {
+    assert.throws(()=>decoderForBuild(bad))
+  }
 })
 
 test('an independently pinned local package copies only the reviewed modules and original notices', ctx=>{

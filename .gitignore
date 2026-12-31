@@ -11,6 +11,10 @@ out/
 vrfkit_wasm.js
 vrfkit_wasm.d.ts
 vrfkit_wasm_bg.wasm.d.ts
+!/vendor/vrfkit-wasm/vrfkit_wasm.js
+!/vendor/vrfkit-wasm/vrfkit_wasm.d.ts
+!/vendor/vrfkit-wasm/vrfkit_wasm_bg.wasm
+!/vendor/vrfkit-wasm/vrfkit_wasm_bg.wasm.d.ts
 *.vrfview.json
 *.vrfview.json.gz
 *.parquet

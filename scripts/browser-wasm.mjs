@@ -316,7 +316,8 @@ async function session(lang,prefix,index) {
       }
       const href=await js('document.querySelector("a[data-i18n=rawNotices]").href')
       assert.equal(href,host.base+prefix+'licenses/vrfkit/THIRD-PARTY-NOTICES.md')
-      assert.ok(await js('fetch('+JSON.stringify(href)+').then(async r=>r.ok && (await r.text()).includes("Third-party"))'))
+      const notices=await js('fetch('+JSON.stringify(href)+').then(async r=>r.ok && r.text())')
+      assert.ok(notices===readFileSync('dist/licenses/vrfkit/THIRD-PARTY-NOTICES.md','utf8'),'complete decoder notices')
     }
     await click('#language')
     assert.ok((await js('document.getElementById("provenance").textContent')).includes(format(lang==='ko'?'en':'ko','rawScope')))
