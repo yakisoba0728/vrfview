@@ -48,6 +48,10 @@ With dependencies already installed you can substitute `python python/vrfview_pa
 # Pack an existing export directly.
 vrfview-pack --export "$WORK/export" --out "$WORK/review.vrfview.json.gz"
 
+# Keep the native 12 Hz main-stream output, without a temporary export.
+vrfview-pack --vrf "$WORK/input.vrf" --vrfkit "$VRFKIT/target/release/vrfkit" \
+  --backend cli --out "$WORK/native.vrfview.json"
+
 # Add verified views to an existing export.
 vrfview-pack --export "$WORK/export" --tools "$VRFKIT/tools" \
   --out "$WORK/analysis.vrfview.json.gz"
@@ -64,6 +68,7 @@ vrfview-pack --vrf "$WORK/input.vrf" --vrfkit "$VRFKIT/target/release/vrfkit" \
 | Option | Behaviour |
 | --- | --- |
 | `--export DIR` or `--vrf FILE` | Choose one. The replay route runs `vrfkit export` with checkpoints. `--vrfkit PATH` selects the executable, defaulting to `vrfkit` on PATH. |
+| `--backend cli\|py\|auto` | For `--vrf`, validate and preserve the redacted native output. `auto` prefers the optional Python binding and uses the CLI if the binding is unavailable. Omit `--tools`, `VRFKIT_TOOLS` and `--review` for this route. |
 | `--tools DIR` | Run [trusted upstream extractors](docs/BUNDLE_SCHEMA.md#source-coverage) in temporary directories. Defaults to `VRFKIT_TOOLS` when set. The packer never downloads tools. |
 | `--review` | Include [optional evidence](docs/REVIEW.md) from trusted tools. Requires `--tools` or `VRFKIT_TOOLS`. Use Python 3.11+ with current upstream tools. |
 | `--hz N` | Integer from 0 to 1000. The default 12 Hz bins preserve observed timestamps, XYZ, yaw, pitch and discontinuities. Zero keeps every distinct valid time after filtering. |
@@ -91,13 +96,14 @@ The interchange routes show **Partial replay**. They sample movement at 12 Hz an
 
 For typed Valplay imports, keep the Valplay manifest and use the complete registry and field schemas from the same export. The viewer checks column encodings, values and adapter row counts. It requires a matching nonzero player or equipment handoff, consistent final bindings and matching damage calls before replacing grouped records. If the companions fail these checks, open the three Valplay files alone for grouped playback. A verified registry can also be used without the fields table.
 
-Generate the two interchange formats with the upstream tools when needed.
+For the two interchange formats, run the current `vrfkit_tools` commands from a trusted checkout with Python 3.11+, PyArrow and NumPy. The 24 adapters under `tools/` are for the bridge and must stay beside their matching `vrfkit_tools/` package. With `--review` the packer supports all 20 Review v1 families, including the reserved `lastSeen` family, which stays unavailable without verified observations.
 
 ```sh
-python "$VRFKIT/tools/to_valplay_bundle.py" "$WORK/export" -o "$WORK/valplay"
+cd "$VRFKIT"
+python -B -m vrfkit_tools valplay "$WORK/export" --out "$WORK/valplay"
 for table in net_guids actors events fields movement
 do
-  python "$VRFKIT/tools/export_jsonl.py" --export "$WORK/export" \
+  python -B -m vrfkit_tools jsonl --export "$WORK/export" \
     --table "$table" --out "$WORK/$table.jsonl"
 done
 ```

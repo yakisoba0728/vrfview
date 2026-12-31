@@ -302,6 +302,25 @@ class NativeCliTests(unittest.TestCase):
             self.source.write_bytes(json.dumps(doc).encode())
             self.assertEqual(self.invoke(), 0 if value == 2 and type(value) is int else 2)
 
+    def test_current_native_policy_counters_and_round_codes(self):
+        policy = json.loads(
+            (Path(__file__).resolve().parents[2] / "scripts/browser-policy.json").read_bytes()
+        )
+        doc = document()
+        diagnostics = doc["provenance"]["diagnostics"]
+        diagnostics.update(dict.fromkeys(policy["keys"]["diagnostics"], 1))
+        for result in policy["results"]:
+            doc["rounds"][0]["result"] = result
+            self.source.write_bytes(json.dumps(doc).encode())
+            self.assertEqual(self.invoke(), 0, result)
+
+    def test_lifecycle_diagnostics_require_anonymous_nonnegative_integer_counts(self):
+        doc = document()
+        for invalid in (-1, True, "private-canary"):
+            doc["provenance"]["diagnostics"]["actor_closed"] = invalid
+            self.source.write_bytes(json.dumps(doc).encode())
+            self.assertEqual(self.invoke(), 2)
+
     def test_rejects_private_or_inconsistent_documents(self):
         for path, value in (
             ("version", True),
@@ -325,6 +344,7 @@ class NativeCliTests(unittest.TestCase):
             ("players.0.agent", "private-canary"),
             ("players.0.subject", "private-canary"),
             ("rounds.0.end", 0),
+            ("rounds.0.result", "private-canary"),
             ("tracks.0.samples", [0]),
             ("states.0.p", 3),
             ("events.0.weapon", "private-canary"),
