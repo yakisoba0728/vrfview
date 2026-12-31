@@ -57,6 +57,8 @@ The decoder may need several hundred MiB of memory. It reads a nameless Blob in 
 
 Only a complete, separate JSON buffer of at most 32 MiB can cross the private worker channel. The decoder terminates before the validation worker parses the bytes. It checks the public v1 contract, the stricter native allowlist and counts. Limits include 64 players, 256 rounds, 384,000 retained positions, 4,096 reset gaps, 128,000 state changes, 65,536 events and 16,384 loadouts. No truncated match is installed.
 
-Run `npm test` and `npm run test:browser:wasm` for synthetic failure, cancellation, storage and rendering checks. With the verified package variables set, point `VRFKIT_SYNTH_DIR` at the private output directory of the producer’s synthetic fixture tests. The same browser command also compares the real decoder with both native goldens. Keep the fixture directory outside the HTTP root and remove it afterward.
+Run `npm test` and `npm run test:browser:wasm`. Chromium tests the bundled decoder with generated plain and compressed streams, checks the exact JSON bytes against a native 12 Hz baseline before transfer, then checks the validated bundle and playback. It also exercises failure, cancellation, storage, rendering and cold-load limits. Run `VRFVIEW_WASM_DISABLE=1 npm run test:browser:wasm` to check a decoder-free build.
+
+For an independent run, set `VRFKIT_SYNTH_DIR` to the temporary output of vrfkit-wasm’s synthetic contract tests. Include `plain.bin` and `stored.bin` plus their matching `.json` outputs from `vrfkit vrfview --sample-hz 12`. The suite also checks `at-limit.bin` with its native JSON and rejects `order-limit.bin` when supplied. Keep this directory outside the HTTP root and remove it afterward.
 
 브라우저 변환에는 수백 MiB의 메모리가 필요할 수 있습니다. 두 단계의 진행률은 각각 따로 표시합니다. 디코더가 완성한 최대 32 MiB의 JSON은 워커 사이에서만 전달됩니다. 디코더를 종료한 뒤 검증 워커가 형식, 익명 처리, 항목 수와 한도를 검사합니다. 한도를 넘거나 검증에 실패하면 기존 경기를 유지합니다. 실제 패키지를 검증할 때는 위 테스트에서 합성 자료만 사용하고 비공개 임시 폴더를 검사 후 삭제하세요.

@@ -21,10 +21,15 @@ jobs:
       - run: npm run audit:privacy
       - run: npm run typecheck
       - run: npm test
-      - name: Check production build with offline Chromium fixtures
+      - name: Check production build and real offline WASM imports in Chromium
         run: npm run test:browser
         env:
           CHROMIUM_PATH: google-chrome
+      - name: Check explicit decoder-free build and fallback
+        run: npm run test:browser:wasm
+        env:
+          CHROMIUM_PATH: google-chrome
+          VRFVIEW_WASM_DISABLE: "1"
 
   bridge:
     runs-on: ubuntu-latest

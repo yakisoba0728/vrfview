@@ -44,6 +44,19 @@ function observe() {
   }
 }
 
+// CDP installs this in the test worker before its first instruction. Only a boolean
+// leaves the worker. Compare the exact transfer before validation parses the JSON.
+function compareNativeBytes(expected) {
+  const post = MessagePort.prototype.postMessage
+  MessagePort.prototype.postMessage = function (message, ...args) {
+    if (message?.type === 'json') {
+      const bytes = new Uint8Array(message.bytes)
+      globalThis.reportNativeParity(String(bytes.length === expected.length && bytes.every((b, i) => b === expected[i])))
+    }
+    return post.call(this, message, ...args)
+  }
+}
+
 // Synchronous stub for ABI, timeout, privacy, trap and cancellation exercises.
 function mockBinding(badVersion) {
   return `
@@ -126,13 +139,14 @@ export async function site(root = 'dist') {
   const {server,base} = await viewerServer(undefined, undefined, {root,serve})
   server.on('request',(_,res) => { res.on('finish',() => { if (res.statusCode !== 200) faults.push('bad response') }) })
   function size() {
-    let bytes=0, gzip=0
+    let bytes=0, gzip=0, wasmBytes=0
     for (const file of requests) {
       const data=readFileSync(join(root,file))
       bytes+=data.length
+      if (file===binary) wasmBytes+=data.length
       gzip+=gzipSync(data).length
     }
-    return { requests:requests.length, bytes, gzip }
+    return { requests:requests.length, bytes, gzip, wasmBytes }
   }
   return Object.assign(state, { server, base, size, rawCount: () => requests.filter(f=>/^wasm[-/]/.test(f)).length,
     binaryCount: () => requests.filter(f=>f===binary).length, bindingCount: () => requests.filter(f=>f===moduleJS).length })
@@ -143,8 +157,11 @@ export async function guard(directory, server) {
   const client = await chromium(directory, { localOnly:true })
   const {send, on, evaluate:js} = client, { faults, base } = server
   const workers = new Set()
-  const control = { probe:false, blocked:0, started:0 }
+  const control = { probe:false, blocked:0, started:0, nativeChecks:[] }
   const fault = label => { if (!control.probe) faults.push(label) }
+  on('Runtime.bindingCalled', ({name,payload}) => {
+    if (name === 'reportNativeParity') control.nativeChecks.push(payload === 'true')
+  })
   on('Runtime.exceptionThrown', () => fault('uncaught error'))
   on('Runtime.consoleAPICalled', e => { if (e.type === 'error') fault('console error') })
   on('Log.entryAdded', e => { if (e.entry.level === 'error') fault('error log') })
@@ -158,19 +175,25 @@ export async function guard(directory, server) {
     else fault('external interception')
     void send('Fetch.failRequest', {requestId,errorReason:'BlockedByClient'},sid).catch(()=>{})
   })
-  async function monitor(sid) {
+  async function monitor(sid, decoder) {
     await send('Network.enable',{},sid)
     await send('Network.setCacheDisabled',{cacheDisabled:true},sid)
     if (sid) await send('Network.setBlockedURLs',{urls:['https://*']},sid)
     else await send('Fetch.enable',{patterns:[{urlPattern:'https://*'}]})
     await send('Runtime.enable',{},sid)
+    if (decoder && control.expectedBytes) {
+      await send('Runtime.addBinding',{name:'reportNativeParity'},sid)
+      const expression='('+compareNativeBytes.toString()+')('+JSON.stringify([...control.expectedBytes])+')'
+      const {exceptionDetails}=await send('Runtime.evaluate',{expression},sid)
+      if (exceptionDetails) fault('byte comparison could not be installed')
+    }
     if (!sid) await send('Log.enable')
   }
   on('Target.attachedToTarget', ({ sessionId:sid, targetInfo:target })=>{
     if (target.type !== 'worker') faults.push('unexpected target')
     workers.add(sid)
     control.started++
-    void monitor(sid).catch(error=>{
+    void monitor(sid,target.url.endsWith('/wasm-drop/decode-worker.js')).catch(error=>{
       if (workers.has(sid)) faults.push('worker observation ' + error.message.split(' · ')[0])
     }).then(()=>send('Runtime.runIfWaitingForDebugger', {}, sid)).catch(()=>{})
   })

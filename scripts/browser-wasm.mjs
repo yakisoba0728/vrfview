@@ -7,11 +7,13 @@ import { guard, site } from './browser-drop-tools.mjs'
 import { controls } from './browser-tools.mjs'
 import { until } from './chrome.mjs'
 import { anonymous } from '../tests/direct-fixture.mjs'
+import { oversizedHeader, syntheticReplay } from '../tests/fixtures/vrf.mjs'
 import { format, setLanguage } from '../dist/i18n.js'
 import { failure } from '../dist/wasm-drop/messages.js'
 import { installed } from '../dist/wasm-drop/binding.js'
 
 const fixtures = process.env.VRFKIT_SYNTH_DIR
+assert.equal(installed, process.env.VRFVIEW_WASM_DISABLE !== '1', 'expected decoder build mode')
 if (fixtures) assert.ok(installed, 'Build with the checked browser package before running the native fixture gate')
 const work = mkdtempSync(join(tmpdir(),'viewer-import-'))
 const MiB = 1024*1024
@@ -93,9 +95,10 @@ async function session(lang,prefix,index) {
     }
     await resize(1500,920)
     await navigate(start)
-    const cold = host.size()
-    assert.equal(host.rawCount(),0)
-    assert.equal(client.control.started,0)
+    const cold = {...host.size(),decoderRequests:host.rawCount(),workers:client.control.started}
+    assert.equal(cold.decoderRequests,0)
+    assert.equal(cold.wasmBytes,0)
+    assert.equal(cold.workers,0)
     assert.ok(cold.requests <= 71 && cold.bytes <= 629005 && cold.gzip <= 195036,'cold viewer budget')
     if (index===0) await client.negative()
     for (const path of [json,packed]) {
@@ -291,18 +294,34 @@ async function session(lang,prefix,index) {
     const retained=await collect()
     assert.ok(retained<warm+4*1024,'unexpected retained buffers across repeated imports')
     await success(raw(1,'.VRF'),anonymous(),drop)
-    if (fixtures) {
+    if (installed) {
       host.mode='plain'
-      for (const pair of ['plain','stored']) {
-        const bytes=readFileSync(join(fixtures,pair+'.bin'))
-        const golden=JSON.parse(readFileSync(join(fixtures,pair+'.json'),'utf8'))
+      const pairs=['plain','stored']
+      if (fixtures && existsSync(join(fixtures,'at-limit.bin'))) pairs.push('at-limit')
+      for (const pair of pairs) {
+        const bytes=fixtures?readFileSync(join(fixtures,pair+'.bin')):syntheticReplay(pair==='stored')
+        const baseline=readFileSync(fixtures?join(fixtures,pair+'.json'):'tests/fixtures/wasm-native.json')
+        // The native CLI appends one LF after the serialized bundle.
+        const expected=baseline.at(-1)===10?baseline.subarray(0,-1):baseline
+        const golden=JSON.parse(expected)
+        const rows=pair==='at-limit'?8192:4
         assert.deepEqual([golden.players.length,golden.tracks[0].samples[0],golden.provenance.tables.movement,
-          golden.provenance.counts.movement,golden.provenance.diagnostics.duplicateTimes],[1,1250,4,1,3])
-        await success(sample(pair==='plain'?'.vrf':'.VRF',bytes),golden,pair==='plain'?choose:drop)
+          golden.provenance.counts.movement,golden.provenance.diagnostics.duplicateTimes],[1,1250,rows,1,rows-1])
+        client.control.expectedBytes=expected
+        const count=client.control.nativeChecks.length
+        await success(sample(pair==='stored'?'.VRF':'.vrf',bytes),golden,pair==='plain'?choose:drop)
+        client.control.expectedBytes=undefined
+        assert.deepEqual(client.control.nativeChecks.slice(count),[true],'native bytes before transfer')
       }
-      const over=join(fixtures,'order-limit.bin')
-      if (existsSync(over)) {
-        await choose(sample('.vrf',readFileSync(over)))
+      // A format violation takes priority over the lower browser memory budget.
+      for (const [size,code] of [[MiB+1,10],[16*MiB+1,3]]) {
+        await drop(sample('.vrf',oversizedHeader(size)))
+        await expectError(issue(code),code===10)
+        await key('Escape')
+        assert.equal(await js(source+'.textContent'),label('partialReplay'))
+      }
+      if (fixtures && existsSync(join(fixtures,'order-limit.bin'))) {
+        await drop(sample('.vrf',readFileSync(join(fixtures,'order-limit.bin'))))
         await expectError(issue(11),true)
         await key('Escape')
         assert.equal(await js(source+'.textContent'),label('partialReplay'))
@@ -361,7 +380,8 @@ async function session(lang,prefix,index) {
     await check(quiet)
     assert.deepEqual(host.faults,[])
     console.log(lang, 'local imports, 3 layouts, cancellation, retries, coverage and privacy passed',
-      {cold,workerTargets:client.control.started,fixtureParity:fixtures?2:0,warmKiB:warm,retainedKiB:retained})
+      {cold,workerTargets:client.control.started,fixtureParity:client.control.nativeChecks.length,
+        warmKiB:warm,retainedKiB:retained})
   } finally {
     host.release?.()
     host.url?.()
