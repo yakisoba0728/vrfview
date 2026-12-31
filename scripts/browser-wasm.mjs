@@ -37,6 +37,21 @@ const quiet = panel + '.hidden && !(' + busy + ')'
 const error = panel + '.dataset.stage==="error" && !' + panel + '.hidden && !(' + busy + ')'
 const openGrid = 'document.getElementById("map-name")?.textContent==="Practice grid"'
 const viewports = [[320,480],[931,480],[1500,920]]
+const overlayHidden = 'document.getElementById("drop").hidden && !document.getElementById("drop").matches(":popover-open")'
+function overlayVisible(hint) {
+  const el=document.getElementById('drop'), r=el.getBoundingClientRect()
+  return !el.hidden && el.matches(':popover-open') && el.innerText.includes(hint) &&
+    el.innerText.includes('.vrf') && el.innerText.includes('64 MiB') &&
+    r.width>innerWidth*.9 && r.height>innerHeight*.9 && el.scrollWidth<=r.width && el.scrollHeight<=r.height
+}
+function dragEvent(selector,type,files=true) {
+  const dataTransfer=new DataTransfer()
+  if (files) dataTransfer.items.add(new File(['synthetic'],'synthetic.vrf'))
+  else dataTransfer.setData('text/plain','text')
+  const e=new DragEvent(type,{dataTransfer,bubbles:true,cancelable:true})
+  document.querySelector(selector).dispatchEvent(e)
+  return e.defaultPrevented
+}
 function layout() {
   const box = id => document.getElementById(id).getBoundingClientRect()
   const root = box('raw-import'), play = box('play'), head = box('open')
@@ -63,20 +78,24 @@ async function session(lang,prefix,index) {
     const {check,tick,key,click,pointerClick,resize,file,mouse,rect,seek}=controls(client)
     const {send,evaluate:js,settled}=client
     const choose = (...files)=>file('#file',files)
-    const drop=async (...files)=>{
-      await js(`{
-        document.getElementById('local-drop')?.remove()
-        const i=document.createElement('input')
-        i.type='file';i.id='local-drop';i.hidden=i.multiple=true;document.body.append(i)
-      }`)
-      await file('#local-drop',files)
-      await js(`{
-        const i=document.getElementById('local-drop'), dataTransfer=new DataTransfer()
-        for(const file of i.files) dataTransfer.items.add(file)
-        i.remove()
-        window.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}))
-      }`)
+    const visible='('+overlayVisible.toString()+')('+JSON.stringify(format(lang,'dropFiles'))+')'
+    const drag=(...args)=>js('('+dragEvent.toString()+')(...'+JSON.stringify(args)+')')
+    const nativeDrag=async (type,selector,files)=>{
+      const r=await rect(selector)
+      await send('Input.dispatchDragEvent',{type,x:r.x+r.width/2,y:r.y+r.height/2,
+        data:{items:[],files,dragOperationsMask:1}})
     }
+    const dropOn=selector=>async (...files)=>{
+      const requests=host.rawCount(),started=client.control.started
+      await nativeDrag('dragEnter',selector,files)
+      await nativeDrag('dragOver',selector,files)
+      assert.ok(await js(visible),'drop affordance over '+selector)
+      assert.equal(host.rawCount(),requests,'drag hover cannot load the decoder')
+      assert.equal(client.control.started,started,'drag hover cannot start a worker')
+      await nativeDrag('drop',selector,files)
+      assert.ok(await js(overlayHidden))
+    }
+    const drop=dropOn('#board')
     const expectError=async (label,cli=false)=>{
       await check(error)
       assert.equal(await js(status),label)
@@ -87,7 +106,7 @@ async function session(lang,prefix,index) {
     }
     const label=key=>format(lang,key)
     const issue=code=>{setLanguage(lang);return failure(code).text()}
-    const start = host.base+prefix+'?assets=off&lang='+lang
+    const start = host.base+prefix+'?lang='+lang+(index?'&assets=off':'')
     const navigate=async url=>{
       await send('Page.navigate',{url})
       await check('document.readyState==="complete" && !!document.querySelector("#map-name")?.textContent')
@@ -95,6 +114,39 @@ async function session(lang,prefix,index) {
     }
     await resize(1500,920)
     await navigate(start)
+    const picker=await js('document.getElementById("file").accept.split(",")')
+    for (const suffix of ['.vrf','.json','.gz']) assert.ok(picker.includes(suffix))
+    assert.equal(await js('document.getElementById("assets").checked'),false)
+    assert.ok(await js('document.getElementById("drop-hint").innerText.includes(".vrf") && document.getElementById("drop-hint").offsetWidth>0'))
+    assert.equal(await drag('#board','dragenter',false),false)
+    assert.ok(await js(overlayHidden))
+    for (const [w,h] of viewports) {
+      await resize(w,h)
+      assert.ok(await drag('body','dragover'))
+      assert.ok(await js(visible))
+      assert.ok(await drag('#board','dragenter'))
+      assert.ok(await drag('#open','dragenter'))
+      await drag('#board','dragleave')
+      assert.ok(await js(visible),'nested target change')
+      await drag('#open','dragleave')
+      assert.ok(await js(overlayHidden))
+    }
+    for (const cancel of ['dragend','blur','Escape']) {
+      await drag('#play','dragenter')
+      assert.ok(await js(visible))
+      if (cancel==='Escape') await key(cancel)
+      else if (cancel==='blur') await js('window.dispatchEvent(new Event("blur"))')
+      else await drag('#play',cancel)
+      assert.ok(await js(overlayHidden),cancel)
+    }
+    await js('window.addEventListener("dragenter",e=>{dropResults.effect=e.dataTransfer.dropEffect},{once:true})')
+    const idle=[raw()]
+    await nativeDrag('dragEnter','#board',idle)
+    assert.equal(await js('dropResults.effect'),'copy')
+    await nativeDrag('dragOver','#play',idle)
+    assert.ok(await js(visible))
+    await nativeDrag('dragCancel','#play',idle)
+    await check(overlayHidden,4000)
     const cold = {...host.size(),decoderRequests:host.rawCount(),workers:client.control.started}
     assert.equal(cold.decoderRequests,0)
     assert.equal(cold.wasmBytes,0)
@@ -118,7 +170,7 @@ async function session(lang,prefix,index) {
     await drop(small,raw(1,'.VRF'))
     await expectError(label('rawSelection'))
     for (const n of [0,64*MiB+1]) {
-      await choose(raw(1,'.vrf',n))
+      await dropOn('#raw-import')(raw(1,'.vrf',n))
       await expectError(label('rawSize'),n>0)
     }
     await key('Escape')
@@ -293,11 +345,15 @@ async function session(lang,prefix,index) {
     }
     const retained=await collect()
     assert.ok(retained<warm+4*1024,'unexpected retained buffers across repeated imports')
-    await success(raw(1,'.VRF'),anonymous(),drop)
+    await success(raw(1,'.VRF'),anonymous(),dropOn('#play'))
     if (installed) {
       host.mode='plain'
+      // Retry a real corrupt recording immediately with a valid one.
+      await drop(corrupt)
+      await expectError(issue(3))
+      assert.equal(await js(source+'.textContent'),label('partialReplay'))
       const pairs=['plain','stored']
-      if (fixtures && existsSync(join(fixtures,'at-limit.bin'))) pairs.push('at-limit')
+      if (fixtures && existsSync(join(fixtures,'at-limit.json'))) pairs.push('at-limit')
       for (const pair of pairs) {
         const bytes=fixtures?readFileSync(join(fixtures,pair+'.bin')):syntheticReplay(pair==='stored')
         const baseline=readFileSync(fixtures?join(fixtures,pair+'.json'):'tests/fixtures/wasm-native.json')
@@ -309,9 +365,17 @@ async function session(lang,prefix,index) {
           golden.provenance.counts.movement,golden.provenance.diagnostics.duplicateTimes],[1,1250,rows,1,rows-1])
         client.control.expectedBytes=expected
         const count=client.control.nativeChecks.length
-        await success(sample(pair==='stored'?'.VRF':'.vrf',bytes),golden,pair==='plain'?choose:drop)
+        const overHelp=pair==='stored' && host.strict
+        if (overHelp) await click('#help')
+        const delivery=pair==='plain'?choose:overHelp?dropOn('#shortcuts'):drop
+        await success(sample(pair==='stored'?'.VRF':'.vrf',bytes),golden,delivery)
+        assert.ok(await js('!document.getElementById("shortcuts").open'))
         client.control.expectedBytes=undefined
         assert.deepEqual(client.control.nativeChecks.slice(count),[true],'native bytes before transfer')
+        const initial=await js('document.getElementById("seek").valueAsNumber')
+        await click('#play')
+        await check('document.getElementById("seek").valueAsNumber>'+initial)
+        await click('#play')
       }
       // A format violation takes priority over the lower browser memory budget.
       for (const [size,code] of [[MiB+1,10],[16*MiB+1,3]]) {
@@ -342,11 +406,7 @@ async function session(lang,prefix,index) {
     assert.ok((await js('document.getElementById("provenance").textContent')).includes(format(lang==='ko'?'en':'ko','rawScope')))
     await js('window.dispatchEvent(new Event("online"))')
     await click('#language')
-    await choose(packed)
-    await check(openGrid+' && '+quiet)
-    await settled()
-    assert.ok(!(await js('document.getElementById("provenance").textContent')).includes(label('rawScope')))
-    const privateStorage = await js(`(async()=>{
+    const privateStorage = () => js(`(async()=>{
       const dbs=await indexedDB.databases()
       if(dbs.some(db=>db.name!=='vrfview-local-maps'))return false
       if(dbs.length && !await new Promise(resolve=>{
@@ -359,7 +419,12 @@ async function session(lang,prefix,index) {
       return Object.keys(localStorage).every(k=>k==='vrfview:lang'&&['ko','en'].includes(localStorage[k])) &&
         !sessionStorage.length && !(await caches.keys()).length && !(await navigator.serviceWorker.getRegistrations()).length
     })()`)
-    assert.equal(privateStorage,true,'file bytes and metadata must never be written to browser storage')
+    assert.ok(await privateStorage(),'no file bytes or metadata stored during playback')
+    await choose(packed)
+    await check(openGrid+' && '+quiet)
+    await settled()
+    assert.ok(!(await js('document.getElementById("provenance").textContent')).includes(label('rawScope')))
+    assert.ok(await privateStorage(),'no file bytes or metadata stored after switching replays')
     // The first local admission aborts a pending URL. Cancel must reveal the initial demo.
     host.mode='mock'
     await navigate(start+'&bundle=waiting.js')
@@ -378,6 +443,20 @@ async function session(lang,prefix,index) {
     assert.equal(await js('document.getElementById("toast").textContent'),label('urlError'))
     await key('Escape')
     await check(quiet)
+
+    // The pending initial bundle defers the demo's imagery. Replacing it with
+    // a direct import must also defer imagery despite an explicit opt-in.
+    await navigate(host.base+prefix+'?lang='+lang+'&assets=on&bundle=waiting.js')
+    await until(()=>!!host.url,'initial bundle with artwork enabled')
+    await check('document.body.classList.contains("pending") && document.getElementById("assets").checked')
+    await success(small,anonymous(),dropOn('#open'))
+    host.url()
+    host.url=undefined
+    await click('#language')
+    await js('window.dispatchEvent(new Event("online"))')
+    await tick()
+    assert.ok(await js('!document.getElementById("assets").checked && !document.body.classList.contains("pending")'))
+    await settled()
     assert.deepEqual(host.faults,[])
     console.log(lang, 'local imports, 3 layouts, cancellation, retries, coverage and privacy passed',
       {cold,workerTargets:client.control.started,fixtureParity:client.control.nativeChecks.length,

@@ -4,7 +4,7 @@
 
 Run `npm ci` and `npm run dev`, then open [the local viewer](http://127.0.0.1:4173/). Use **Open replay** or drop one original `.vrf` anywhere in the window. Remove any outer gzip wrapper first. Compression inside the recording is supported. Raw URLs and mixed selections are refused. For 48–64 MiB, choose **Continue** to confirm the memory cost. More than 64 MiB requires a native export. Playback and drawing remain available. **Cancel** or **Escape** stops the import immediately. While Help is open, the first Escape closes Help. A new import or demo supersedes the previous job.
 
-The viewer never uploads the file. Use `?assets=off` to prevent external artwork requests. With artwork enabled, the image service can see which language, maps and character images you request. Only local player numbers cross the direct import boundary. Movement patterns, map and outcomes can still make a match recognizable. Keep the file and any exports private.
+The viewer never uploads the file or saves it to browser storage. Each direct import starts with online artwork off. Use `?assets=off` at launch to override a saved artwork preference on the initial demo too. If you enable artwork, the image service can see which language, maps and character images you request. Only local player numbers cross the direct import boundary. Movement patterns, map and outcomes can still make a match recognizable. Keep the file and any exports private.
 
 **Partial replay** indicates the native 12 Hz projection of the main stream. The decoder skips checkpoints. **More → Replay details** lists coverage and reset observations. Checkpoint exports and trusted reports can provide additional equipment, effect geometry and map targeting. If the decoder is disabled, the browser denies compilation or a resource limit is reached, convert locally in a UTF-8 terminal. Use a new destination in a private directory.
 
@@ -18,7 +18,7 @@ Open the JSON only after successful completion. This command requires a local vr
 
 **리플레이 열기**를 누르거나 원본 `.vrf` 파일 하나를 창에 놓으세요. 외부 `.gz` 압축은 먼저 풀어야 합니다. 리플레이 자체의 내부 압축은 지원합니다. 원격 주소와 여러 파일의 혼합 선택은 허용하지 않습니다. 48–64 MiB 파일은 **계속**을 눌러야 진행합니다. 64 MiB를 초과하면 로컬 명령으로 먼저 변환하세요. 변환 중에도 기존 경기 재생과 그리기가 가능합니다. **취소** 또는 **Esc**로 작업을 중단하면 기존 경기와 그림이 유지됩니다. 도움말이 열려 있으면 첫 번째 Esc로 도움말이 닫힙니다.
 
-파일은 기기 안에서 처리합니다. `?assets=off`로 열면 외부 이미지 요청도 없습니다. 온라인 이미지를 사용하면 이미지 제공처에서 언어, 맵, 요원 등의 요청을 볼 수 있습니다. 직접 열기에서는 이름을 플레이어 번호로 바꿉니다. 이동 경로와 경기 결과 등으로 경기나 사람을 알아볼 수도 있으므로 원본과 내보낸 자료를 비공개로 관리하세요.
+파일은 기기 안에서 처리하며 브라우저 저장소에 저장하지 않습니다. 원본 파일을 직접 열 때마다 온라인 이미지는 꺼집니다. 이전에 이미지를 켠 적이 있어도 `?assets=off`로 열면 첫 데모 화면부터 외부 이미지 요청이 없습니다. 온라인 이미지를 켜면 이미지 제공처에서 언어, 맵, 요원 등의 요청을 볼 수 있습니다. 직접 열기에서는 이름을 플레이어 번호로 바꿉니다. 이동 경로와 경기 결과 등으로 경기나 사람을 알아볼 수도 있으므로 원본과 내보낸 자료를 비공개로 관리하세요.
 
 직접 열기는 체크포인트를 건너뛰고 주 데이터의 이동 기록을 12 Hz로 추립니다. **설정·정보 → 데이터 정보**에서 기록 범위와 위치 초기화 내역을 확인하세요. 체크포인트를 포함한 내보내기와 신뢰할 수 있는 분석 도구를 함께 사용하면 장비, 효과 범위와 맵 지정 정보를 더 볼 수 있습니다. 디코더가 없거나 브라우저 정책 또는 자원 한도 때문에 열리지 않을 때는 위 명령을 비공개 폴더에서 새 출력 파일 이름으로 실행하세요. 정상적으로 변환된 경우에만 생성된 JSON을 여세요. 손상된 파일, 암호화된 파일과 지원되지 않는 버전은 로컬 명령으로도 열리지 않을 수 있습니다.
 

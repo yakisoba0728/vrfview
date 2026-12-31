@@ -102,6 +102,8 @@ h1 span { color: var(--mint); }
 .post #phase { color: var(--gold); background: #342c21; }
 .post #clock { color: var(--gold); }
 .actions { gap: 5px; }
+#drop-hint { display: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+@media (min-width: 1240px) { #map-preview:empty ~ #source.demo + #drop-hint { display: block; } }
 .actions button { min-height: 36px; }
 .actions > button:not(.primary) { color: var(--muted); }
 .actions .primary { padding-inline: 14px; }
@@ -453,7 +455,18 @@ details[open] { padding-bottom: 8px; }
 summary { color: var(--text); padding: 12px 0; font-size: 13px; font-weight: 650; }
 summary:hover, details[open] > summary { color: var(--mint); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; color: var(--muted); }
-#drop { position: fixed; inset: 10px; z-index: 8; display: grid; place-items: center; background: #0d212cef; border: 2px dashed var(--mint); border-radius: 12px; pointer-events: none; font-size: 19px; }
+#drop {
+  position: fixed; inset: clamp(8px, 1.6vmin, 20px); z-index: 10; width: auto; height: auto;
+  margin: 0; padding: 16px; display: grid; place-items: center; color: var(--text);
+  background: #0b1722ed; border: 2px dashed var(--mint); border-radius: 16px;
+  pointer-events: none; text-align: center; text-wrap: balance; word-break: keep-all;
+}
+#drop::backdrop { pointer-events: none; }
+#drop > div { display: grid; justify-items: center; gap: 8px; }
+#drop svg { width: clamp(32px, 7vmin, 56px); height: auto; color: var(--mint); }
+#drop strong { font-size: clamp(20px, 3.4vmin, 34px); }
+#drop span { color: var(--mint); font-size: clamp(14px, 2vmin, 18px); }
+#drop small { color: var(--muted); font-size: 13px; }
 #toast { position: fixed; bottom: calc(var(--footer) + 16px); text-align: center; left: 50%; width: max-content; max-width: min(86vw, 520px); }
 @media (min-width: 931px) {
   #toast { bottom: calc(var(--footer) + 60px); max-width: min(520px, 100vw - 2 * var(--rail) - 20px); }

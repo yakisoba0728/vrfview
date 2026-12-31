@@ -21,7 +21,7 @@ npm run dev
 
 Open [the viewer on localhost](http://127.0.0.1:4173/). **한국어 / EN** changes the interface and game catalogue language during playback. An explicit [Korean](http://127.0.0.1:4173/?lang=ko) or [English](http://127.0.0.1:4173/?lang=en) query takes priority over the saved `vrfview:lang` preference. Otherwise, a Korean browser starts in Korean and other browsers start in English.
 
-For **zero external requests from the first page load**, use [the offline view](http://127.0.0.1:4173/?assets=off). Otherwise the viewer loads game artwork by default. Toggle it in **More → Game artwork**. The setting persists in this browser. Explicit URL settings take priority at page load. If they conflict, `assets=off` wins. Changing the setting updates any explicit URL override.
+The viewer starts with **zero external requests** in a fresh browser. Game artwork is opt-in under **More → Game artwork**. The setting persists, and [the offline view](http://127.0.0.1:4173/?assets=off) overrides a saved preference. Explicit URL settings take priority at page load. If they conflict, `assets=off` wins. Each direct `.vrf` import starts with artwork off for that replay, even if another match used it. You can enable artwork again in More.
 
 Drop **one original `.vrf`** anywhere in the window or choose **Open replay**. The [bundled decoder](docs/LOCAL_IMPORT.md) runs locally in a worker. It loads only after you choose a replay and confirm any large-file prompt. No Rust installation or separate decoder download is needed.
 
@@ -170,7 +170,7 @@ Most game maps align automatically. Some Team Deathmatch maps have a minimap ima
 
 ## Runtime imagery and rights
 
-[Valorant-API](https://valorant-api.com/) is an unofficial data service. The viewer requests seven fixed public catalogues in `en-US` or `ko-KR`. It matches the replay to these records locally and uses only the matching PNGs from `media.valorant-api.com`.
+[Valorant-API](https://valorant-api.com/) is an unofficial data service. When you enable game artwork, the viewer requests seven fixed public catalogues in `en-US` or `ko-KR`. It matches the replay to these records locally and uses only the matching PNGs from `media.valorant-api.com`.
 
 | Catalogue | On screen |
 | --- | --- |
