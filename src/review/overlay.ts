@@ -1,9 +1,9 @@
 import type { Board } from '../board.js'
-import { apply, visible } from '../geometry.js'
+import { visible } from '../geometry.js'
 import type { Matrix } from '../geometry.js'
 import { t } from '../i18n.js'
 import type { Point, ReplayEvent } from '../model.js'
-import { disc, enqueue, project, ring, text, textWidth } from '../paint.js'
+import { disc, enqueue, project, ring, text, textWidth, xyz } from '../paint.js'
 import type { Ctx, Passes } from '../paint.js'
 import type { Frame } from '../playback.js'
 import { preciseTime, upperBound } from '../time.js'
@@ -83,16 +83,22 @@ export class EvidenceLayer {
       if (count > budget.points) this.limited = true
       const tint = on ? activeTint : traceTint
       const positions: Point[] = []
+      const sections: Point[][] = []
       ctx.beginPath()
-      budget.points -= trace.visit(count, budget.points, ([x, y], connect) => {
-        const q = apply(m, x, y)
+      budget.points -= trace.visit(count, budget.points, ([x, y], connect, z) => {
+        const q = xyz(m, x, y, z)
         positions.push(q)
+        if (on && m.lift) {
+          if (!connect) sections.push([])
+          sections.at(-1)!.push(q)
+        }
         if (connect) ctx.lineTo(...q)
         else ctx.moveTo(...q)
       })
       ctx.lineWidth = 1.5
       ctx.strokeStyle = tint
       ctx.stroke()
+      for (const section of sections) board.camera.orbit?.wall(ctx, section, board.camera.scale)
       ctx.beginPath()
       for (const q of positions) {
         ctx.moveTo(q[0] + 2, q[1])
@@ -103,8 +109,8 @@ export class EvidenceLayer {
       this.painted.add(trace)
       const last = trace.vertex(count - 1)
       if (selected?.trace === trace && this.vertex !== undefined && this.vertex >= 0 && this.vertex < count) {
-        const [stamp, x, y] = trace.vertex(this.vertex)
-        highlight(apply(m, x, y), stamp, t('pathButton'), 7)
+        const [stamp, x, y, z] = trace.vertex(this.vertex)
+        highlight(xyz(m, x, y, z), stamp, t('pathButton'), 7)
       }
       label(positions.at(-1)!, t(on ? 'activeFlag' : 'pathButton'), last[0], tint)
       budget.marks--

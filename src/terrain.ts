@@ -1,4 +1,4 @@
-import { apply, clamp, distance, inverse } from './geometry.js'
+import { apply, clamp, distance, inverse, transform } from './geometry.js'
 import { t } from './i18n.js'
 import type { Labels } from './labels.js'
 import { foundryFloor } from './foundry.js'
@@ -237,14 +237,15 @@ export class Terrain {
   draw(ctx: CanvasRenderingContext2D, camera: Camera, image: ImageLayer | undefined,
        grid: boolean, corridors: boolean) {
     const { matrix, scale, width, height } = camera
-    if (grid) drawGrid(ctx, camera)
+    if (grid && !camera.orbit) drawGrid(ctx, camera)
     else { ctx.fillStyle = '#0b1118'; ctx.fillRect(0, 0, width, height) }
     ctx.save()
-    ctx.transform(...matrix)
+    transform(ctx, matrix)
+    camera.orbit?.plane(ctx, camera.bounds, scale, grid)
     if (corridors && !image) this.floor(ctx, scale)
     if (image) {
       ctx.save()
-      ctx.transform(...inverse(image.transform))
+      transform(ctx, inverse(image.transform))
       ctx.globalAlpha = image.opacity
       ctx.drawImage(image.image, 0, 0, 1, 1)
       ctx.restore()

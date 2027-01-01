@@ -79,7 +79,12 @@ export function text(ctx: Ctx, value: string, x: number, y: number, size = 11, t
   ctx.fillStyle = tint
   ctx.fillText(value, x, y)
 }
-export function project(m: Matrix, p: Vec): Point { return apply(m, p[0], p[1]) }
+export function xyz(m: Matrix, x: number, y: number, z: number): Point {
+  const q = apply(m, x, y)
+  if (m.lift) q[1] -= m.lift(z)
+  return q
+}
+export function project(m: Matrix, p: Vec): Point { return xyz(m, ...p) }
 export function heading(m: Matrix, yaw: number) {
   const x = Math.cos(radians(yaw)), y = Math.sin(radians(yaw))
   return Math.atan2(m[1] * x + m[3] * y, m[0] * x + m[2] * y)

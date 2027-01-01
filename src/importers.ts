@@ -26,6 +26,11 @@ export async function parseBundle(blob: Blob, checking?: () => void): Promise<Bu
   }
   checking?.()
   const bundle = validate(data)
+  if (bundle.players.some(p => p.crosshair !== undefined || p.share_code !== undefined || Object.hasOwn(p, 'crosshairUpdates')) ||
+      record(bundle.review) && ('crosshairs' in bundle.review || 'crosshair' in bundle.review)) {
+    const { importCrosshairs } = await import('./crosshair-import.js')
+    importCrosshairs(bundle)
+  }
   if (!Object.hasOwn(bundle, 'review') && !Object.hasOwn(bundle, 'reviewWarnings')) return bundle
   const { withReview } = await import('./review/index.js')
   return withReview(bundle)

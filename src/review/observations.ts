@@ -92,14 +92,14 @@ export class Trace {
   }
 
   /** Preserve the newest prefix tail when capped. A discarded point always breaks the stroke. */
-  visit(count: number, budget: number, emit: (point: Point, connect: boolean) => void) {
+  visit(count: number, budget: number, emit: (point: Point, connect: boolean, z: number) => void) {
     const start = Math.max(0, count - budget)
     let cursor = start
     for (let i = this.piece(start); cursor < count; i++) {
       const piece = this.path.pieces[i]
       for (let j = cursor - this.starts[i].offset; j < piece.length && cursor < count; j++, cursor++) {
-        const [, x, y] = piece[j]
-        emit([x, y], cursor > start && j > 0 && (piece[j - 1][1] !== x || piece[j - 1][2] !== y))
+        const [, x, y, z] = piece[j]
+        emit([x, y], cursor > start && j > 0 && (piece[j - 1][1] !== x || piece[j - 1][2] !== y), z)
       }
     }
     return count - start

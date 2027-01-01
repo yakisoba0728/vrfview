@@ -1,6 +1,20 @@
 import { localized } from './i18n.js'
 
 const messages = {
+  view3d: ['3D View', '3D 뷰'],
+  orbit: ['Drag to orbit · Scroll to zoom · R to reset', '드래그로 회전 · 스크롤로 확대/축소 · R로 초기화'],
+  arcs: ['Shot and kill arcs and wall heights are illustrative. Utility trails follow replay samples.',
+    '사격과 킬의 곡선 및 장벽 높이는 설명용입니다. 스킬 궤적은 리플레이 표본을 따릅니다.'],
+  crosshair: ['Crosshair Preview', '조준선 미리보기'],
+  share: ['Share code', '공유 코드'], copyCode: ['Copy Share Code', '공유 코드 복사'],
+  copied: ['Copied', '복사됨'], clearCode: ['Clear', '지우기'],
+  restoreCode: ['Restore player code', '플레이어 코드 복원'],
+  playerCode: ['Selected player', '선택한 플레이어'], pasted: ['Custom preview', '직접 입력한 조준선'],
+  manualCopy: ['Select Copy or press Ctrl/Cmd+C.', '복사를 선택하거나 Ctrl/Cmd+C를 누르세요.'],
+  pasteCode: ['Paste a code or select a player with crosshair data.', '코드를 붙여넣거나 조준선 정보가 있는 플레이어를 선택하세요.'],
+  badCode: ['Check the share code and try again.', '공유 코드를 확인한 뒤 다시 시도하세요.'],
+  staticAim: ['Primary aim at rest · 1 pixel per unit. Movement and firing spread are excluded.',
+    '정지 상태의 기본 조준선 · 단위당 1픽셀. 이동 및 사격 오차는 제외됩니다.'],
   sight: ['Vision Cones', '시야각'],
   scope: ['Show vision for', '시야 표시 대상'],
   selected: ['Selected', '선택한 플레이어'],

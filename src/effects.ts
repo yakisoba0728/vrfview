@@ -5,7 +5,7 @@ import { t } from './i18n.js'
 import { side } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
 import { byInventory, slotKeys } from './names.js'
-import { color, disc, enqueue, project, ring, TAU, text, textWidth } from './paint.js'
+import { color, disc, enqueue, project, ring, TAU, text, textWidth, xyz } from './paint.js'
 import type { Passes } from './paint.js'
 import { lastAt, movementGap, positionAt, sampleAfter, upperBound } from './playback.js'
 import type { Frame } from './playback.js'
@@ -64,20 +64,23 @@ function trail(board: Board, e: ReplayEvent, frame: Frame, m: Matrix, passes?: P
   const origin = start < 0 ? e.at : undefined
   let t = origin ? e.t : a[start]
   let x = origin ? origin[0] : a[start + 1], y = origin ? origin[1] : a[start + 2]
-  let head = apply(m, x, y), length = 0
+  let z = origin ? origin[2] : a[start + 3]
+  let head = xyz(m, x, y, z), length = 0
   const launch = start === initial ? head : undefined
   const lines: [Point, Point][] = []
   const step = (i: number, partial = false) => {
     const dt = a[i] - t, dx = a[i + 1] - x, dy = a[i + 2] - y
-    const cm = Math.hypot(dx, dy)
+    const dz = a[i + 3] - z
+    const cm = Math.hypot(dx, dy, m.lift ? dz : 0)
     // Keep fast darts continuous, but break at portals and long observation gaps.
     const continuous = dt <= movementGap && (cm < 1600 || cm <= dt * 24)
     if (partial && !continuous) return
     const u = partial ? (now - t) / dt : 1
     x = partial ? x + dx * u : a[i + 1]
     y = partial ? y + dy * u : a[i + 2]
+    z = partial ? z + dz * u : a[i + 3]
     t = a[i]
-    const q = apply(m, x, y)
+    const q = xyz(m, x, y, z)
     if (continuous && cm > 0) {
       length += cm * u
       const segment = clip(head, q, width, height)
@@ -371,7 +374,7 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix,
   if (e.kind === 'ultimate' || e.kind === 'blind' || e.kind === 'ability') {
     if (e.kind === 'blind' && (!layers.players || !layers.blind)) return
     const player = frame.players.find(p => p.id === (e.kind === 'blind' ? e.target ?? e.p : e.p))
-    const pose = player?.pose && apply(m, player.pose.x, player.pose.y)
+    const pose = player?.pose && xyz(m, player.pose.x, player.pose.y, player.pose.z)
     const location = e.kind === 'blind' ? pose ?? q : q ?? pose
     const isUlt = e.kind === 'ultimate' || e.slot === 9
     if (e.kind === 'ability' && isUlt && player?.ultimateActive) return
@@ -408,16 +411,19 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix,
     g.addColorStop(0, '#90a7e82e'); g.addColorStop(0.86, '#94a6ef40'); g.addColorStop(1, '#818dd992')
     disc(ctx, q, radius, g, '#bdcbffdc', 1.7)
     ctx.setLineDash([])
-    ctx.save(); ctx.clip()
-    ctx.beginPath()
-    // Keep work proportional to visible pixels even for very large radii.
-    const left = Math.max(0, q[0] - radius), right = Math.min(camera.width, q[0] + radius)
-    const y0 = Math.max(0, q[1] - radius), y1 = Math.min(camera.height, q[1] + radius)
-    const dx = (y1 - y0) / 2
-    if (dx > 0 && left < right) for (let x = left - dx; x < right; x += 6) {
-      ctx.moveTo(x, y0); ctx.lineTo(x + dx, y1)
+    if (camera.orbit) camera.orbit.sphere(ctx, q, radius)
+    else {
+      ctx.save(); ctx.clip()
+      ctx.beginPath()
+      // Keep work proportional to visible pixels even for very large radii.
+      const left = Math.max(0, q[0] - radius), right = Math.min(camera.width, q[0] + radius)
+      const y0 = Math.max(0, q[1] - radius), y1 = Math.min(camera.height, q[1] + radius)
+      const dx = (y1 - y0) / 2
+      if (dx > 0 && left < right) for (let x = left - dx; x < right; x += 6) {
+        ctx.moveTo(x, y0); ctx.lineTo(x + dx, y1)
+      }
+      ctx.strokeStyle = '#c8d0ff29'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore()
     }
-    ctx.strokeStyle = '#c8d0ff29'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore()
     if (duration && remaining) ring(ctx, q, radius + 4, remaining / duration, '#d4d9ff', 1.6)
     const badge = icon(q, clamp(radius * 0.95, 14, 22), '#bdc6ff')
     if (remaining && radius > 14 && visible(camera, q, 25)) {
@@ -441,10 +447,12 @@ export function effect(board: Board, e: ReplayEvent, frame: Frame, m: Matrix,
     if (duration && remaining) ring(ctx, q, radius + 3, remaining / duration, tint, 1.4)
     icon(q, clamp(radius * 1.25, 13, 20), tint)
   } else if (e.kind === 'wall' && layers.wall) {
-    const points = e.points?.filter((_, i) => !e.times || e.times[i] <= frame.t).map(v => apply(m, ...v))
+    const base = (pt: Point) => position ? xyz(m, ...pt, position[2]) : apply(m, ...pt)
+    const points = e.points?.filter((_, i) => !e.times || e.times[i] <= frame.t).map(base)
     const segments = e.segments?.filter(s => s.t <= frame.t && (s.end === undefined || frame.t < s.end))
-    const lines = segments?.map(s => s.points.map(pt => apply(m, ...pt))) ?? (points?.length ? [points] : [])
+    const lines = segments?.map(s => s.points.map(base)) ?? (points?.length ? [points] : [])
     for (const line of lines) {
+      if (!e.wallPath && !e.estimate) camera.orbit?.wall(ctx, line, camera.scale)
       ctx.beginPath(); polyline(ctx, line)
       if (e.wallPath) ctx.setLineDash(e.wallPath === 'planned' ? [6, 5] : [3, 4])
       ctx.strokeStyle = '#72edd2a6'; ctx.lineWidth = segments ? clamp(150 * camera.scale, 2.5, 30) : e.wallPath ? 3 : 7; ctx.stroke()
