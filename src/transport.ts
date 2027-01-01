@@ -56,6 +56,7 @@ export class Transport {
     this.play(false)
   }
 
+  get rate() { return this.speed }
   get index() { return roundIndex(this.board.replay.data.rounds, this.time) }
   frame() { return this.board.replay.frame(this.time) }
 

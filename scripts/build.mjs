@@ -10,3 +10,4 @@ writeFileSync('dist/classes.js', 'export default ' + JSON.stringify(classes) + '
 installDecoder('dist', decoder, readFileSync('web/index.html', 'utf8'))
 copyFileSync('web/style.css', 'dist/style.css')
 for (const file of ['LICENSE', 'NOTICE.md']) copyFileSync(file, 'dist/' + file)
+copyFileSync('web/pro.css', 'dist/pro.css')

@@ -31,6 +31,19 @@ let reference: typeof import('./reference.js') | undefined
 let board!: Board, hud: Hud, maps: MapControls
 let transport: Transport, coaching: DeferredReview, evidence: EvidencePanel | undefined
 let reviewUI: typeof import('./review/panel.js') | undefined
+let pro: import('./pro.js').ProTools | undefined
+async function togglePro(file?: File) {
+  const current = board
+  try {
+    const { ProTools } = await import('./pro.js')
+    if (board !== current) return
+    pro ??= new ProTools(board, transport, refresh, id => {
+      if (board.follow !== id) follow(id)
+    }, () => utility.edit('height', !board.layers.height), () => inspector.show())
+    pro.toggle(file)
+  } catch { message('unavailable') }
+}
+button('pro').onclick = () => void togglePro()
 let generation = 0
 let animation = 0, toastTimeout = 0
 let imageryDirty = false
@@ -79,6 +92,7 @@ function render(now: number) {
     hud.invalidate()
   }
   const frame = transport.tick(now)
+  pro?.watch(frame)
   coaching.watch(frame)
   bookmarks.watch(frame)
   evidence?.watch(frame)
@@ -151,6 +165,7 @@ function openPanel(which: Panel, trigger: HTMLElement) {
   pointer.hide()
   if (maps.calibrating) { maps.cancel(false); syncLayers() }
   canvas.classList.remove('draw')
+  pro?.closePanel()
   inspector.show(which, trigger)
   if (which === 'review' && inspector.open) coaching.open(trigger.id)
   if (which === 'events' && inspector.open) hud.log.filter(undefined, transport.index)
@@ -197,6 +212,7 @@ function switchLanguage() {
   translateControls()
   strip.localize()
   hud.localize()
+  pro?.localize()
   coaching.localize()
   evidence?.localize()
   maps.localize()
@@ -233,6 +249,8 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
   const carry = coaching?.dispose(!synthetic)
   const installed = ++generation
   evidence?.dispose()
+  pro?.dispose()
+  pro = undefined
   transport?.dispose()
   maps?.dispose()
   pointer?.dispose()
@@ -329,6 +347,7 @@ const handoff = new BundleHandoff({
 })
 
 fileControls({
+  video: file => void togglePro(file),
   replay: files => {
     dialog.close()
     handoff.close()
@@ -478,7 +497,7 @@ window.onkeydown = e => {
     return
   }
   if (maps.calibrating || e.altKey) return
-  if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('select, textarea, input, dialog'))) return
+  if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest('select, textarea, input, dialog, video'))) return
   if (e.metaKey || e.ctrlKey) {
     if (!e.shiftKey && e.key.toLowerCase() === 'z' && !el('tools').hidden && !button('undo').disabled) { e.preventDefault(); button('undo').click() }
     return

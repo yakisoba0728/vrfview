@@ -29,6 +29,7 @@ export function setLanguage(lang: Language, remember = false) {
 
 type Pair = readonly [en: string, ko: string]
 export const eventNames = {
+  footsteps: ['Footsteps', '발소리'],
   kill: ['Kill', '킬'], revive: ['Revive', '부활'], damage: ['Hit', '피해'], shot: ['Shot', '사격'],
   smoke: ['Smoke', '연막'], ground: ['Area effect', '범위 스킬'], trap: ['Trap', '함정'], wall: ['Wall', '장벽'],
   patch: ['Ground effect', '지면 효과'], cells: ['Ground effect', '지면 효과'], blind: ['Blinded', '실명'],
@@ -144,6 +145,9 @@ export const messages = {
   rawNotices: ['Decoder notices', '디코더 저작권 고지'],
   demo: ['Demo', '데모'], demoHint: ['Start the fictional Bind drill', '바인드 연습 데모 시작'],
   language: ['Switch to Korean', '영어로 전환'], help: ['Help', '도움말'], helpHint: ['Map guide and keyboard shortcuts (?)', '지도 읽는 법과 단축키 (?)'],
+  relativeZ: ['Elevation from map median · {0} m', '맵 높이 중앙값 기준 고도 · {0} m'],
+  pro: ['Pro', '프로'],
+  proTools: ['Pro tools · Vision, sound, scoreboard and VOD', '프로 도구 · 시야, 사운드, 스코어보드 및 VOD'],
   scoreboard: ['Round and score', '라운드와 점수'], attack: ['Attack', '공격'], defend: ['Defense', '수비'],
   roundElapsed: ['Time since the round started', '라운드 시작 후 경과 시간'],
   liveElapsed: ['Time since the live phase began', '전투 시작 후 경과 시간'],

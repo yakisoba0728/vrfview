@@ -2,8 +2,9 @@ import classes from './classes.js'
 import { KINDS, STRIDE } from './model.js'
 import type { Bundle, Status } from './model.js'
 
+// Footsteps are an optional viewer input. The pinned bridge has no coverage counter for them.
 export const layerKeys = ['players', 'teams', 'rounds', 'movement', 'respawnPoses', 'loadouts',
-  ...classes.stateKeys, 'identifiedDeaths', ...KINDS,
+  ...classes.stateKeys, 'identifiedDeaths', ...KINDS.filter(kind => kind !== 'footsteps'),
   'summon', 'actorMotion', 'mapClicks', 'mapCursor'] as const
 
 type Observations = Pick<Bundle, 'players' | 'rounds' | 'tracks' | 'events' | 'states'>
@@ -19,7 +20,7 @@ export function coverage({ players, rounds, tracks, events, states }: Observatio
     if (e.targeting === 'cursor') counts.mapCursor += 1 + (e.motion?.length ?? 0) / 4
     else if (e.targeting) counts.mapClicks++
     else {
-      counts[e.summon ? 'summon' : e.kind]++
+      if (e.kind !== 'footsteps') counts[e.summon ? 'summon' : e.kind]++
       if (e.motion) counts.actorMotion += e.motion.length / 4
     }
     if (e.kind === 'kill' && e.target) counts.identifiedDeaths++
