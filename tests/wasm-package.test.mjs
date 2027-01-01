@@ -52,7 +52,7 @@ function sample(ctx,edit=()=>{}) {
 test('the offline default installs the pinned browser release, original notices and no other package files', ctx=>{
   const root=temp(ctx), data=decoderForBuild({})
   assert.equal(data.size,11)
-  assert.equal(JSON.parse(data.get('build.json')).commit,'e96b16d251c6ae912751be2aee274c37d632c62f')
+  assert.equal(JSON.parse(data.get('build.json')).commit,'1c1d9609236385c49a909f19f949168d4fed3e15')
   assert.deepEqual(data.get('browser-policy.json'),bytes('scripts/browser-policy.json'))
   installDecoder(root,data,bytes('web/index.html').toString())
   assert.match(readFileSync(join(root,'wasm-drop/binding.js'),'utf8'),/export const installed = true/)

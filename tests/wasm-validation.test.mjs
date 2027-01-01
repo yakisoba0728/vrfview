@@ -140,7 +140,7 @@ test('collection budgets are checked before visiting large, possibly malformed r
     b => { b.players.length = 65 }, b => { b.rounds.length = 257 }, b => { b.tracks.length = 2 },
     b => { b.tracks[0].samples.length = 384001 * 6 }, b => { b.tracks[0].cuts.length = 3 },
     b => { b.tracks[0].gaps.length = 4097 }, b => { b.rounds[0].loadouts = Array(16385) },
-    b => { b.states.length = 128001 }, b => { b.events.length = 65537 },
+    b => { b.states.length = 128001 }, b => { b.events.length = 131073 },
   ]) rejected(mutate, 10)
 })
 

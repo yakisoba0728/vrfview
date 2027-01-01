@@ -22,6 +22,83 @@ export function convert_vrf_to_vrfview_json(file_bytes, read_at, progress, redac
     }
     return takeFromExternrefTable0(ret[0]);
 }
+
+/**
+ * @param {any} file_bytes
+ * @param {Function} read_at
+ * @param {any} progress
+ * @param {any} redact
+ * @returns {string}
+ */
+export function gameplay_vrf_json(file_bytes, read_at, progress, redact) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ret = wasm.gameplay_vrf_json(file_bytes, read_at, progress, redact);
+        var ptr1 = ret[0];
+        var len1 = ret[1];
+        if (ret[3]) {
+            ptr1 = 0; len1 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred2_0 = ptr1;
+        deferred2_1 = len1;
+        return getStringFromWasm0(ptr1, len1);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * @param {any} file_bytes
+ * @param {Function} read_at
+ * @param {any} redact
+ * @returns {string}
+ */
+export function inspect_vrf_json(file_bytes, read_at, redact) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ret = wasm.inspect_vrf_json(file_bytes, read_at, redact);
+        var ptr1 = ret[0];
+        var len1 = ret[1];
+        if (ret[3]) {
+            ptr1 = 0; len1 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred2_0 = ptr1;
+        deferred2_1 = len1;
+        return getStringFromWasm0(ptr1, len1);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * @param {any} file_bytes
+ * @param {Function} read_at
+ * @param {any} progress
+ * @param {any} redact
+ * @returns {string}
+ */
+export function validate_vrf_json(file_bytes, read_at, progress, redact) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ret = wasm.validate_vrf_json(file_bytes, read_at, progress, redact);
+        var ptr1 = ret[0];
+        var len1 = ret[1];
+        if (ret[3]) {
+            ptr1 = 0; len1 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred2_0 = ptr1;
+        deferred2_1 = len1;
+        return getStringFromWasm0(ptr1, len1);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
@@ -55,6 +132,10 @@ function __wbg_get_imports() {
         __wbg___wbindgen_throw_344f42d3211c4765: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
+        __wbg_add_c12b304936d1b8e3: function(arg0, arg1) {
+            const ret = arg0.add(arg1);
+            return ret;
+        },
         __wbg_buffer_0f212447ac64c53b: function(arg0) {
             const ret = arg0.buffer;
             return ret;
@@ -79,6 +160,10 @@ function __wbg_get_imports() {
             const ret = arg0.call(arg1, arg2, arg3);
             return ret;
         }, arguments); },
+        __wbg_has_a15cf4f0cfaaac24: function(arg0, arg1) {
+            const ret = arg0.has(arg1);
+            return ret;
+        },
         __wbg_instanceof_ArrayBuffer_4480b9e0068a8adb: function(arg0) {
             let result;
             try {
@@ -101,6 +186,10 @@ function __wbg_get_imports() {
         },
         __wbg_length_1f0964f4a5e2c6d8: function(arg0) {
             const ret = arg0.length;
+            return ret;
+        },
+        __wbg_new_typed_a518d1b29b7e8a7b: function() {
+            const ret = new WeakSet();
             return ret;
         },
         __wbg_new_with_length_e6785c33c8e4cce8: function(arg0) {

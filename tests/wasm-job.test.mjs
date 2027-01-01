@@ -154,7 +154,7 @@ test('malformed, stale, over-budget or out-of-stage envelopes never publish a re
     f.workers.at(-1).onmessage({data:{id,...message}})
     f.check(0,1)
   }
-  for (const length of [0,33554433,-1,1.1,undefined]) {
+  for (const length of [0,50331649,-1,1.1,undefined]) {
     const f = fixture()
     f.decode()
     f.prepared()

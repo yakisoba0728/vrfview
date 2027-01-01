@@ -53,7 +53,7 @@ test('admission rejects compressed and mixed selections before import, and never
     assert.equal(f.last().text(), t('rawSelection'))
     await assert.rejects(loadFiles(group), reason => reason.notice?.key === 'filesError')
   }
-  for (const n of [0,-1,0.5,NaN,Infinity,64 * MiB + 1]) {
+  for (const n of [0,-1,0.5,NaN,Infinity,256 * MiB + 1]) {
     f.reader.read([raw(n)])
     assert.equal(f.last().text(), t('rawSize'))
   }
@@ -67,7 +67,7 @@ test('admission rejects compressed and mixed selections before import, and never
 
 test('large file consent includes both endpoints, re-localizes, and never retains file names on worker input', async ctx => {
   const f = setup(ctx)
-  for (const size of [1, 48 * MiB - 1, 48 * MiB, 48 * MiB + 1, 64 * MiB]) {
+  for (const size of [1, 48 * MiB - 1, 48 * MiB, 48 * MiB + 1, 64 * MiB, 256 * MiB]) {
     const before = f.stats().imports
     f.reader.read([raw(size, '.VRF')])
     if (size >= 48 * MiB) {
@@ -90,7 +90,7 @@ test('large file consent includes both endpoints, re-localizes, and never retain
     assert.equal(f.last(), undefined)
   }
   assert.deepEqual(f.loads, [])
-  assert.equal(f.stats().disposed, 5)
+  assert.equal(f.stats().disposed, 6)
 })
 
 test('cancel, supersession, stale dynamic imports and late worker success cannot install or replace the current job', async ctx => {

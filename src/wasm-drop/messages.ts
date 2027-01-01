@@ -18,7 +18,7 @@ export const rawMessages = {
   9: ['Replay times or round boundaries are inconsistent.', '리플레이 시간이나 라운드 구간이 서로 맞지 않습니다.'],
   10: ['This replay exceeds the browser import limits for memory or data volume.', '이 리플레이는 브라우저에서 처리할 수 있는 메모리 또는 데이터 한도를 넘습니다.'],
   11: ['Too many movement updates arrived out of order for browser import.', '시간 순서가 뒤바뀐 이동 기록이 너무 많아 브라우저에서 열 수 없습니다.'],
-  12: ['The converted replay exceeds the 32 MiB browser limit.', '변환된 리플레이가 브라우저의 32 MiB 한도를 넘습니다.'],
+  12: ['The converted replay exceeds the 48 MiB browser limit.', '변환된 리플레이가 브라우저의 48 MiB 한도를 넘습니다.'],
   13: ['Player privacy checks failed. The replay was not opened.', '플레이어 정보 보호 검사를 통과하지 못해 리플레이를 열지 않았습니다.'],
   14: ['The replay worker stopped. Try opening the file again.', '리플레이 처리 작업이 중단되었습니다. 파일을 다시 열어 보세요.'],
   15: ['The converted replay failed validation.', '변환된 리플레이가 유효성 검사를 통과하지 못했습니다.'],

@@ -6,6 +6,9 @@ export type ReadAt = (offset: number, length: number) => Uint8Array;
 export function convert_vrf_to_vrfview_json(
 fileBytes: number, readAt: ReadAt, progress: Progress, redact?: true
 ): Uint8Array;
+export function inspect_vrf_json(fileBytes: number, readAt: ReadAt, redact?: true): string;
+export function validate_vrf_json(fileBytes: number, readAt: ReadAt, progress?: Progress, redact?: true): string;
+export function gameplay_vrf_json(fileBytes: number, readAt: ReadAt, progress?: Progress, redact?: true): string;
 
 
 
@@ -17,10 +20,14 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly abi_version: () => number;
     readonly convert_vrf_to_vrfview_json: (a: any, b: any, c: any, d: any) => [number, number, number];
+    readonly inspect_vrf_json: (a: any, b: any, c: any) => [number, number, number, number];
+    readonly validate_vrf_json: (a: any, b: any, c: any, d: any) => [number, number, number, number];
+    readonly gameplay_vrf_json: (a: any, b: any, c: any, d: any) => [number, number, number, number];
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_start: () => void;
 }
 
