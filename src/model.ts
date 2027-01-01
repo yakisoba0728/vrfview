@@ -12,6 +12,10 @@ export type Player = {
   label: string
   agent: string | null
   role?: string
+  player_slot?: number
+  share_code?: unknown
+  crosshair?: unknown
+  crosshairUpdates?: (import('./crosshair.js').Crosshair & { t: number })[]
 }
 export type ArmorType = 'Heavy' | 'Light' | 'Plasma'
 /** A complete inventory observation at buy-end. Null denotes an explicitly empty slot. */

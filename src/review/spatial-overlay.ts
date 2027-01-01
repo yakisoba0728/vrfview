@@ -1,11 +1,11 @@
 import type { Board } from '../board.js'
 import { join } from '../descriptions.js'
-import { apply, clamp, visible } from '../geometry.js'
+import { clamp, visible } from '../geometry.js'
 import type { Camera, Matrix } from '../geometry.js'
 import { number, t } from '../i18n.js'
 import { side } from '../model.js'
 import type { Point } from '../model.js'
-import { color, disc, enqueue, heading, project, ring, text, textWidth } from '../paint.js'
+import { color, disc, enqueue, heading, project, ring, text, textWidth, xyz } from '../paint.js'
 import type { Ctx, Passes } from '../paint.js'
 import type { Frame } from '../playback.js'
 import { preciseTime } from '../time.js'
@@ -193,7 +193,7 @@ export function drawSpatial(layer: EvidenceLayer, board: Board, frame: Frame, m:
       }
       case 'forecasts': {
         const { path, object } = item.row
-        if (!layer.paths || plans.has(object)) return
+        if (!layer.paths || plans.has(object) || camera.orbit) return
         // Newest receipt wins, including ties. Do not resurrect an expired replacement.
         plans.add(object)
         if (!chosen && (time - item.t) / 1000 > path.at(-1)!.elapsedSeconds) return
@@ -219,10 +219,14 @@ export function drawSpatial(layer: EvidenceLayer, board: Board, frame: Frame, m:
         if (!count) return
         const points: Point[] = []
         for (let i = head.count + between - count; i < head.count; i++) {
-          const [, x, y] = samples[i]
-          points.push(apply(m, x, y))
+          const [, x, y, z] = samples[i]
+          points.push(xyz(m, x, y, z))
         }
-        if (between) points.push(apply(m, head.x, head.y))
+        if (between) {
+          const a = samples[head.count - 1], b = samples[head.count]
+          const z = a[3] + (b[3] - a[3]) * (time - a[0]) / (b[0] - a[0])
+          points.push(xyz(m, head.x, head.y, z))
+        }
         paint.push(() => {
           trajectory(board, points, scale)
           mark(points.at(-1)!, item, join(t('projectileRuns'), t('flightObject', number(object))), chosen, 10 * scale)

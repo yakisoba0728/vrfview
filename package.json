@@ -11,7 +11,7 @@
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test --test-concurrency=2 tests/*.test.mjs test/r9-coaching-ux.test.mjs",
     "dev": "npm run build && python3 -m http.server --bind 127.0.0.1 --directory dist 4173",
-    "test:browser": "npm run build && node scripts/browser.mjs && node scripts/browser-analysis.mjs && node scripts/browser-wasm.mjs && node scripts/browser-r9-coaching.mjs && node scripts/browser-r9-render.mjs && node scripts/browser-r10-spatial.mjs && node scripts/browser-pro.mjs",
+    "test:browser": "npm run build && node scripts/browser.mjs && node scripts/browser-analysis.mjs && node scripts/browser-wasm.mjs && node scripts/browser-r9-coaching.mjs && node scripts/browser-r9-render.mjs && node scripts/browser-r10-spatial.mjs && node scripts/browser-pro.mjs && node scripts/browser-crosshair-3d.mjs",
     "test:perf": "npm run build && node scripts/coaching-bench.mjs && node scripts/browser-performance.mjs",
     "test:browser:wasm": "npm run build && node scripts/browser-wasm.mjs",
     "test:browser:live": "npm run build && node scripts/browser-live.mjs",

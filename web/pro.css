@@ -64,3 +64,57 @@ body:has(#pro-bar:not([hidden])) {
 @media (min-width: 931px), (min-width: 500px) and (max-height: 600px) {
   body:has(#pro-bar:not([hidden])) #inspector { top: calc(var(--header) + var(--rounds) + 48px); }
 }
+
+#crosshair-preview, #player-crosshair > span, .score-row i:not(:empty) {
+  display: grid; place-items: center; border-radius: 6px;
+  background: radial-gradient(ellipse, #455260, #23313e 70%, #192633);
+}
+#crosshair-preview {
+  height: clamp(124px, 25vh, 220px); border: 1px solid var(--line); margin-bottom: 16px;
+}
+#crosshair-panel label { font-size: 13px; font-weight: 650; }
+#crosshair-code {
+  display: block; width: 100%; padding: 10px; margin-block: 6px 12px; font: 13px monospace;
+  border: 1px solid var(--line); color: var(--text); background: var(--card); border-radius: 5px;
+}
+#crosshair-code[aria-invalid=true] { border-color: var(--coral); }
+.crosshair-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+#crosshair-panel #crosshair-status { color: var(--mint); margin-block: 12px; }
+#crosshair-panel:has([aria-invalid=true]) #crosshair-status { color: var(--coral); }
+#player-crosshair { left: 10px; bottom: 46px; flex-direction: column; gap: 4px; font-size: 11px; color: var(--mint); }
+#player-crosshair small { max-width: 112px; font-size: 11px; color: var(--text); text-overflow: ellipsis; overflow: hidden; }
+#player-crosshair > span { width: 100%; min-height: 64px; }
+.score-row > span:first-child { display: flex; align-items: center; gap: 4px; }
+.score-row > span:first-child b { overflow: hidden; text-overflow: ellipsis; }
+.score-row i:empty { display: none; }
+.score-row i svg { width: 28px; height: 28px; }
+@container (max-height: 320px) {
+  #player-crosshair { bottom: 4px; left: 4px; flex-direction: row; }
+  #player-crosshair > span { width: 36px; min-height: 36px; }
+  #player-crosshair small { display: none; }
+  #player-crosshair svg { width: 36px; height: 36px; }
+  #stage:has(#player-crosshair:not([hidden])) #scale { display: none; }
+}
+
+#board.orbit:not(.draw) { cursor: grab; }
+#board.orbit:not(.draw):active { cursor: grabbing; }
+#orbit-hint {
+  position: absolute; top: 9px; left: 10px; max-width: calc(100% - 20px); padding: 4px 8px;
+  background: #101923de; color: var(--muted); font-size: 11px; border-radius: 5px;
+  font-variant-numeric: tabular-nums; cursor: help;
+}
+#stage:has(:is(#following, #heat-legend, #spotlight, #tools):not([hidden])) #orbit-hint { display: none; }
+@container (max-width: 440px) or (max-height: 280px) {
+  #orbit-hint { display: none; }
+}
+
+.aim-zoom { display: flex; gap: 2px; }
+.aim-zoom button { min-width: 34px; padding-inline: 5px; font-variant-numeric: tabular-nums; }
+#crosshair-preview { overflow: hidden; }
+#crosshair-preview svg { transform: scale(var(--magnification, 1)); }
+#tools:not([hidden]) ~ #player-crosshair, #calibration:not([hidden]) ~ #player-crosshair { display: none; }
+@container (max-height: 370px) {
+  #crosshair-preview { height: 116px; margin-bottom: 8px; }
+  #crosshair-panel h2 { margin-bottom: 5px; }
+  #crosshair-code { margin-block: 4px; }
+}

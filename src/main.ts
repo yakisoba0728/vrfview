@@ -32,7 +32,7 @@ let board!: Board, hud: Hud, maps: MapControls
 let transport: Transport, coaching: DeferredReview, evidence: EvidencePanel | undefined
 let reviewUI: typeof import('./review/panel.js') | undefined
 let pro: import('./pro.js').ProTools | undefined
-async function togglePro(file?: File) {
+async function togglePro(file?: File, preload = false) {
   const current = board
   try {
     const { ProTools } = await import('./pro.js')
@@ -40,7 +40,8 @@ async function togglePro(file?: File) {
     pro ??= new ProTools(board, transport, refresh, id => {
       if (board.follow !== id) follow(id)
     }, () => utility.edit('height', !board.layers.height), () => inspector.show())
-    pro.toggle(file)
+    if (preload) refresh()
+    else pro.toggle(file)
   } catch { message('unavailable') }
 }
 button('pro').onclick = () => void togglePro()
@@ -282,6 +283,7 @@ function install(replay: Replay, synthetic = false, deferImagery = false, origin
       el('workspace').ariaBusy !== 'true' && el('raw-import').hidden,
   }, carry)
   pointer = new BoardInput(board, maps, transport, { refresh, follow, inspect: world => coaching.inspect(world) })
+  if (data.players.some(p => p.crosshairUpdates?.length)) void togglePro(undefined, true)
   showStage()
   inspector.show()
   button('save-demo').hidden = !synthetic

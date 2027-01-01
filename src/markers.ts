@@ -1,10 +1,10 @@
 import type { Board } from './board.js'
-import { apply, crosses, distance, visible } from './geometry.js'
+import { crosses, distance, visible } from './geometry.js'
 import type { Matrix } from './geometry.js'
 import { t } from './i18n.js'
 import { side } from './model.js'
 import type { Point, ReplayEvent } from './model.js'
-import { color, cone, heading, disc, enqueue, palette, project, ring, sideCue, text, textWidth } from './paint.js'
+import { color, cone, heading, disc, enqueue, palette, project, ring, sideCue, text, textWidth, xyz } from './paint.js'
 import type { Passes } from './paint.js'
 import type { Frame } from './playback.js'
 import { defuseFraction } from './spike.js'
@@ -14,22 +14,25 @@ export function combat(board: Board, e: ReplayEvent, frame: Frame, m: Matrix, pa
   const elapsed = frame.t - e.t
   const player = (id?: number) => {
     const pose = id && board.replay.pose(id, e.t, true)
-    return pose ? apply(m, pose.x, pose.y) : undefined
+    return pose ? xyz(m, pose.x, pose.y, pose.z) : undefined
   }
   if (elapsed < 0) return
-  if (e.kind === 'shot' && layers.shots && e.vector && e.at) {
+  if (e.kind === 'shot' && (layers.shots || board.camera.orbit && board.preset === 'watch') && e.vector && e.at) {
     ctx.save()
     const from = project(m, e.at)
     const directions = [e.vector, ...e.extraVectors ?? []]
     ctx.globalAlpha = (1 - elapsed / 160) / Math.sqrt(directions.length)
     ctx.lineWidth = directions.length > 1 ? 1.3 : 2
-    for (const [dx, dy] of directions) {
+    for (const [dx, dy, dz] of directions) {
       const x = from[0] + (m[0] * dx + m[2] * dy) * 1600
-      const y = from[1] + (m[1] * dx + m[3] * dy) * 1600
+      const y = from[1] + (m[1] * dx + m[3] * dy) * 1600 -
+        (m.lift ? m.lift(dz * 1600) - m.lift(0) : 0)
       if (!crosses(board.camera, from, x, y, 2)) continue
       const stroke = ctx.createLinearGradient(...from, x, y)
       stroke.addColorStop(0, '#fff'); stroke.addColorStop(0.7, '#ffda8a'); stroke.addColorStop(1, '#ffca6100')
-      ctx.beginPath(); ctx.moveTo(...from); ctx.lineTo(x, y)
+      ctx.beginPath(); ctx.moveTo(...from)
+      if (board.camera.orbit) board.camera.orbit.arc(ctx, from, [x, y])
+      else ctx.lineTo(x, y)
       ctx.strokeStyle = stroke; ctx.stroke()
     }
     ctx.restore()
@@ -60,8 +63,8 @@ function kill(board: Board, event: ReplayEvent, frame: Frame, matrix: Matrix, pa
   const pair = guide ? undefined : replay.engagement(event)
   const tint = color(side(info.players.get(event.p ?? 0)?.team, frame.round))
   const origin = guide?.from, end = guide?.to ?? guide?.eventLocation
-  const start = origin ? apply(matrix, origin.x, origin.y) : pair?.from && project(matrix, pair.from)
-  const hit = end ? apply(matrix, end.x, end.y) : pair?.to && project(matrix, pair.to)
+  const start = origin ? xyz(matrix, origin.x, origin.y, origin.z) : pair?.from && project(matrix, pair.from)
+  const hit = end ? xyz(matrix, end.x, end.y, end.z) : pair?.to && project(matrix, pair.to)
   const meters = guide?.meters ?? pair?.meters
   if (start && origin?.yaw !== undefined && layers.players) {
     const r = Math.max(44, Math.min(135, 1200 * board.camera.scale))
@@ -76,7 +79,8 @@ function kill(board: Board, event: ReplayEvent, frame: Frame, matrix: Matrix, pa
       ctx.globalAlpha = alpha
       ctx.beginPath()
       ctx.moveTo(...start)
-      ctx.lineTo(...hit)
+      if (board.camera.orbit) board.camera.orbit.arc(ctx, start, hit)
+      else ctx.lineTo(...hit)
       if (selected) {
         ctx.lineWidth = 5
         ctx.strokeStyle = '#080f1be0'

@@ -4,14 +4,14 @@ import { Art } from './assets.js'
 import type { ImageLayer } from './assets.js'
 import { Descriptions, join, lifeStatus } from './descriptions.js'
 import { Sketch } from './drawing.js'
-import { apply, boundsOf, Camera, clamp, distance, imageBounds, visible } from './geometry.js'
+import { apply, boundsOf, Camera, clamp, distance, imageBounds, transform, visible } from './geometry.js'
 import type { Matrix } from './geometry.js'
 import { displayOptions, language, t } from './i18n.js'
 import { Labels } from './labels.js'
 import { callouts } from './callouts.js'
 import { drawEffects } from './effects.js'
 import { combat, drawSpike } from './markers.js'
-import { color, cone, disc, heading, Passes, project, ring, sideCue, TAU, text, textWidth } from './paint.js'
+import { color, cone, disc, heading, Passes, project, ring, sideCue, TAU, text, textWidth, xyz } from './paint.js'
 import type { Ctx } from './paint.js'
 import { side } from './model.js'
 import type { Point, ReplayEvent, Side } from './model.js'
@@ -115,7 +115,7 @@ export class Board {
     const pose = target.pose
     return join(agent && this.art.agent(agent), this.follow === target.p ? t('unfollow') :
       t('followHint', this.info.name(target.p)), pose && t('aim', (Math.round(pose.yaw) % 360 + 360) % 360,
-      Math.round(angleDelta(0, pose.pitch))), pose && this.layers.height &&
+      Math.round(angleDelta(0, pose.pitch))), pose && (this.layers.height || this.camera.orbit) &&
       t('relativeZ', ((pose.z - this.terrain.middleZ) / 100).toFixed(1)))
   }
   tooltip(screen: Point) {
@@ -140,6 +140,7 @@ export class Board {
   }
 
   pan(dx: number, dy: number) {
+    if (this.camera.orbit) return this.camera.orbit.turn(dx, dy)
     this.follow = this.travel = undefined
     this.camera.pan(dx, dy)
   }
@@ -172,7 +173,7 @@ export class Board {
     const image = layers.image ? this.custom ?? this.art.map : undefined
     const follow = running && this.follow !== undefined
     let pad = 0
-    if (follow && !this.travel && !image && !layers.grid && layers.corridors && this.pixelRatio <= 2) {
+    if (follow && !camera.orbit && !this.travel && !image && !layers.grid && layers.corridors && this.pixelRatio <= 2) {
       const p = Math.round(128 * this.pixelRatio)
       if (2 * p * (canvas.width + canvas.height + 2 * p) * 4 <= 8 * 1024 * 1024) pad = p
     }
@@ -261,7 +262,7 @@ export class Board {
     const size = clamp(Math.min(camera.width, camera.height * 1.45) / 66, 10.5, 15.5)
     for (const player of players) {
       const { pose, deathPosition, deadAt, id, team } = player
-      const q = deathPosition ? project(matrix, deathPosition) : apply(matrix, pose!.x, pose!.y)
+      const q = deathPosition ? project(matrix, deathPosition) : xyz(matrix, pose!.x, pose!.y, pose!.z)
       const selected = id === this.follow, role = side(team, frame.round)
       const direction = pose ? heading(matrix, pose.yaw) : 0
       if (id !== this.fightGuide?.event.p && deadAt === undefined && player.temporary !== 'down' &&
@@ -270,6 +271,8 @@ export class Board {
         if (visible(camera, q, radius + 1)) passes.quiet.push(() => cone(ctx, q, direction, radius, color(role)))
       }
       if (!visible(camera, q, 32)) continue
+      if (camera.orbit && !player.death && pose)
+        camera.orbit.pillar(ctx, q, apply(matrix, pose.x, pose.y)[1], color(role))
       const r = (size + (selected ? 2 : 0)) * (deadAt === undefined ? 1 : 0.84)
       const name = player.agent ? this.art.agent(player.agent) : this.info.name(id)
       const face = { player, q, r, role, name, direction, selected, priority: selected || id === marked?.p || id === marked?.target }
@@ -294,7 +297,7 @@ export class Board {
 
     // A followed ghost must not obscure a living player at the same point.
     faces.sort((a, b) => Number(!!b.player.death) - Number(!!a.player.death) ||
-      Number(a.priority) - Number(b.priority) || Number(a.selected) - Number(b.selected))
+      Number(a.priority) - Number(b.priority) || Number(a.selected) - Number(b.selected) || (camera.orbit ? a.q[1] - b.q[1] : 0))
     for (const face of faces) {
       this.player(face)
       const { player: p, q, r } = face
@@ -323,7 +326,7 @@ export class Board {
     this.labels.block(x + (r + 5) * Math.cos(direction), y + (r + 5) * Math.sin(direction), 12)
     if (this.layers.health && player.armor != null)
       this.labels.block(x + r + 7, y + 9, textWidth(this.ctx, String(Math.ceil(player.armor)), 10), 14)
-    if (this.layers.height && Math.abs(player.pose!.z - this.terrain.middleZ) > 150) this.labels.block(x + r + 8, y, 16)
+    if ((this.layers.height || this.camera.orbit) && Math.abs(player.pose!.z - this.terrain.middleZ) > 150) this.labels.block(x + r + 8, y, 16)
     if (this.layers.spike && player.carrier) this.labels.block(x - r - 4, y - r, 20)
   }
 
@@ -396,7 +399,7 @@ export class Board {
     const g = this.reviewGrid, raster = g?.raster
     if (!g || !raster) return
     ctx.save()
-    ctx.transform(...matrix)
+    transform(ctx, matrix)
     ctx.imageSmoothingEnabled = g.mode !== 'coverage'
     ctx.drawImage(this.heatImage, g.x, g.y, raster.width * raster.size, raster.height * raster.size)
     ctx.restore()
@@ -452,7 +455,7 @@ export class Board {
       if (player.armor != null) text(ctx, String(Math.ceil(player.armor)), x + r + 7, y + 9, 10, '#a3d2ff')
     }
     sideCue(ctx, role, [x + r * .76, y - r * .76], 4.4)
-    if (layers.height && Math.abs(player.pose!.z - this.terrain.middleZ) > 150) {
+    if ((layers.height || this.camera.orbit) && Math.abs(player.pose!.z - this.terrain.middleZ) > 150) {
       const high = player.pose!.z > this.terrain.middleZ
       text(ctx, high ? '↑' : '↓', x + r + 8, y, 13, high ? '#ffdb85' : '#91d5ff')
     }

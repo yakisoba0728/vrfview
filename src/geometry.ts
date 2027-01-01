@@ -3,7 +3,10 @@ import type { Point } from './model.js'
 import type { Replay } from './playback.js'
 
 export type Bounds = { minX: number, minY: number, maxX: number, maxY: number }
-export type Matrix = [number, number, number, number, number, number]
+export type Matrix = [number, number, number, number, number, number] & { lift?: (z: number) => number }
+export function transform(ctx: CanvasRenderingContext2D, [a, b, c, d, e, f]: Matrix) {
+  ctx.transform(a, b, c, d, e, f)
+}
 export type Orientation = { rotation: number, flipX: boolean, flipY: boolean }
 export const neutral = (): Orientation => ({ rotation: 0, flipX: false, flipY: false })
 export const radians = (angle: number) => angle * Math.PI / 180
@@ -134,6 +137,7 @@ export class Camera {
   height = 1
   zoom = 1
   orientation: Orientation = neutral()
+  orbit?: import('./isometric.js').Orbit
   private fitBounds?: Bounds
   constructor(public bounds: Bounds) { this.reset() }
 
@@ -147,12 +151,14 @@ export class Camera {
 
   reset() {
     const b = this.fitBounds ?? this.bounds
+    this.orbit?.reset()
     this.zoom = 1
     this.center = [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2]
   }
 
   get scale() {
     const b = this.fitBounds ?? this.bounds
+    if (this.orbit) return this.orbit.scale(this, b)
     const dx = b.maxX - b.minX
     const dy = b.maxY - b.minY
     const rotated = this.orientation.rotation % 180 !== 0
@@ -163,6 +169,7 @@ export class Camera {
   get matrix() {
     const s = this.scale
     const linear = compose(orientation(this.orientation), [0, -s, s, 0, 0, 0])
+    if (this.orbit) return this.orbit.matrix(this, linear)
     const [x, y] = apply(linear, ...this.center)
     return compose(translation(this.width / 2 - x, this.height / 2 - y), linear)
   }

@@ -4,7 +4,7 @@ import type { Matrix } from './geometry.js'
 import { side } from './model.js'
 import type { Bundle, Point, ReplayEvent } from './model.js'
 import { positionAt } from './motion.js'
-import { color, TAU } from './paint.js'
+import { color, TAU, xyz } from './paint.js'
 import type { Frame, Replay } from './playback.js'
 import { resolveSpecRadius } from './spec-radius.js'
 import { upperBound } from './time.js'
@@ -130,8 +130,8 @@ export class Overlay {
         if (!p.pose || p.death || p.temporary === 'down' || p.hp === 0) continue
         const role = side(p.team, frame.round)
         if (this.scope === 'selected' ? p.id !== board.follow : this.scope !== 'all' && role !== this.scope) continue
-        const { x, y, yaw } = p.pose
-        const q = apply(m, x, y), tint = color(role)
+        const { x, y, z, yaw } = p.pose
+        const q = xyz(m, x, y, z), tint = color(role)
         const gradient = ctx.createRadialGradient(...q, 0, ...q, camera.scale * 2500)
         gradient.addColorStop(0, tint + '70')
         gradient.addColorStop(1, tint + '12')
@@ -140,7 +140,7 @@ export class Overlay {
         for (let i = 0; i <= 64; i++) {
           const a = radians(yaw + 103 * (i / 64 - 0.5)), dx = Math.cos(a), dy = Math.sin(a)
           const d = rayDistance(x, y, dx, dy, cover)
-          ctx.lineTo(...apply(m, x + dx * d, y + dy * d))
+          ctx.lineTo(...xyz(m, x + dx * d, y + dy * d, z))
         }
         ctx.closePath()
         ctx.fillStyle = gradient
@@ -159,7 +159,9 @@ export class Overlay {
         const wave = pulse(s.age - delay, s.range - (board.reduceMotion ? delay : 0), board.reduceMotion)
         if (!wave) continue
         ctx.beginPath()
-        ctx.arc(...q, camera.scale * wave.radius, 0, TAU)
+        const r = camera.scale * wave.radius
+        if (camera.orbit) ctx.ellipse(...q, r, r * camera.orbit.depth, 0, 0, TAU)
+        else ctx.arc(...q, r, 0, TAU)
         ctx.strokeStyle = s.tint
         ctx.lineWidth = 1.5
         ctx.globalAlpha = wave.alpha

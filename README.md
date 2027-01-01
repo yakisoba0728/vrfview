@@ -1,6 +1,6 @@
-# vrfview — Offline 2D VALORANT `.vrf` Replay Viewer
+# vrfview — Offline VALORANT `.vrf` Replay Viewer
 
-A zero-backend, offline-first 2D tactical VALORANT `.vrf` replay viewer powered by [vrfkit](https://github.com/yakisoba0728/vrfkit) (Rust/WASM). Drop a local `.vrf` file directly in the browser to play back rounds, follow players, inspect fights, or draw tactical routes on Canvas 2D — no server upload and no Rust install required.
+A zero-backend, offline-first tactical VALORANT `.vrf` replay viewer powered by [vrfkit](https://github.com/yakisoba0728/vrfkit) (Rust/WASM). Drop a local `.vrf` file directly in the browser to play back rounds, follow players, inspect fights, or draw tactical routes on Canvas 2D — no server upload and no Rust install required.
 
 - **Live viewer (zero install, local `.vrf` drag & drop):** [https://yaki.kr/vrfview/](https://yaki.kr/vrfview/) · [한국어 바로 열기](https://yaki.kr/vrfview/?lang=ko)
 - **Ecosystem:** Powered by [vrfkit](https://github.com/yakisoba0728/vrfkit) (VALORANT `.vrf` replay parser) · pairs with [vrfscout](https://github.com/yakisoba0728/vrfscout) (scouting & MCP), [vrfclip](https://github.com/yakisoba0728/vrfclip) (highlights & OBS), and [vrfhub](https://github.com/yakisoba0728/vrfhub) (self-hosted replay portal).
@@ -134,12 +134,18 @@ done
 
 Choose **Pro** at the end of the round strip. The toolbar scrolls horizontally on narrow screens. The controls, statistics and video run locally, with no upload or extra artwork requests.
 
+- **3D View** tilts the existing map. Drag horizontally to orbit, vertically to tilt, use the wheel or zoom buttons, and press **R** to reset. Player stems connect recorded heights to a common plane below the lowest in-range sample. Hover for height relative to the median. Smoke spheres use available radii. Wall heights and shot/kill curves are illustrative. Recorded projectile trails stop at the playhead. Return to 2D for forecast paths.
+- **Crosshair Preview** accepts a version-zero profile such as `0;P;c;5;h;0;0l;4;0o;2;0a;1;0f;0;1b;0`. The SVG shows primary aim at rest, with one CSS pixel per unit. Copy preserves validated ADS and sniper sections. Movement error, firing spread and game-specific display scaling are outside the preview. Selecting a player with data also shows a copy button on the board and a thumbnail in the scoreboard. If clipboard access is unavailable, the code is selected for manual copying.
 - **Vision Cones** traces 65 rays across 103° out to 25 m for all living players, one side or the selected player. Active smoke radii, moving smoke and recorded wall segments limit the view. The overlay cannot account for map collision, floor separation, unknown radii or unrecorded cover.
 - **Scoreboard** follows the playhead in both directions. Select a row to follow that player. ADR uses recorded enemy damage across played rounds including the current round. FB counts first bloods and P/D counts plants and defuses. VAL HS% divides head hits by enemy hits with recorded regions. CS2 HS% divides confirmed headshot kills by all credited kills. A dash indicates an unavailable percentage. Partial recordings can undercount events.
 - **VOD Sync** opens a local MP4 or WebM beside the map. You can also drop one video anywhere. Pause both views at the same round start or kill and choose **Sync to Playhead**. The offset equals video time minus absolute replay time. Adjust by ±0.1 or ±1 second. Use either view to play, pause or seek. Unlock to choose a different anchor. Playback depends on browser codec support. The video stays in memory when switching panels. **Clear video**, replacing the replay or leaving the page releases the local reference.
 - **Sound Rings** estimates the reach of shots, ability casts, estimated impacts at measured projectile endpoints and Spike interactions, including an approximate once-per-second planted pulse. These visual cues do not measure audibility or use the video's audio. **Elevation** colors the existing high and low arrows. Hover a token for its height relative to the map median.
 
 **프로 도구**는 라운드 목록 오른쪽의 **프로**에서 열 수 있습니다. **시야각**은 기록된 연막과 장벽을 반영하며 맵 지형은 반영하지 않습니다. **스코어보드**의 행을 선택하면 해당 플레이어를 따라갑니다. **VOD 동기화**에서 로컬 영상을 열고 지도와 영상을 같은 장면에 맞춘 후 **재생 시점에 동기화**를 누르세요. **사운드 링**은 소리의 범위를 추정하며 **높낮이**는 맵 중앙값을 기준으로 표시합니다. 영상은 업로드되지 않습니다.
+
+**3D 뷰**에서 좌우로 드래그하면 회전하고 위아래로 드래그하면 기울기가 바뀝니다. 휠로 확대하거나 축소하고 **R**로 초기화하세요. 사격과 킬의 곡선 및 장벽 높이는 설명용이며, 기록된 투사체 궤적은 재생 시점까지만 표시됩니다. **조준선 미리보기**에 코드를 붙여넣으면 정지 상태의 기본 조준선이 표시됩니다. 조준선 정보가 있는 플레이어를 선택하면 **공유 코드 복사**를 사용할 수 있습니다.
+
+Portable v1 players can provide `share_code`, a `crosshair` string, or decoded `crosshair.settings.primary` (also `crosshair.primary` or a direct primary object). Review revision 1 accepts `crosshairs` rows or an `updates` array under `crosshairs`. Each row needs a local `p` or an explicitly mapped `player_slot`, plus a code or settings. Optional `t` or `time_ms` selects the first visible millisecond. The viewer never guesses roster order from a slot number. The pinned direct decoder remains unchanged.
 
 ### Keyboard shortcuts
 
