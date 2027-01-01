@@ -107,7 +107,7 @@ test('the high-water mark is checked before conversion, on callbacks and before 
   }
 })
 
-test('result bytes must own a whole fixed buffer within the 32 MiB cap and separate from linear memory', () => {
+test('result bytes must own a whole fixed buffer within the 48 MiB cap and separate from linear memory', () => {
   const memory = new WebAssembly.Memory({ initial: 1 })
   const detached = new Uint8Array(4)
   structuredClone(detached.buffer, { transfer: [detached.buffer] })
@@ -116,10 +116,10 @@ test('result bytes must own a whole fixed buffer within the 32 MiB cap and separ
     new Uint8Array(new ArrayBuffer(1, {maxByteLength: 5})), detached, new ArrayBuffer(2), Promise.resolve()]) {
     rejects(() => adapter((_, __, progress) => { finish(progress); return result }, { memory }), 'invalid')
   }
-  assert.equal(validLength(32 * MiB), true)
-  assert.equal(validLength(32 * MiB + 1), false)
+  assert.equal(validLength(48 * MiB), true)
+  assert.equal(validLength(48 * MiB + 1), false)
   assert.equal(exactBuffer(new SharedArrayBuffer(2), 2), false)
-  rejects(() => adapter((_, __, progress) => { finish(progress); return new Uint8Array(32 * MiB + 1) }), 12)
+  rejects(() => adapter((_, __, progress) => { finish(progress); return new Uint8Array(48 * MiB + 1) }), 12)
 })
 
 test('only exact Rust integers map to closed, translatable notices with appropriate CLI guidance', () => {

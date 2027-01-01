@@ -28,7 +28,7 @@ The viewer starts with **zero external requests** in a fresh browser. Game artwo
 
 Drop **one original `.vrf`** anywhere in the window or choose **Open replay**. The [bundled decoder](docs/LOCAL_IMPORT.md) runs locally in a worker. It loads only after you choose a replay and confirm any large-file prompt. No Rust installation or separate decoder download is needed.
 
-For a standalone build, run `npm run build`. Serve the whole `dist/` directory over HTTP, including `wasm/`, `licenses/`, `LICENSE` and `NOTICE.md`. Both scenarios work offline. The viewer has no runtime npm dependencies. Build and dev verify the pinned offline package from vrfkit `e96b16d2` before installing it. See the [deployment guide](docs/LOCAL_IMPORT.md#bundled-decoder-and-overrides) for overrides and `VRFVIEW_WASM_DISABLE=1`.
+For a standalone build, run `npm run build`. Serve the whole `dist/` directory over HTTP, including `wasm/`, `licenses/`, `LICENSE` and `NOTICE.md`. Both scenarios work offline. The viewer has no runtime npm dependencies. Build and dev verify the pinned offline package from vrfkit `1c1d9609` (`v0.11.0`) before installing it. See the [deployment guide](docs/LOCAL_IMPORT.md#bundled-decoder-and-overrides) for overrides and `VRFVIEW_WASM_DISABLE=1`.
 
 ```sh
 python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
@@ -88,7 +88,7 @@ For the most complete review, use checkpoints, `--tools` and `--review`. This ad
 
 | Select together | What the viewer can recover |
 | --- | --- |
-| One local `*.vrf` | [Built-in browser decoder](docs/LOCAL_IMPORT.md). Confirm at 48 MiB, use native conversion above 64 MiB. No raw URLs or outer gzip wrappers. |
+| One local `*.vrf` | [Built-in browser decoder](docs/LOCAL_IMPORT.md). Confirm at 48 MiB, use native conversion above 256 MiB. No raw URLs or outer gzip wrappers. |
 | `*.vrfview.json` or `*.vrfview.json.gz` | The [v1 contract](docs/BUNDLE_SCHEMA.md), validated in a worker before playback. Gzip is detected by its magic bytes. |
 | Valplay `manifest.json`, `events.ndjson` and `movement.ndjson` | Ownership, movement, server events and supported property and combat records. Include the matching `net_guids.jsonl` for equipment class lookups. Include both `net_guids.jsonl` and `fields.jsonl` for typed changes such as shield balances and repeated same-tick writes. |
 | `movement.jsonl` with optional `events.jsonl`, `actors.jsonl`, `fields.jsonl`, `net_guids.jsonl` and export `manifest.json` | Streamed vrfkit tables. Supply all five tables for the most coverage. Without player ownership, moving actors appear as independent anonymous paths. |
@@ -97,7 +97,7 @@ Older v1 files still open. Files with explicit Spike timer or checkpoint clears 
 
 The interchange routes show **Partial replay**. They sample movement at 12 Hz and cannot run the Python extractors. Use the Python packer for Parquet. Direct `.vrf` import also shows partial coverage. It uses the native main stream and skips checkpoints. **Cancel** or **Escape** keeps the current replay and drawings. If decoding is disabled or blocked, the viewer shows a local CLI command.
 
-**브라우저에서 직접 열기** · 원본 `.vrf` 파일 하나를 창 어디에나 놓거나 **리플레이 열기**를 누르세요. [내장 디코더](docs/LOCAL_IMPORT.md)는 파일을 열 때만 불러옵니다. 48 MiB부터 확인이 필요하며 64 MiB를 넘으면 로컬 명령으로 변환하세요. **취소**하거나 **Esc**를 누르면 기존 경기와 그림이 유지됩니다. 체크포인트와 일부 효과는 직접 열기에 포함되지 않습니다. `?assets=off`로 열면 외부 요청이 없습니다.
+**브라우저에서 직접 열기** · 원본 `.vrf` 파일 하나를 창 어디에나 놓거나 **리플레이 열기**를 누르세요. [내장 디코더](docs/LOCAL_IMPORT.md)는 파일을 열 때만 불러옵니다. 48 MiB부터 확인이 필요하며 256 MiB를 넘으면 로컬 명령으로 변환하세요. **취소**하거나 **Esc**를 누르면 기존 경기와 그림이 유지됩니다. 체크포인트와 일부 효과는 직접 열기에 포함되지 않습니다. `?assets=off`로 열면 외부 요청이 없습니다.
 
 For typed Valplay imports, keep the Valplay manifest and use the complete registry and field schemas from the same export. The viewer checks column encodings, values and adapter row counts. It requires a matching nonzero player or equipment handoff, consistent final bindings and matching damage calls before replacing grouped records. If the companions fail these checks, open the three Valplay files alone for grouped playback. A verified registry can also be used without the fields table.
 

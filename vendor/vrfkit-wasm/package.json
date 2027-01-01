@@ -2,8 +2,7 @@
   "license": "Apache-2.0",
   "main": "./vrfkit_wasm.js",
   "name": "@vrfkit/browser",
-  "private": true,
   "type": "module",
   "types": "./vrfkit_wasm.d.ts",
-  "version": "0.9.0"
+  "version": "0.11.0"
 }

@@ -41,7 +41,7 @@ const overlayHidden = 'document.getElementById("drop").hidden && !document.getEl
 function overlayVisible(hint) {
   const el=document.getElementById('drop'), r=el.getBoundingClientRect()
   return !el.hidden && el.matches(':popover-open') && el.innerText.includes(hint) &&
-    el.innerText.includes('.vrf') && el.innerText.includes('64 MiB') &&
+    el.innerText.includes('.vrf') && el.innerText.includes('256 MiB') &&
     r.width>innerWidth*.9 && r.height>innerHeight*.9 && el.scrollWidth<=r.width && el.scrollHeight<=r.height
 }
 function dragEvent(selector,type,files=true) {
@@ -170,7 +170,7 @@ async function session(lang,prefix,index) {
     await expectError(label('rawSelection'))
     await drop(small,raw(1,'.VRF'))
     await expectError(label('rawSelection'))
-    for (const n of [0,64*MiB+1]) {
+    for (const n of [0,256*MiB+1]) {
       await dropOn('#raw-import')(raw(1,'.vrf',n))
       await expectError(label('rawSize'),n>0)
     }
@@ -192,7 +192,7 @@ async function session(lang,prefix,index) {
       assert.equal(await js('document.activeElement.id'),'open')
       assert.equal(host.rawCount(),0)
     }
-    await choose(raw(1,'.vrf',64*MiB))
+    await choose(raw(1,'.vrf',256*MiB))
     await check(panel+'.dataset.stage==="confirm"')
     await click('#help')
     await key('Escape')

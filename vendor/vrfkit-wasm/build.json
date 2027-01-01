@@ -2,48 +2,48 @@
   "abi": 1,
   "binaryen": "123",
   "bundleVersion": 1,
-  "cargoLockSha256": "75521dba37f78af401e328c8b115d149953030d2e1cad309dada6bd8f0915a6f",
-  "commit": "e96b16d251c6ae912751be2aee274c37d632c62f",
+  "cargoLockSha256": "dc6f29c227d497998b0f8828057c370c1a9c23a484a16eaebaf8b5f2b0c2cc74",
+  "commit": "1c1d9609236385c49a909f19f949168d4fed3e15",
   "files": {
     "LICENSE": {
       "bytes": 11358,
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
     },
     "NOTICE.md": {
-      "bytes": 88039,
-      "sha256": "01d5d0985f3157e94995304d47d7b0a36088152a79bb92ac69526c5dd30b8844"
+      "bytes": 96431,
+      "sha256": "3c7e054f8cd7d9b35c4fdebcacf03026c99c5608a4f709de5d692ffd53cc00bb"
     },
     "THIRD-PARTY-NOTICES.md": {
       "bytes": 729841,
       "sha256": "857011eae92ab6a3ced13ee5d54c247cd1640bcb25f641622c36e4996d011448"
     },
     "browser-policy.json": {
-      "bytes": 9975,
-      "sha256": "924008a1579ec1ae67d745a88e1a668f9354ba2c0c358b8105e5fd3cd2740e08"
+      "bytes": 10212,
+      "sha256": "aabab8f9df1b36cbde1d9b8cc180246e19f4d49213f31fde5138ddf0c3f0638a"
     },
     "package.json": {
-      "bytes": 183,
-      "sha256": "3a5463f1dc6a8b4a5f588d2558ec0cd155766eb61285d6c070126f57a60c90d8"
+      "bytes": 165,
+      "sha256": "9f56587f81b2e55e7122aa70239a2e321ba7161cb668f732364312cf4f09bda9"
     },
     "vendor/oozextract/LICENSE": {
       "bytes": 1091,
       "sha256": "55610df9a06c4c335282dc567adea3620aa883a71ee1fa1addf2c27575364066"
     },
     "vrfkit_wasm.d.ts": {
-      "bytes": 1800,
-      "sha256": "24b1d06a73832303b35b55523c501bf8e7dab4820e758f57592021a3420fcbfb"
+      "bytes": 2490,
+      "sha256": "6eff0ca5d4782cde5dfe634e1f9b1a52afd52a0827db45ee4a16dff6633f2595"
     },
     "vrfkit_wasm.js": {
-      "bytes": 10279,
-      "sha256": "7a8591e06c0def568544bba32765eefe18c61b1d1d50540ffda1d4c8f4eff07d"
+      "bytes": 12726,
+      "sha256": "c782db7bceb215756e52193b499b47f7c34dddc6cfd423f9ddf65e0c1bd42816"
     },
     "vrfkit_wasm_bg.wasm": {
-      "bytes": 3004866,
-      "sha256": "5b1085e073dea42c1a753bd50e78cfb725b2d847eaf4702e351c2ad8d93bbe51"
+      "bytes": 3740798,
+      "sha256": "513a050dd2207cc445a25658510f7000ac899a423f4508422d7db6b06b9525f2"
     },
     "vrfkit_wasm_bg.wasm.d.ts": {
-      "bytes": 494,
-      "sha256": "e622576b77e2b54c4f85aa7b1e569a47830118fab28171f04675bed520fd5b41"
+      "bytes": 864,
+      "sha256": "5143d3eb2774fc4bef47ceb377e6f3f368bf4fffcb3727ccd6e30b1169509531"
     }
   },
   "lto": "fat",
@@ -55,10 +55,10 @@
   "redaction": "strict",
   "sampleHz": 12,
   "schema": 1,
-  "tag": null,
+  "tag": "v0.11.0",
   "target": "wasm32-unknown-unknown",
   "toolchain": "1.86.0",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "wasmBindgen": "0.2.126",
   "wasmBindgenCli": "0.2.126",
   "wasmOpt": "-O3"

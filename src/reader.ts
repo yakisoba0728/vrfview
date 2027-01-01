@@ -77,7 +77,7 @@ export class ReplayReader {
     const file = files[0]
     if (files.length !== 1 || !/\.vrf$/i.test(file.name)) return this.reject('rawSelection')
     const size = file.size
-    if (!validSize(size)) return this.reject('rawSize', size > 64 * MiB)
+    if (!validSize(size)) return this.reject('rawSize', size > 256 * MiB)
     if (!supported()) return this.reject('rawUnsupported', true)
     let blob: Blob
     try { blob = file.slice(0, size) } catch { return this.reject('rawRead') }

@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
-// vrfkit e96b16d251c6ae912751be2aee274c37d632c62f, @vrfkit/browser ABI 1.
+// vrfkit 1c1d9609236385c49a909f19f949168d4fed3e15 (v0.11.0), @vrfkit/browser ABI 1.
 const bundled = fileURLToPath(new URL('../vendor/vrfkit-wasm', import.meta.url))
-const bundledDigest = 'e7b66cdb9a6af49aeb309680c50a7b25ce05e80df222a57e16ec3465adcbee94'
+const bundledDigest = '65ecec9b384a82e28aed1495da1df16858c507ef50b8df1746f437785f358ffe'
 const policy = JSON.parse(readFileSync(new URL('browser-policy.json', import.meta.url), 'utf8'))
 const binding = 'vrfkit_wasm.js', binary = 'vrfkit_wasm_bg.wasm'
 const notices = ['LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.md', 'vendor/oozextract/LICENSE']
@@ -52,8 +52,10 @@ export function verifyDecoder(directory, digest) {
     toolchain: '1.86.0', wasmBindgen: '0.2.126', wasmBindgenCli: '0.2.126', binaryen: '123',
     optLevel: 3, wasmOpt: '-O3', lto: 'fat', panic: 'abort' }) && /^[a-f0-9]{40}$/.test(build.commit) &&
     /^[a-f0-9]{64}$/.test(build.cargoLockSha256) && (build.tag === null || build.tag === 'v' + version))
-  ensure(isDeepStrictEqual(identity, { name: '@vrfkit/browser', version, type: 'module', private: true,
-    license: 'Apache-2.0', main: './' + binding, types: './vrfkit_wasm.d.ts' }))
+  const expectedIdentity = { name: '@vrfkit/browser', version, type: 'module',
+    license: 'Apache-2.0', main: './' + binding, types: './vrfkit_wasm.d.ts' }
+  ensure(isDeepStrictEqual(identity, expectedIdentity) ||
+    isDeepStrictEqual(identity, { ...expectedIdentity, private: true }))
   ensure(isDeepStrictEqual(JSON.parse(data.get('browser-policy.json')), policy))
   ensure(isDeepStrictEqual(Object.keys(build.files).sort(), [...files].sort()))
   for (const name of files) {

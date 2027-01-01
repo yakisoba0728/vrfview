@@ -2,7 +2,7 @@ import { MiB } from '../file-format.js'
 import type { Code, Failure, Phase } from './types.js'
 
 export const validId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
-export const validLength = (v: unknown): v is number => validId(v) && v <= 32 * MiB
+export const validLength = (v: unknown): v is number => validId(v) && v <= 48 * MiB
 export const rustCode = (v: unknown): v is Code => validId(v) && v <= 15
 export const failureCode = (v: unknown): v is Failure => rustCode(v) ||
   ['unsupported', 'gzip', 'module', 'trap', 'invalid', 'worker'].some(code => v === code)
