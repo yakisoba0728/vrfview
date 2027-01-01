@@ -1206,3 +1206,4 @@ body:has(#map-inspection:not([hidden])) footer { visibility: hidden; }
   #events-panel .line #event-filter, #events-panel .line #event-player { flex: 1 1 44px; min-width: 44px; }
   #current-event, #event-steps { flex: 0 0 44px; width: 44px; min-width: 44px; padding-inline: 1px; font-size: 11px; }
 }
+#pro { color: var(--mint); border-color: #365b58; padding-inline: 7px; }

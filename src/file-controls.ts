@@ -11,6 +11,7 @@ import { button, el, input, setText } from './ui.js'
 
 type FileHandlers = {
   replay: (files: File[]) => void
+  video: (file: File) => void
   image: (file: File) => Promise<void>
   calibration: (file: File) => Promise<void>
   error: (reason: unknown) => void
@@ -23,7 +24,8 @@ export function fileControls(handlers: FileHandlers) {
     if (source === 'cal-file') void handlers.calibration(file).catch(handlers.error)
     else if (source === 'image-file' || files.length === 1 && /\.(svg|png|webp)$/i.test(file.name)) {
       void handlers.image(file).catch(handlers.error)
-    } else handlers.replay(files)
+    } else if (!source && files.length === 1 && /\.(mp4|webm)$/i.test(file.name)) handlers.video(file)
+    else handlers.replay(files)
   }
 
   for (const [trigger, id] of [['open', 'file'], ['map-open', 'image-file'], ['cal-open', 'cal-file']]) {

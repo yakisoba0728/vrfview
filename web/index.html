@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0e141d">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; worker-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://valorant-api.com https://media.valorant-api.com; object-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; worker-src 'self'; media-src blob:; img-src 'self' data: blob:; connect-src 'self' https://valorant-api.com https://media.valorant-api.com; object-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./style.css">
   <title>vrfview</title>
@@ -40,6 +40,7 @@
     <button id="next" data-title="next"><i data-icon="right"></i></button>
     <button id="round-buy" data-panel="review" data-review-at="economy" aria-controls="review-panel" data-i18n="stripBuy"></button>
     <button id="round-trades" data-panel="review" data-review-at="fights" aria-controls="review-panel" data-i18n="stripTrades"></button>
+    <button id="pro" data-title="proTools" data-i18n="pro" aria-expanded="false"></button>
   </nav>
   <main id="workspace" aria-busy="false">
     <div id="compact">

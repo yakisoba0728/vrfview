@@ -192,6 +192,8 @@ async function exercise(client, host) {
         if (w === 1280) {
           assert.ok(await js('(' + cleanFrame + ')()'), where + ' clean export matches core')
           await pointerClick('#inspect')
+          // The first click imports the inspection controller asynchronously.
+          await check('document.getElementById("inspect").ariaExpanded === "true" && document.getElementById("inspect-list")?.options.length > 0')
           const label = await js('document.getElementById("inspect-list").options[0].textContent')
           assert.ok(label.includes(group === 'deathSpots' ? tag : tr(group)), where + ' keyboard inspection')
           assert.ok(!await js('!!document.querySelector("[data-evidence-canary]")'))

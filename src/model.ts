@@ -57,7 +57,7 @@ export type State = {
   assists?: number
 }
 export const KINDS = [
-  'kill', 'revive', 'damage', 'shot', 'smoke', 'ground', 'trap', 'wall', 'patch', 'cells',
+  'kill', 'revive', 'damage', 'shot', 'footsteps', 'smoke', 'ground', 'trap', 'wall', 'patch', 'cells',
   'blind', 'ability', 'ultimate', 'carry', 'drop', 'planting', 'plant', 'fuse', 'progress',
   'defusing', 'defuse', 'explode', 'switch',
 ] as const

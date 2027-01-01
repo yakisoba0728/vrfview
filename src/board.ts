@@ -37,6 +37,7 @@ export function nearby(targets: Target[], point: Point, selected?: number, touch
 }
 
 export class Board {
+  pro?: import('./pro-overlay.js').Overlay
   readonly terrain: Terrain
   readonly camera: Camera
   readonly sketch = new Sketch()
@@ -114,7 +115,8 @@ export class Board {
     const pose = target.pose
     return join(agent && this.art.agent(agent), this.follow === target.p ? t('unfollow') :
       t('followHint', this.info.name(target.p)), pose && t('aim', (Math.round(pose.yaw) % 360 + 360) % 360,
-      Math.round(angleDelta(0, pose.pitch))))
+      Math.round(angleDelta(0, pose.pitch))), pose && this.layers.height &&
+      t('relativeZ', ((pose.z - this.terrain.middleZ) / 100).toFixed(1)))
   }
   tooltip(screen: Point) {
     const hits = this.pick(screen)
@@ -252,6 +254,7 @@ export class Board {
     this.labels = labels
     const marked = this.fightGuide?.event ??
       (this.selectedEvent?.kind === 'kill' && this.selectedEvent.t === frame.t ? this.selectedEvent : this.spotlight)
+    this.pro?.draw(this, frame, matrix)
     const passes = new Passes()
     const players = layers.players ? frame.players.filter(p => p.death ? layers.dead && p.deathPosition : p.pose) : []
     const faces: Face[] = []
@@ -262,7 +265,7 @@ export class Board {
       const selected = id === this.follow, role = side(team, frame.round)
       const direction = pose ? heading(matrix, pose.yaw) : 0
       if (id !== this.fightGuide?.event.p && deadAt === undefined && player.temporary !== 'down' &&
-          (layers.cones || this.preset === 'watch' && selected)) {
+          !this.pro?.sight && (layers.cones || this.preset === 'watch' && selected)) {
         const radius = selected ? clamp(camera.scale * 1580, 55, 165) : clamp(camera.scale * 1100, 36, 105)
         if (visible(camera, q, radius + 1)) passes.quiet.push(() => cone(ctx, q, direction, radius, color(role)))
       }
@@ -451,7 +454,7 @@ export class Board {
     sideCue(ctx, role, [x + r * .76, y - r * .76], 4.4)
     if (layers.height && Math.abs(player.pose!.z - this.terrain.middleZ) > 150) {
       const high = player.pose!.z > this.terrain.middleZ
-      text(ctx, high ? '↑' : '↓', x + r + 8, y, 13, '#ebf0ff')
+      text(ctx, high ? '↑' : '↓', x + r + 8, y, 13, high ? '#ffdb85' : '#91d5ff')
     }
     if (layers.spike && player.carrier) {
       const p: Point = [x - r - 4, y - r]
